@@ -502,7 +502,7 @@ namespace collabgod
             r.expect (f.settle(), "and the engine settles");
         }
 
-        /** Fable's review of #165, point 2: a driver type with no devices was saved as if it had opened. */
+        /** A driver type with no devices is refused, not saved as if it had opened (JUCE would open the old type's default). */
         void testDriverTypeWithNoDevices (Results& r)
         {
             const ScopedSilentLog silent;
@@ -527,7 +527,7 @@ namespace collabgod
             r.expect (gone.state != AudioState::open, "a type-only choice whose type has no device left is not open: " + toString (gone.state));
         }
 
-        /** Point 3: settling must not finish on a device it was not watching. JUCE replaces the
+        /** Settling must not finish on a device it was not watching. JUCE replaces the
             device at once when a driver's list changes; the change message comes later. */
         void testSettlingSeesADeviceChangeBeforeItsMessage (Results& r)
         {
@@ -564,7 +564,7 @@ namespace collabgod
                       "it runs once the new device has settled");
         }
 
-        /** Point 4: a device that lists the safe block size but opens smaller is tried once, not
+        /** In exclusive mode, a device that lists the safe block size but opens smaller is tried once, not
             reopened on every change message. */
         void testExclusiveModeTriesOnce (Results& r)
         {
@@ -596,7 +596,38 @@ namespace collabgod
             r.expect (triesAfter <= 3, "and a replug tries again at most once per device: " + juce::String (triesAfter));
         }
 
-        /** Nit: dropouts from a device that has gone are kept in the total. */
+        /** Exclusive mode's safe block size is applied again whenever the device reopens at its
+            small default: after a chosen block size is set back to the device's own, and after a
+            stalled device is reopened. Only a device that refused the size is left alone. */
+        void testExclusiveModeAppliesAgainAfterAReopen (Results& r)
+        {
+            const ScopedSilentLog silent;
+            {
+                TempFolder temp;
+                Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, "Simulated (Exclusive Mode)", 64);
+                r.expect (f.host->status().bufferSize == 441, "exclusive mode starts at the safe size");
+
+                auto s = f.host->choose ({ "Simulated (Exclusive Mode)", "Simulated Output 1", 44100.0, 128, 0 });
+                r.expect (s.bufferSize == 128, "a chosen block size is kept");
+
+                s = f.host->choose ({ "Simulated (Exclusive Mode)", "Simulated Output 1", 44100.0, 0, 0 });
+                r.expect (s.bufferSize == 441, "back to the device's own, the safe size is applied again: " + juce::String (s.bufferSize));
+            }
+            {
+                TempFolder temp;
+                Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::realTime, "Simulated (Exclusive Mode)", 64);
+                r.expect (f.settle(), "a real-time exclusive device settles");
+                if (auto* device = f.openDevice())
+                    device->freeze (true);
+                r.expect (pumpUntil ([&] { return f.host->status().message.contains ("stopped playing"); }, 5000), "the stall is noticed");
+
+                const auto s = f.host->choose (f.host->status().chosen);
+                r.expect (s.bufferSize == 441, "a stalled exclusive device reopened by choosing it again is at the safe size: "
+                                                   + juce::String (s.bufferSize));
+            }
+        }
+
+        /** Dropouts from a device that has gone, or whose driver reset its count, are kept in the total. */
         void testDropoutsSurviveADeviceChange (Results& r)
         {
             const ScopedSilentLog silent;
@@ -608,10 +639,21 @@ namespace collabgod
             pumpFor (60);
             r.expect (f.host->status().deviceDropouts == 3, "the driver's dropouts are shown: " + juce::String (f.host->status().deviceDropouts));
 
+            // A driver that starts counting again (the device reopened, perhaps at the same address).
+            if (auto* device = f.openDevice())
+            {
+                device->setDropouts (0);
+                pumpFor (60);
+                device->setDropouts (2);
+                pumpFor (60);
+            }
+            r.expect (f.host->status().deviceDropouts == 5, "a count that starts again is added, not lost: "
+                                                                 + juce::String (f.host->status().deviceDropouts));
+
             f.type->unplug ("Simulated Output 2");
             pumpUntil ([&] { return f.host->status().state == AudioState::fallback; });
             pumpFor (60);
-            r.expect (f.host->status().deviceDropouts == 3, "and kept when the device goes: " + juce::String (f.host->status().deviceDropouts));
+            r.expect (f.host->status().deviceDropouts == 5, "and kept when the device goes: " + juce::String (f.host->status().deviceDropouts));
         }
 
         /** A device that is still there but has stopped calling back, as a stuck driver does. */
@@ -718,6 +760,7 @@ namespace collabgod
         testDriverTypeWithNoDevices (r);
         testSettlingSeesADeviceChangeBeforeItsMessage (r);
         testExclusiveModeTriesOnce (r);
+        testExclusiveModeAppliesAgainAfterAReopen (r);
         testDropoutsSurviveADeviceChange (r);
         testGoneButListed (r);
         testFallbackToAnotherType (r);

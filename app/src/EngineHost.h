@@ -201,8 +201,8 @@ namespace collabgod
         juce::String lastReconnectAttempt, lastFallbackAttempt;
         bool reopening = false;
 
-        // Exclusive mode's safe block size is tried once per device and rate: type|name|rate.
-        juce::String exclusiveTried;
+        // The device and rate (type|name|rate) that refused exclusive mode's safe block size.
+        juce::String exclusiveRefused;
         // The chosen device is listed but would not open: the list will not say when it can,
         // so it is tried again every retryListedMs.
         bool chosenWontOpen = false;

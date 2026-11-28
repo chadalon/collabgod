@@ -350,6 +350,7 @@ namespace collabgod
 
         juce::String error;
         reopening = true;
+        exclusiveRefused = {}; // opened on purpose: worth asking a device that refused once more
 
         // The same setup again is not reopened by JUCE; a device that has stopped needs it.
         if (stalled)
@@ -529,8 +530,8 @@ namespace collabgod
         if (! isLastSeen (device))
         {
             // Another device, or this one reopened after going away: exclusive mode may try again.
-            if (device == nullptr || ! exclusiveTried.startsWith (device->getTypeName() + "|" + device->getName() + "|"))
-                exclusiveTried = {};
+            if (device == nullptr || ! exclusiveRefused.startsWith (device->getTypeName() + "|" + device->getName() + "|"))
+                exclusiveRefused = {};
 
             deviceKnown = true;
             lastDevice = device;
@@ -709,12 +710,13 @@ namespace collabgod
         if (safe <= current)
             return;
 
-        // Once per device and rate: a device that lists the safe size but opens smaller anyway
-        // would otherwise be reopened on every change message, each reopen sending another.
+        // A device that lists the safe size but opens smaller anyway would be reopened on every
+        // change message, each reopen sending another. So a refusal is remembered, per device and
+        // rate, until another device opens or the app opens one on purpose. A size the device took
+        // is not: if it reopens at its small default later, the safe size is asked for again.
         const auto key = device->getTypeName() + "|" + device->getName() + "|" + juce::String (device->getCurrentSampleRate());
-        if (key == exclusiveTried)
+        if (key == exclusiveRefused)
             return;
-        exclusiveTried = key;
 
         auto setup = dm.getAudioDeviceSetup();
         setup.bufferSize = safe;
@@ -725,7 +727,9 @@ namespace collabgod
         reopening = false;
 
         auto* reopened = dm.getCurrentAudioDevice();
-        if (error.isNotEmpty() || reopened == nullptr || reopened->getCurrentBufferSizeSamples() < safe)
+        const bool refused = error.isNotEmpty() || reopened == nullptr || reopened->getCurrentBufferSizeSamples() < safe;
+        exclusiveRefused = refused ? key : juce::String();
+        if (refused)
             log ("The device did not take " + juce::String (safe) + " samples ("
                  + (error.isNotEmpty() ? error : "it opened at " + juce::String (reopened != nullptr ? reopened->getCurrentBufferSizeSamples() : 0))
                  + "); leaving it as it is. Choose a block size in the audio settings");
@@ -735,17 +739,21 @@ namespace collabgod
     {
         auto* device = getDeviceManager().getCurrentAudioDevice();
 
-        // The address alone can be reused by the next device, losing the old one's count.
         const auto key = device == nullptr ? juce::String()
                                            : juce::String::toHexString ((juce::pointer_sized_int) device) + "|" + device->getTypeName()
                                                  + "|" + device->getName();
-        if (key != dropoutDevice)
+        const juce::int64 reading = device != nullptr ? device->getXRunCount() : -1;
+
+        // Another device, or a driver that started counting again: the same device reopened,
+        // perhaps where the old one was, so the address alone cannot tell. A count never goes
+        // down while it is the same count.
+        if (key != dropoutDevice || reading < dropoutsNow)
         {
             dropoutsBefore += juce::jmax ((juce::int64) 0, dropoutsNow);
             dropoutDevice = key;
         }
 
-        dropoutsNow = device != nullptr ? device->getXRunCount() : -1;
+        dropoutsNow = reading;
     }
 
     //==============================================================================
