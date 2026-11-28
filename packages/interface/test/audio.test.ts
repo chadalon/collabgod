@@ -12,6 +12,7 @@ import {
   currentChoice,
   formatAudio,
   outputMoved,
+  stateLine,
   typeCandidates,
 } from '../src/audio';
 
@@ -191,6 +192,14 @@ describe('outputMoved', () => {
     expect(outputMoved(status(), status({ state: 'fallback' }))).toBe(true);
     expect(outputMoved(status(), status({ device: 'Speakers' }))).toBe(true);
     expect(outputMoved(status(), status({ type: 'ASIO' }))).toBe(true);
+  });
+});
+
+describe('stateLine', () => {
+  it('says the rate, block size and latency, and marks a fallback', () => {
+    expect(stateLine(status())).toBe('44100 Hz, 441 samples (10.0 ms), output latency 10.0 ms');
+    expect(stateLine(status({ state: 'fallback' }))).toContain('(fallback)');
+    expect(stateLine(status({ state: 'none' }))).toBe('No output is open.');
   });
 });
 

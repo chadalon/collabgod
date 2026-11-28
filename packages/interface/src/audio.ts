@@ -163,6 +163,15 @@ export function currentChoice(status: AudioStatus): AudioChoice {
   };
 }
 
+/** The panel's line about what is open. */
+export function stateLine(status: AudioStatus): string {
+  if (status.state === 'none') return 'No output is open.';
+  return (
+    `${status.sampleRate} Hz, ${status.bufferSize} samples${blockMs(status.bufferSize, status.sampleRate)}, ` +
+    `output latency ${status.outputLatencyMs.toFixed(1)} ms${status.state === 'fallback' ? ' (fallback)' : ''}`
+  );
+}
+
 /** Whether what is open changed, so the device lists may have too. */
 export function outputMoved(before: AudioStatus, after: AudioStatus): boolean {
   return before.state !== after.state || before.type !== after.type || before.device !== after.device;
@@ -195,6 +204,7 @@ export interface AudioBackend {
 export class AudioPanel {
   private devices: AudioDevices | undefined;
   private busy = false;
+  private lines: { state: HTMLElement; message: HTMLElement } | undefined;
 
   constructor(
     private readonly root: HTMLElement,
@@ -230,9 +240,10 @@ export class AudioPanel {
     const before = this.devices.status;
     this.devices = { ...this.devices, status };
     if (this.hidden) return;
-    // A device came or went only if what is open changed; the engine settling, say, needs no rescan.
+    // A device came or went only if what is open changed. Anything else (the engine settling, a
+    // message) changes only the status lines; rebuilding the form would close an open dropdown.
     if (outputMoved(before, status)) void this.refresh();
-    else this.render();
+    else this.updateLines(status);
   }
 
   private async change(field: keyof AudioChoice, value: string): Promise<void> {
@@ -251,6 +262,17 @@ export class AudioPanel {
     } finally {
       this.busy = false;
     }
+  }
+
+  /** The two status lines alone, so an open dropdown stays open when only they change. */
+  private updateLines(status: AudioStatus): void {
+    if (this.lines === undefined) return;
+    const { state, message } = this.lines;
+    state.className = `state ${status.state}`;
+    state.textContent = stateLine(status);
+    message.className = 'message';
+    message.textContent = status.message;
+    message.hidden = status.message === '';
   }
 
   private render(): void {
@@ -286,17 +308,9 @@ export class AudioPanel {
     heading.textContent = 'Audio output';
 
     const state = doc.createElement('p');
-    state.className = `state ${status.state}`;
-    state.textContent =
-      status.state === 'none'
-        ? 'No output is open.'
-        : `${status.sampleRate} Hz, ${status.bufferSize} samples${blockMs(status.bufferSize, status.sampleRate)}, ` +
-          `output latency ${status.outputLatencyMs.toFixed(1)} ms${status.state === 'fallback' ? ' (fallback)' : ''}`;
-
     const message = doc.createElement('p');
-    message.className = 'message';
-    message.textContent = status.message;
-    message.hidden = status.message === '';
+    this.lines = { state, message };
+    this.updateLines(status);
 
     const hint = doc.createElement('p');
     hint.className = 'hint';
