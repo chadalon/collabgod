@@ -670,7 +670,6 @@ jobs:
   # The Mac we test on stops at macOS 13.7, so its compiler is Apple clang 15, which
   # lacks some C++20 features, such as parenthesised aggregate initialisation.
   # Tracktion Engine fixed its last uses of that for us (Tracktion/tracktion_engine#505).
-
   # GitHub's Mac runners all have a newer Xcode (macOS 14 runners, the last with
   # Xcode 15, were retired on 2026-11-02), so they would not notice a new use.
   # Open-source clang 15 lacks the same ones (parenthesised aggregate initialisation

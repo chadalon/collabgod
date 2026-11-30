@@ -6,11 +6,13 @@
 // workspace's compiler) does not have. That is why these tools live in their own
 // folder with their own lockfile (tools/lint/README.md).
 
+import { fileURLToPath } from 'node:url';
 import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-const root = new URL('../..', import.meta.url);
+// A path, not URL.pathname, which is /C:/... on Windows and keeps %20 for a space.
+const root = fileURLToPath(new URL('../..', import.meta.url));
 
 export default tseslint.config(
   {
@@ -23,7 +25,7 @@ export default tseslint.config(
     languageOptions: {
       parserOptions: {
         projectService: true,
-        tsconfigRootDir: root.pathname,
+        tsconfigRootDir: root,
       },
     },
     rules: {

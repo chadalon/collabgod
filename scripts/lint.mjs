@@ -149,13 +149,13 @@ async function tidy({ buildDir, jobs }) {
   const queue = [...units];
   const worker = async () => {
     for (let unit = queue.shift(); unit !== undefined; unit = queue.shift()) {
-      const { code, output } = await capture(clangTidy, ['-p', resolve(ROOT, buildDir), '--quiet', unit]);
-      // Findings go to stdout; clang-tidy's "N warnings generated" counts to stderr are noise.
-      const findings = output.trim();
+      const { code, output, errors } = await capture(clangTidy, ['-p', resolve(ROOT, buildDir), '--quiet', unit]);
       console.log(`${code === 0 ? 'ok  ' : 'FAIL'} ${unit}`);
       if (code !== 0) {
         failed.push(unit);
-        if (findings) console.log(findings);
+        // Findings go to stdout. Its stderr is mostly "N warnings generated" counts, but a bad
+        // check name or a broken .clang-tidy is explained only there, so show it on a failure.
+        for (const text of [output, errors]) if (text.trim()) console.log(text.trim());
       }
     }
   };
@@ -165,19 +165,21 @@ async function tidy({ buildDir, jobs }) {
   step('clang-tidy passed');
 }
 
-/** Runs a command from the root, collecting its standard output. */
+/** Runs a command from the root, collecting its standard output and error. */
 function capture(command, args) {
   return new Promise((done) => {
-    const child = spawn(command, args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn(command, args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
+    let errors = '';
     child.stdout.on('data', (chunk) => (output += chunk));
+    child.stderr.on('data', (chunk) => (errors += chunk));
     child.on('error', (error) => {
       if (error.code === 'ENOENT') {
         fail(`${command} was not found. Install clang-tidy, or set CLANG_TIDY to its path. See tools/lint/README.md.`);
       }
       fail(String(error));
     });
-    child.on('close', (code) => done({ code, output }));
+    child.on('close', (code) => done({ code, output, errors }));
   });
 }
 
