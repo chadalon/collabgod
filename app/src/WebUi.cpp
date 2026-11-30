@@ -24,7 +24,8 @@ namespace collabgod
         addAndMakeVisible (*browser);
         browser->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
 
-        host.onAudioChanged = [this] (const bridge::AudioStatus& status) { bridge::emitAudioChanged (*browser, status); };
+        host.onAudioChanged = [this] (const bridge::AudioStatus& status)
+        { bridge::emitAudioChanged (*browser, status); };
 
         // Frames are pushed in step with the display, not on a timer (webview-ui finding 6).
         vblank = std::make_unique<juce::VBlankAttachment> (this, [this] { displayRefreshed(); });
@@ -56,27 +57,28 @@ namespace collabgod
         const auto folder = settings.folder;
         const auto background = juce::Colour (bridge::backgroundArgb);
 
-        auto options = Options {}
-            // Ask for WebView2 explicitly: JUCE's default on Windows is still Internet Explorer (ADR-0002).
-            .withBackend (Options::Backend::webview2)
-            .withWinWebView2Options (Options::WinWebView2 {}
-                                         .withUserDataFolder (webViewDataFolder())
-                                         .withBackgroundColour (background)
-                                         .withStatusBarDisabled()
-                                         .withBuiltInErrorPageDisabled())
-            .withKeepPageLoadedWhenBrowserIsHidden()
-            .withNativeIntegrationEnabled()
-            .withResourceProvider ([folder] (const juce::String& path) -> std::optional<juce::WebBrowserComponent::Resource>
-            {
-                if (auto resource = serveUiFile (folder, path))
-                    return resource;
+        auto options =
+            Options {} // Ask for WebView2 explicitly: JUCE's default on Windows is still Internet Explorer (ADR-0002).
+                .withBackend (Options::Backend::webview2)
+                .withWinWebView2Options (Options::WinWebView2 {}
+                                             .withUserDataFolder (webViewDataFolder())
+                                             .withBackgroundColour (background)
+                                             .withStatusBarDisabled()
+                                             .withBuiltInErrorPageDisabled())
+                .withKeepPageLoadedWhenBrowserIsHidden()
+                .withNativeIntegrationEnabled()
+                .withResourceProvider (
+                    [folder] (const juce::String& path) -> std::optional<juce::WebBrowserComponent::Resource>
+                    {
+                        if (auto resource = serveUiFile (folder, path))
+                            return resource;
 
-                if (path == "/" || path.startsWith ("/index.html"))
-                    return missingUiPage (folder);
+                        if (path == "/" || path.startsWith ("/index.html"))
+                            return missingUiPage (folder);
 
-                collabgod::log ("The page asked for " + path + ", which is not in " + folder.getFullPathName());
-                return std::nullopt;
-            });
+                        collabgod::log ("The page asked for " + path + ", which is not in " + folder.getFullPathName());
+                        return std::nullopt;
+                    });
 
         return bridge::withHandlers (options, host);
     }

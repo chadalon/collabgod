@@ -33,7 +33,7 @@ namespace collabgod
         bool operator== (const AudioChoice& o) const
         {
             return type == o.type && device == o.device && juce::exactlyEqual (sampleRate, o.sampleRate)
-                && bufferSize == o.bufferSize && audioThreads == o.audioThreads;
+                   && bufferSize == o.bufferSize && audioThreads == o.audioThreads;
         }
 
         std::unique_ptr<juce::XmlElement> toXml() const;

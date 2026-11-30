@@ -37,7 +37,7 @@ A feature issue is done when:
 - [ ] Its acceptance criteria are met and demonstrated in the PR.
 - [ ] New logic has unit tests. Sync logic also has a property-based test for convergence.
 - [ ] CI is green on Windows and macOS.
-- [ ] No new warnings from the linters or static analysis.
+- [ ] No new warnings from the linters or static analysis: `npm run lint` passes, and clang-tidy in CI (`npm run lint:tidy` locally).
 - [ ] User-visible behaviour is documented where a user would look for it.
 - [ ] Any decision with lasting consequences has an ADR.
 

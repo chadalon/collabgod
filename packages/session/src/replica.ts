@@ -115,8 +115,8 @@ export type UndoResult =
 
 export type ReceiveResult = (
   | /** Someone else's operation. `applied` says whether it changed anything. */
-  { readonly kind: 'remote'; readonly applied: boolean }
-  /** One of this replica's own operations, confirmed, and it took effect. */
+    { readonly kind: 'remote'; readonly applied: boolean }
+    /** One of this replica's own operations, confirmed, and it took effect. */
   | { readonly kind: 'confirmed'; readonly operation: Operation }
   /**
    * One of this replica's own operations, confirmed, but it had no effect,
@@ -302,6 +302,8 @@ export class Replica {
     }
     const { operation } = message;
     // A malformed entry in the log is still an entry: every replica applies it, and it changes nothing.
+    // The relay forwards what it was sent, so its type is a promise, not a fact.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     const id: unknown = typeof operation === 'object' && operation !== null ? operation.id : undefined;
     const head = this.pending[0];
     if (head?.sent === true && head.operation.id === id) {
@@ -394,7 +396,13 @@ export class Replica {
       const made = this.make(entry.inverse, this.findPending(entry.opId) ?? null, true);
       if (made.applied && made.pending.entry !== null) {
         to.push(made.pending.entry);
-        result = { applied: true, operation: made.pending.operation, reverses: entry.opId, skipped, send: this.release() };
+        result = {
+          applied: true,
+          operation: made.pending.operation,
+          reverses: entry.opId,
+          skipped,
+          send: this.release(),
+        };
         break;
       }
       skipped.push(entry.opId);
@@ -418,7 +426,7 @@ export class Replica {
     // held on that undo, and so on. None was applied (each one's inverse is null too), so
     // taking them out leaves the view as it is.
     const gone = new Set<Pending>([confirmed]);
-    for (let i = 0; i < this.pending.length; ) {
+    for (let i = 0; i < this.pending.length;) {
       const entry = this.pending[i] as Pending;
       if (entry.reverses !== null && gone.has(entry.reverses)) {
         gone.add(entry);

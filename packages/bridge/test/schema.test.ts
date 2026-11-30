@@ -27,8 +27,16 @@ describe('decode', () => {
   it.each([
     ['a missing field', withoutName, 'value.name is missing'],
     ['a field it does not know', { ...shape, colour: 'red' }, 'value.colour is not a field of Shape'],
-    ['a string for a number', { ...shape, points: [{ x: '0', y: 1 }] }, 'value.points[0].x is a string, not a finite number'],
-    ['NaN, which JSON cannot carry but a bug can make', { ...shape, points: [{ x: Number.NaN, y: 1 }] }, 'value.points[0].x is NaN, not a finite number'],
+    [
+      'a string for a number',
+      { ...shape, points: [{ x: '0', y: 1 }] },
+      'value.points[0].x is a string, not a finite number',
+    ],
+    [
+      'NaN, which JSON cannot carry but a bug can make',
+      { ...shape, points: [{ x: Number.NaN, y: 1 }] },
+      'value.points[0].x is NaN, not a finite number',
+    ],
     ['infinity', { ...shape, points: [{ x: 0, y: Infinity }] }, 'value.points[0].y is Infinity, not a finite number'],
     ['a fraction for an integer', { ...shape, layer: 2.5 }, 'value.layer is 2.5, not a whole number'],
     ['an integer past the safe range', { ...shape, layer: 2 ** 53 }, `value.layer is ${2 ** 53}, not a whole number`],

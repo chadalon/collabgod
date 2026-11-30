@@ -115,8 +115,7 @@ function kindOf(file) {
 
 /** Lines of `text` that reach into spikes/, as { line, text }. Exported for tests. */
 export function findSpikeReferences(text, kind) {
-  const code =
-    kind === 'cmake' ? stripCMakeComments(text) : kind === 'c-like' ? stripCLikeComments(text) : text;
+  const code = kind === 'cmake' ? stripCMakeComments(text) : kind === 'c-like' ? stripCLikeComments(text) : text;
   const found = [];
   code.split('\n').forEach((line, index) => {
     if (SPIKE_PATH.test(line)) found.push({ line: index + 1, text: line.trim() });

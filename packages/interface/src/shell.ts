@@ -3,12 +3,7 @@
 // The app shell's page: connects to the app over the bridge, keeps engine frames
 // coming (pushed or pulled), draws, and shows the diagnostics panel.
 
-import {
-  BridgeClient,
-  CommandQueue,
-  type EventName,
-  type JuceBackend,
-} from '@collabgod/bridge';
+import { BridgeClient, CommandQueue, type EventName, type JuceBackend } from '@collabgod/bridge';
 import { AudioPanel, type AudioStatus } from './audio';
 import { type Diagnostics, formatDiagnostics, type HostInfo, ProbeTracker } from './diagnostics';
 import { type FrameDelivery, FrameFeed } from './feed';
@@ -42,7 +37,11 @@ export class Shell {
     this.queue = new CommandQueue((batch) => this.client.sendCommands(batch), {
       onError: (e) => this.report('error', `Commands refused: ${message(e)}`),
     });
-    this.feed = new FrameFeed('pull', () => this.client.call('pullFrame'), (e) => this.report('warning', `pullFrame: ${message(e)}`));
+    this.feed = new FrameFeed(
+      'pull',
+      () => this.client.call('pullFrame'),
+      (e) => this.report('warning', `pullFrame: ${message(e)}`),
+    );
 
     this.client.on(
       'frame',
@@ -137,7 +136,12 @@ export class Shell {
 
     if (!this.panel.hidden && timestamp >= this.nextPanelUpdate) {
       this.nextPanelUpdate = timestamp + 250;
-      this.panel.textContent = formatDiagnostics(this.host, this.diagnostics(), this.audio, this.feed.latest?.lateCallbacks);
+      this.panel.textContent = formatDiagnostics(
+        this.host,
+        this.diagnostics(),
+        this.audio,
+        this.feed.latest?.lateCallbacks,
+      );
     }
   }
 

@@ -15,7 +15,7 @@
 #include <iostream>
 
 #if ! JUCE_WINDOWS
- #include <sys/stat.h>
+# include <sys/stat.h>
 #endif
 
 namespace collabgod
@@ -49,18 +49,20 @@ namespace collabgod
 
         int temporariesBeside (const juce::File& target)
         {
-            return (int) target.getParentDirectory()
-                       .findChildFiles (juce::File::findFiles, false, atomicWriteTemporaryPattern (target), juce::File::FollowSymlinks::no)
-                       .size();
+            return target.getParentDirectory()
+                .findChildFiles (juce::File::findFiles, false, atomicWriteTemporaryPattern (target),
+                                 juce::File::FollowSymlinks::no)
+                .size();
         }
 
         // A generation: a header line with its number and size, then that many bytes, all the
         // same value. Any mix of two generations, or a cut-off one, fails `isWholeGeneration`.
-        constexpr size_t generationBytes = 4 * 1024 * 1024;
+        constexpr size_t generationBytes = size_t { 4 } * 1024 * 1024;
 
         juce::MemoryBlock generation (int number)
         {
-            const auto header = "generation " + juce::String (number) + " " + juce::String ((juce::int64) generationBytes) + "\n";
+            const auto header =
+                "generation " + juce::String (number) + " " + juce::String ((juce::int64) generationBytes) + "\n";
             juce::MemoryBlock block (header.toRawUTF8(), header.getNumBytesAsUTF8());
             juce::MemoryBlock body (generationBytes);
             body.fillWith ((juce::uint8) (number % 251));
@@ -81,8 +83,10 @@ namespace collabgod
             if (newline == end)
                 return -1;
 
-            const auto words = juce::StringArray::fromTokens (juce::String (bytes, (size_t) (newline - bytes)), " ", "");
-            if (words.size() != 3 || words[0] != "generation" || words[2].getLargeIntValue() != (juce::int64) generationBytes)
+            const auto words =
+                juce::StringArray::fromTokens (juce::String (bytes, (size_t) (newline - bytes)), " ", "");
+            if (words.size() != 3 || words[0] != "generation"
+                || words[2].getLargeIntValue() != (juce::int64) generationBytes)
                 return -1;
 
             const auto number = words[1].getIntValue();
@@ -116,13 +120,15 @@ namespace collabgod
             results.expect (writeFileAtomically (link, juce::String ("new")).wasOk(), "a save through a link works");
             results.expect (contentsOf (real) == "new", "a save through a link lands in the file it names");
             results.expect (link.isSymbolicLink(), "and the link is still a link");
-            results.expect (temporariesBeside (real) == 0 && temporariesBeside (link) == 0, "and leaves no temporary file");
+            results.expect (temporariesBeside (real) == 0 && temporariesBeside (link) == 0,
+                            "and leaves no temporary file");
 
             // A link to a link: followed to the end.
             const auto second = linkFolder.getChildFile ("again.collabgod");
             if (link.createSymbolicLink (second, true))
             {
-                results.expect (writeFileAtomically (second, juce::String ("twice")).wasOk() && contentsOf (real) == "twice",
+                results.expect (writeFileAtomically (second, juce::String ("twice")).wasOk()
+                                    && contentsOf (real) == "twice",
                                 "a save through a chain of links lands in the file at the end");
                 results.expect (second.isSymbolicLink() && link.isSymbolicLink(), "and every link stays a link");
             }
@@ -161,17 +167,20 @@ namespace collabgod
             results.expect (refused.failed(), "a save over a read-only file fails");
             results.expect (contentsOf (target) == "old", "and leaves it whole");
             results.expect (temporariesBeside (target) == 0, "and leaves no temporary file");
-            results.expect (took < 250.0, "and fails at once, not after the retries (" + juce::String (took, 0) + " ms)");
+            results.expect (took < 250.0,
+                            "and fails at once, not after the retries (" + juce::String (took, 0) + " ms)");
         }
 
         void basics (Results& results, const juce::File& folder)
         {
             const auto target = folder.getChildFile ("song.collabgod");
 
-            results.expect (writeFileAtomically (target, juce::String ("{\"version\":1}\n")).wasOk(), "a new file is written");
+            results.expect (writeFileAtomically (target, juce::String ("{\"version\":1}\n")).wasOk(),
+                            "a new file is written");
             results.expect (contentsOf (target) == "{\"version\":1}\n", "a new file holds what was written");
 
-            const juce::String text (juce::CharPointer_UTF8 ("{\"name\":\"Gr\xc3\xbc\xc3\x9f" "e\"}\n"));
+            const juce::String text (juce::CharPointer_UTF8 ("{\"name\":\"Gr\xc3\xbc\xc3\x9f"
+                                                             "e\"}\n"));
             results.expect (writeFileAtomically (target, text).wasOk(), "an existing file is replaced");
             juce::MemoryBlock raw;
             target.loadFileAsData (raw);
@@ -184,8 +193,10 @@ namespace collabgod
 
             const auto nowhere = folder.getChildFile ("missing").getChildFile ("song.collabgod");
             const auto failed = writeFileAtomically (nowhere, juce::String ("x"));
-            results.expect (failed.failed() && failed.getErrorMessage().isNotEmpty(), "a write into a missing folder fails with a reason");
-            results.expect (! nowhere.exists() && ! nowhere.getParentDirectory().exists(), "a failed write makes nothing");
+            results.expect (failed.failed() && failed.getErrorMessage().isNotEmpty(),
+                            "a write into a missing folder fails with a reason");
+            results.expect (! nowhere.exists() && ! nowhere.getParentDirectory().exists(),
+                            "a failed write makes nothing");
 
             const auto aFolder = folder.getChildFile ("a folder");
             aFolder.createDirectory();
@@ -195,7 +206,7 @@ namespace collabgod
             links (results, folder);
             readOnlyFile (results, folder);
 
-           #if ! JUCE_WINDOWS
+#if ! JUCE_WINDOWS
             // A target that cannot be replaced: the write fails, and the old file is untouched.
             const auto locked = folder.getChildFile ("locked");
             locked.createDirectory();
@@ -225,15 +236,17 @@ namespace collabgod
             writeFileAtomically (shared, juce::String ("b"));
             struct stat info {};
             stat (shared.getFullPathName().toRawUTF8(), &info);
-            results.expect ((info.st_mode & 0777) == 0640 && contentsOf (shared) == "b", "a save keeps the file's permissions");
-           #endif
+            results.expect ((info.st_mode & 0777) == 0640 && contentsOf (shared) == "b",
+                            "a save keeps the file's permissions");
+#endif
         }
 
         void crashes (Results& results, const juce::File& folder)
         {
             const auto target = folder.getChildFile ("crash.collabgod");
             const auto first = generation (0);
-            results.expect (writeFileAtomically (target, first.getData(), first.getSize()).wasOk(), "the crash test's first file is written");
+            results.expect (writeFileAtomically (target, first.getData(), first.getSize()).wasOk(),
+                            "the crash test's first file is written");
 
             const auto self = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
             auto& random = juce::Random::getSystemRandom();
@@ -245,15 +258,17 @@ namespace collabgod
             for (int round = 0; round < rounds; ++round)
             {
                 juce::ChildProcess writer;
-                if (! results.expect (writer.start (juce::StringArray { self.getFullPathName(), "--project-file-crash-writer",
-                                                                        target.getFullPathName() },
-                                                    juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr),
-                                      "the crash writer starts"))
+                if (! results.expect (
+                        writer.start (juce::StringArray { self.getFullPathName(), "--project-file-crash-writer",
+                                                          target.getFullPathName() },
+                                      juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr),
+                        "the crash writer starts"))
                     return;
 
                 // Wait until it is writing: the file holds a whole generation newer than the last.
                 const auto deadline = juce::Time::getMillisecondCounter() + 30000;
-                while (wholeGenerationIn (target) <= last && writer.isRunning() && juce::Time::getMillisecondCounter() < deadline)
+                while (wholeGenerationIn (target) <= last && writer.isRunning()
+                       && juce::Time::getMillisecondCounter() < deadline)
                     juce::Thread::sleep (5);
 
                 juce::Thread::sleep (random.nextInt (40));
@@ -261,7 +276,8 @@ namespace collabgod
                 // It only stops by itself if a save failed, which it reports.
                 if (! writer.isRunning())
                 {
-                    results.expect (false, "the crash writer stopped by itself: " + writer.readAllProcessOutput().trim());
+                    results.expect (false,
+                                    "the crash writer stopped by itself: " + writer.readAllProcessOutput().trim());
                     return;
                 }
 
@@ -269,7 +285,8 @@ namespace collabgod
                 writer.waitForProcessToFinish (10000);
 
                 const auto now = wholeGenerationIn (target);
-                results.expect (now >= 0, "after kill " + juce::String (round + 1) + " the file holds one whole generation");
+                results.expect (now >= 0,
+                                "after kill " + juce::String (round + 1) + " the file holds one whole generation");
                 results.expect (now > last, "after kill " + juce::String (round + 1) + " the writer had saved");
 
                 // A kill in the middle of a write leaves that write's temporary file behind.
@@ -308,8 +325,10 @@ namespace collabgod
 
     int runProjectFileTests()
     {
-        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                .getChildFile ("collabgod-project-file-test-" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()));
+        const auto folder =
+            juce::File::getSpecialLocation (juce::File::tempDirectory)
+                .getChildFile ("collabgod-project-file-test-"
+                               + juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()));
         folder.createDirectory();
 
         Results results;

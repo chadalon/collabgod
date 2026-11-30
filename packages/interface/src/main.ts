@@ -20,5 +20,7 @@ if (juce === undefined) {
   document.getElementById('audio-button')?.addEventListener('click', () => shell.toggleAudio());
   window.addEventListener('error', (e) => shell.report('error', `${e.message} (${e.filename}:${e.lineno})`));
   window.addEventListener('unhandledrejection', (e) => shell.report('error', `Unhandled: ${String(e.reason)}`));
-  shell.start().catch((e: unknown) => shell.report('error', `Start-up failed: ${e instanceof Error ? e.message : String(e)}`));
+  shell
+    .start()
+    .catch((e: unknown) => shell.report('error', `Start-up failed: ${e instanceof Error ? e.message : String(e)}`));
 }

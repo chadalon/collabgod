@@ -55,13 +55,41 @@ describe('loading', () => {
       edited((data) => {
         where(data)[key] = 'x';
       });
-    refused(extra((data) => data, 'path'), 'damaged', /unknown field path/);
-    refused(extra((data) => data['timeline'], 'extra'), 'damaged', /timeline/);
-    refused(extra((data) => data['members'][0], 'secret'), 'damaged', /member 0/);
-    refused(extra((data) => data['members'][0].verifier, 'secret'), 'damaged', /member 0 verifier/);
-    refused(extra((data) => data['tracks'][0], 'colour'), 'damaged', /track 0/);
-    refused(extra((data) => data['clips'][0], 'muted'), 'damaged', /clip 0/);
-    refused(extra((data) => data['clips'][0].rev, 'muted'), 'damaged', /clip 0 rev/);
+    refused(
+      extra((data) => data, 'path'),
+      'damaged',
+      /unknown field path/,
+    );
+    refused(
+      extra((data) => data['timeline'], 'extra'),
+      'damaged',
+      /timeline/,
+    );
+    refused(
+      extra((data) => data['members'][0], 'secret'),
+      'damaged',
+      /member 0/,
+    );
+    refused(
+      extra((data) => data['members'][0].verifier, 'secret'),
+      'damaged',
+      /member 0 verifier/,
+    );
+    refused(
+      extra((data) => data['tracks'][0], 'colour'),
+      'damaged',
+      /track 0/,
+    );
+    refused(
+      extra((data) => data['clips'][0], 'muted'),
+      'damaged',
+      /clip 0/,
+    );
+    refused(
+      extra((data) => data['clips'][0].rev, 'muted'),
+      'damaged',
+      /clip 0 rev/,
+    );
     for (const key of ['projectId', 'seq', 'timeline', 'members', 'tracks', 'clips']) {
       refused(
         edited((data) => {
@@ -85,18 +113,66 @@ describe('loading', () => {
 
   it('checks every value and rule as the model does', () => {
     const with_ = edited;
-    refused(with_((data) => (data['timeline'].tempo = 5)), 'damaged', /timeline/);
-    refused(with_((data) => (data['clips'][0].trackId = 'gone')), 'damaged', /missing track/);
-    refused(with_((data) => (data['clips'][0].length = 0)), 'damaged', /clip/);
-    refused(with_((data) => data['clips'].push(data['clips'][0])), 'damaged', /twice/);
-    refused(with_((data) => (data['members'][0].verifier.value = 'hunter2')), 'damaged', /member/);
-    refused(with_((data) => (data['members'][0].createdBy = '')), 'damaged', /member/);
-    refused(with_((data) => (data['tracks'][0].by = { name: 'chad' })), 'damaged', /track 0 by/);
-    refused(with_((data) => (data['seq'] = -1)), 'damaged', /seq/);
-    refused(with_((data) => (data['projectId'] = '')), 'damaged', /project id/);
-    refused(with_((data) => (data['projectId'] = 7)), 'damaged', /project id/);
-    refused(with_((data) => (data['history'].member = '')), 'damaged', /history/);
-    refused(with_((data) => (data['history'].undo[0].inverse = 'undo')), 'damaged', /history/);
+    refused(
+      with_((data) => (data['timeline'].tempo = 5)),
+      'damaged',
+      /timeline/,
+    );
+    refused(
+      with_((data) => (data['clips'][0].trackId = 'gone')),
+      'damaged',
+      /missing track/,
+    );
+    refused(
+      with_((data) => (data['clips'][0].length = 0)),
+      'damaged',
+      /clip/,
+    );
+    refused(
+      with_((data) => data['clips'].push(data['clips'][0])),
+      'damaged',
+      /twice/,
+    );
+    refused(
+      with_((data) => (data['members'][0].verifier.value = 'hunter2')),
+      'damaged',
+      /member/,
+    );
+    refused(
+      with_((data) => (data['members'][0].createdBy = '')),
+      'damaged',
+      /member/,
+    );
+    refused(
+      with_((data) => (data['tracks'][0].by = { name: 'chad' })),
+      'damaged',
+      /track 0 by/,
+    );
+    refused(
+      with_((data) => (data['seq'] = -1)),
+      'damaged',
+      /seq/,
+    );
+    refused(
+      with_((data) => (data['projectId'] = '')),
+      'damaged',
+      /project id/,
+    );
+    refused(
+      with_((data) => (data['projectId'] = 7)),
+      'damaged',
+      /project id/,
+    );
+    refused(
+      with_((data) => (data['history'].member = '')),
+      'damaged',
+      /history/,
+    );
+    refused(
+      with_((data) => (data['history'].undo[0].inverse = 'undo')),
+      'damaged',
+      /history/,
+    );
   });
 
   it('opens a project whose samples are nowhere on this machine: finding them is not loading’s job', () => {
@@ -168,7 +244,12 @@ describe('migrating', () => {
   });
 
   it('calls a file damaged when a migration fails or skips a version, and never half loads it', () => {
-    const throws: Migration = { from: 0, migrate: () => { throw new Error('boom'); } };
+    const throws: Migration = {
+      from: 0,
+      migrate: () => {
+        throw new Error('boom');
+      },
+    };
     const skips: Migration = { from: 0, migrate: (data) => ({ ...data, version: 2 }) };
     for (const migration of [throws, skips]) {
       const result = loadProject(write(versionZero()), { migrations: [migration] });

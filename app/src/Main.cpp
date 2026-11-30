@@ -26,20 +26,28 @@ namespace collabgod
         juce::String usage()
         {
             return "Usage: CollabGod [options]\n"
-                   "  --dev                        Serve the interface from packages/interface/dist in the source tree\n"
+                   "  --dev                        Serve the interface from packages/interface/dist in the source "
+                   "tree\n"
                    "                               and reload it when it changes (the default in Debug builds)\n"
-                   "  --ui-dir <folder>            Serve the interface from this folder, and reload it when it changes\n"
+                   "  --ui-dir <folder>            Serve the interface from this folder, and reload it when it "
+                   "changes\n"
                    "  --frame-delivery push|pull   How engine frames reach the page (default pull; ADR-0016)\n"
-                   "  --diagnostics                Open the diagnostics panel at start (Ctrl+Shift+D or Cmd+Shift+D toggles it)\n"
-                   "  --audio-threads <n>          Use n CPUs for audio, the audio thread included, without remembering it\n"
+                   "  --diagnostics                Open the diagnostics panel at start (Ctrl+Shift+D or Cmd+Shift+D "
+                   "toggles it)\n"
+                   "  --audio-threads <n>          Use n CPUs for audio, the audio thread included, without "
+                   "remembering it\n"
                    "                               (default: what was chosen in the audio settings, or 1 until #113)\n"
-                   "  --simulated-audio            Play to simulated sound cards instead of this machine's, with settings in a\n"
-                   "                               temporary folder, so nothing chosen is remembered (--bridge-check does this)\n"
-                   "  --list-audio-devices         Print every driver type and its output devices, open none, and quit\n"
+                   "  --simulated-audio            Play to simulated sound cards instead of this machine's, with "
+                   "settings in a\n"
+                   "                               temporary folder, so nothing chosen is remembered (--bridge-check "
+                   "does this)\n"
+                   "  --list-audio-devices         Print every driver type and its output devices, open none, and "
+                   "quit\n"
                    "  --bridge-check               Open the window, run the bridge self-check in the page, close the\n"
                    "                               window and exit: 0 if every message crossed the bridge both ways\n"
                    "  --bridge-test                Run the bridge contract tests without a window\n"
-                   "  --audio-test                 Run the audio output tests on simulated sound cards, without a window\n"
+                   "  --audio-test                 Run the audio output tests on simulated sound cards, without a "
+                   "window\n"
                    "  --project-file-test          Run the atomic save tests, crashes included, without a window\n"
                    "  --smoke-test                 Check the linked engine without a window or audio device\n"
                    "  --version                    Print the version and quit\n";
@@ -55,11 +63,12 @@ namespace collabgod
             bundle, a `ui` folder next to the executable elsewhere. */
         juce::File bundledUiFolder()
         {
-           #if JUCE_MAC
-            return juce::File::getSpecialLocation (juce::File::currentApplicationFile).getChildFile ("Contents/Resources/ui");
-           #else
+#if JUCE_MAC
+            return juce::File::getSpecialLocation (juce::File::currentApplicationFile)
+                .getChildFile ("Contents/Resources/ui");
+#else
             return juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile ("ui");
-           #endif
+#endif
         }
 
         /** The interface's build output in the source tree, which `npm run dev` rebuilds on change. */
@@ -77,7 +86,8 @@ namespace collabgod
                 type->scanForDevices();
                 const auto names = type->getDeviceNames (false);
                 const auto defaultIndex = type->getDefaultDeviceIndex (false);
-                std::cout << type->getTypeName() << ": " << names.size() << " output device" << (names.size() == 1 ? "" : "s") << "\n";
+                std::cout << type->getTypeName() << ": " << names.size() << " output device"
+                          << (names.size() == 1 ? "" : "s") << "\n";
                 for (int i = 0; i < names.size(); ++i)
                     std::cout << "  " << names[i] << (i == defaultIndex ? "  (default)" : "") << "\n";
             }
@@ -85,19 +95,18 @@ namespace collabgod
             return 0;
         }
 
-       #if COLLABGOD_DEVELOPMENT
+#if COLLABGOD_DEVELOPMENT
         constexpr bool developmentByDefault = true;
-       #else
+#else
         constexpr bool developmentByDefault = false;
-       #endif
+#endif
     }
 
     class MainWindow final : public juce::DocumentWindow
     {
     public:
         MainWindow (BridgeHost& host, UiSettings ui)
-            : DocumentWindow (JUCE_APPLICATION_NAME_STRING,
-                              juce::Colour (bridge::backgroundArgb),
+            : DocumentWindow (JUCE_APPLICATION_NAME_STRING, juce::Colour (bridge::backgroundArgb),
                               DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
@@ -111,10 +120,7 @@ namespace collabgod
             matchWindowBackground (*this, juce::Colour (bridge::backgroundArgb));
         }
 
-        void closeButtonPressed() override
-        {
-            juce::JUCEApplication::getInstance()->systemRequestedQuit();
-        }
+        void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
 
     private:
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
@@ -239,7 +245,8 @@ namespace collabgod
                 simulatedSettings = std::make_unique<juce::TemporaryFile> ("collabgod-simulated-audio");
                 audio.settingsFolder = simulatedSettings->getFile();
                 audio.systemDevices = false;
-                audio.extraTypes.push_back (std::make_unique<SimulatedAudioDeviceType> (SimulatedAudioDeviceType::Clock::realTime));
+                audio.extraTypes.push_back (
+                    std::make_unique<SimulatedAudioDeviceType> (SimulatedAudioDeviceType::Clock::realTime));
                 log ("Simulated audio: no sound card is used, and nothing chosen is remembered");
             }
 
@@ -288,25 +295,26 @@ namespace collabgod
 
             host->onSelfCheckDone = [this] (bool passed)
             {
-                log (passed ? "PASS bridge check: every message crossed the bridge both ways"
-                            : "FAIL bridge check");
+                log (passed ? "PASS bridge check: every message crossed the bridge both ways" : "FAIL bridge check");
                 setApplicationReturnValue (passed ? 0 : 1);
 
                 // After the page's call has been answered.
-                juce::MessageManager::callAsync ([this]
-                {
-                    log ("Closing the window");
-                    if (mainWindow != nullptr)
-                        mainWindow->closeButtonPressed();
-                });
+                juce::MessageManager::callAsync (
+                    [this]
+                    {
+                        log ("Closing the window");
+                        if (mainWindow != nullptr)
+                            mainWindow->closeButtonPressed();
+                    });
             };
 
             // A page that never reports must not hang a test run. Start-up took up to 13 s on CI runners.
-            juce::Timer::callAfterDelay (120000, [this]
-            {
-                log ("FAIL bridge check: the page did not report within 120 s");
-                quitWith (1);
-            });
+            juce::Timer::callAfterDelay (120000,
+                                         [this]
+                                         {
+                                             log ("FAIL bridge check: the page did not report within 120 s");
+                                             quitWith (1);
+                                         });
         }
 
         void quitWith (int exitCode)

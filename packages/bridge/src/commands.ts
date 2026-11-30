@@ -59,7 +59,7 @@ export class CommandQueue {
   /** Queues a command for the next batch. Its arguments are checked against the contract now. */
   push<C extends CommandName>(type: C, args: ArgsOf<C>): void {
     const checked = decode(definitions[type].args, args, `${type}.args`);
-    this.queued.push({ type, args: checked } as Command);
+    this.queued.push({ type, args: checked });
     if (this.frameHandle === undefined) {
       this.frameHandle = this.scheduler.requestFrame(() => this.flush());
       this.timerHandle = this.scheduler.setTimeout(() => this.flush(), this.fallbackMs);

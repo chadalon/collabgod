@@ -82,11 +82,8 @@ namespace collabgod
         {
             explicit Fixture (const juce::File& folder,
                               SimulatedAudioDeviceType::Clock clock = SimulatedAudioDeviceType::Clock::manual,
-                              juce::String typeName = SimulatedAudioDeviceType::typeName,
-                              int defaultBlock = 441,
-                              int threadsOverride = 0,
-                              juce::String otherTypeName = {},
-                              bool pollOnTimer = true,
+                              const juce::String& typeName = SimulatedAudioDeviceType::typeName, int defaultBlock = 441,
+                              int threadsOverride = 0, const juce::String& otherTypeName = {}, bool pollOnTimer = true,
                               bool opensAtDefaultBlock = false)
             {
                 const juce::StringArray names { "Simulated Output 1", "Simulated Output 2" };
@@ -119,7 +116,10 @@ namespace collabgod
                 return nullptr;
             }
 
-            bool settle (int timeoutMs = 6000) { return pumpUntil ([this] { return host->isSettled(); }, timeoutMs); }
+            bool settle (int timeoutMs = 6000)
+            {
+                return pumpUntil ([this] { return host->isSettled(); }, timeoutMs);
+            }
 
             SimulatedAudioDeviceType* type = nullptr; // owned by the device manager
             SimulatedAudioDeviceType* other = nullptr; // likewise; only with otherTypeName
@@ -143,20 +143,29 @@ namespace collabgod
             r.expect (AudioChoice::fromXml (nullptr) == AudioChoice {}, "no settings means every default");
 
             const auto setup = c.toDeviceSetupXml();
-            r.expect (setup->getStringAttribute ("audioInputDeviceName").isEmpty() && setup->getStringAttribute ("audioDeviceInChans") == "0",
+            r.expect (setup->getStringAttribute ("audioInputDeviceName").isEmpty()
+                          && setup->getStringAttribute ("audioDeviceInChans") == "0",
                       "the device setup names no input device and no input channels");
-            r.expect (setup->getStringAttribute ("audioOutputDeviceName") == "Focusrite USB" && setup->getIntAttribute ("audioDeviceBufferSize") == 256,
+            r.expect (setup->getStringAttribute ("audioOutputDeviceName") == "Focusrite USB"
+                          && setup->getIntAttribute ("audioDeviceBufferSize") == 256,
                       "the device setup names the output and its block size");
-            r.expect (! AudioChoice { "CoreAudio", "MacBook Pro Speakers", 0.0, 0, 0 }.toDeviceSetupXml()->hasAttribute ("audioDeviceRate"),
-                      "an unchosen rate is left to the device");
+            r.expect (
+                ! AudioChoice { "CoreAudio", "MacBook Pro Speakers", 0.0, 0, 0 }.toDeviceSetupXml()->hasAttribute (
+                    "audioDeviceRate"),
+                "an unchosen rate is left to the device");
 
-            r.expect (defaultAudioThreads (4) == 1 && defaultAudioThreads (32) == 1, "one audio thread by default until #113");
+            r.expect (defaultAudioThreads (4) == 1 && defaultAudioThreads (32) == 1,
+                      "one audio thread by default until #113");
             r.expect (isExclusiveModeType ("Windows Audio (Exclusive Mode)") && ! isExclusiveModeType ("Windows Audio")
-                          && ! isExclusiveModeType ("Windows Audio (Low Latency Mode)") && ! isExclusiveModeType ("ASIO"),
+                          && ! isExclusiveModeType ("Windows Audio (Low Latency Mode)")
+                          && ! isExclusiveModeType ("ASIO"),
                       "only exclusive mode is exclusive");
-            r.expect (safeExclusiveBlockSize ({ 32, 64, 128, 448, 960 }, 44100.0, 32) == 448, "exclusive mode: the smallest block of 10 ms or more");
-            r.expect (safeExclusiveBlockSize ({ 32, 64, 128 }, 48000.0, 32) == 128, "exclusive mode: the largest when none is 10 ms");
-            r.expect (safeExclusiveBlockSize ({}, 48000.0, 96) == 96, "exclusive mode: the current size when the device lists none");
+            r.expect (safeExclusiveBlockSize ({ 32, 64, 128, 448, 960 }, 44100.0, 32) == 448,
+                      "exclusive mode: the smallest block of 10 ms or more");
+            r.expect (safeExclusiveBlockSize ({ 32, 64, 128 }, 48000.0, 32) == 128,
+                      "exclusive mode: the largest when none is 10 ms");
+            r.expect (safeExclusiveBlockSize ({}, 48000.0, 96) == 96,
+                      "exclusive mode: the current size when the device lists none");
 
             TempFolder temp;
             {
@@ -188,7 +197,8 @@ namespace collabgod
             r.expect (s.state == AudioState::open && s.type == SimulatedAudioDeviceType::typeName && s.bufferSize == 441
                           && juce::exactlyEqual (s.sampleRate, 44100.0),
                       "the status shows the open device: " + toString (s.state) + " " + s.device);
-            r.expect (s.sampleRates.size() == 3 && s.bufferSizes.contains (256), "the status lists the device's rates and block sizes");
+            r.expect (s.sampleRates.size() == 3 && s.bufferSizes.contains (256),
+                      "the status lists the device's rates and block sizes");
         }
 
         void testChooseAndRemember (Results& r)
@@ -200,12 +210,15 @@ namespace collabgod
             {
                 Fixture f (temp.folder);
                 const auto s = f.host->choose (wanted);
-                r.expect (s.state == AudioState::open && s.device == "Simulated Output 2", "choosing a device opens it: " + s.message);
-                r.expect (juce::exactlyEqual (s.sampleRate, 48000.0) && s.bufferSize == 256, "at the chosen rate and block size");
+                r.expect (s.state == AudioState::open && s.device == "Simulated Output 2",
+                          "choosing a device opens it: " + s.message);
+                r.expect (juce::exactlyEqual (s.sampleRate, 48000.0) && s.bufferSize == 256,
+                          "at the chosen rate and block size");
                 r.expect (s.chosen == wanted, "and remembers it");
                 r.expect (f.type->numOpenDevices() == 1, "the old device was closed");
                 auto* device = f.openDevice();
-                r.expect (device != nullptr && ! device->inputDeviceWasRequested(), "a chosen device is opened with outputs only too");
+                r.expect (device != nullptr && ! device->inputDeviceWasRequested(),
+                          "a chosen device is opened with outputs only too");
             }
 
             r.expect (SettingsFile (temp.folder).audioChoice() == wanted, "the choice is in the settings file");
@@ -214,29 +227,33 @@ namespace collabgod
             juce::StringArray files;
             for (const auto& file : temp.folder.findChildFiles (juce::File::findFiles, false))
                 files.add (file.getFileName());
-            r.expect (files == juce::StringArray { "settings.xml" }, "the engine's settings are kept apart from the app's: "
-                                                                        + files.joinIntoString (", "));
+            r.expect (files == juce::StringArray { "settings.xml" },
+                      "the engine's settings are kept apart from the app's: " + files.joinIntoString (", "));
             r.expect (temp.folder.getChildFile ("Engine").isDirectory(), "in a folder of their own");
 
             {
                 Fixture f (temp.folder);
                 const auto s = f.host->status();
-                r.expect (s.state == AudioState::open && s.device == "Simulated Output 2" && juce::exactlyEqual (s.sampleRate, 48000.0)
-                              && s.bufferSize == 256,
-                          "the next start opens the remembered device, rate and block size: " + s.device + " " + juce::String (s.sampleRate)
-                              + " " + juce::String (s.bufferSize));
+                r.expect (s.state == AudioState::open && s.device == "Simulated Output 2"
+                              && juce::exactlyEqual (s.sampleRate, 48000.0) && s.bufferSize == 256,
+                          "the next start opens the remembered device, rate and block size: " + s.device + " "
+                              + juce::String (s.sampleRate) + " " + juce::String (s.bufferSize));
 
                 const auto missing = f.host->choose ({ "Nope", "", 0.0, 0, 0 });
-                r.expect (missing.message.contains ("Nope") && missing.device == "Simulated Output 2" && missing.chosen == wanted,
+                r.expect (missing.message.contains ("Nope") && missing.device == "Simulated Output 2"
+                              && missing.chosen == wanted,
                           "a driver type that does not exist is refused, and nothing changes: " + missing.message);
 
-                const auto unplugged = f.host->choose ({ SimulatedAudioDeviceType::typeName, "Simulated Output 9", 0.0, 0, 0 });
-                r.expect (unplugged.message.contains ("not connected") && unplugged.device == "Simulated Output 2" && unplugged.chosen == wanted,
+                const auto unplugged =
+                    f.host->choose ({ SimulatedAudioDeviceType::typeName, "Simulated Output 9", 0.0, 0, 0 });
+                r.expect (unplugged.message.contains ("not connected") && unplugged.device == "Simulated Output 2"
+                              && unplugged.chosen == wanted,
                           "a device that is not there is refused, and nothing changes: " + unplugged.message);
                 r.expect (SettingsFile (temp.folder).audioChoice() == wanted, "a refused choice is not remembered");
 
                 const auto byType = f.host->choose ({ SimulatedAudioDeviceType::typeName, "", 0.0, 0, 0 });
-                r.expect (byType.state == AudioState::open && byType.device == "Simulated Output 1" && byType.bufferSize == 441,
+                r.expect (byType.state == AudioState::open && byType.device == "Simulated Output 1"
+                              && byType.bufferSize == 441,
                           "a type with no device chosen opens its default device at its own block size");
             }
         }
@@ -256,7 +273,7 @@ namespace collabgod
             // A tone on one track, through the edit's normal output to the open device.
             engine.getPluginManager().createBuiltInType<te::ToneGeneratorPlugin>();
             edit.ensureNumberOfAudioTracks (1);
-            auto track = te::getAudioTracks (edit)[0];
+            auto* track = te::getAudioTracks (edit)[0];
             auto plugin = edit.getPluginCache().createNewPlugin (te::ToneGeneratorPlugin::xmlTypeName, {});
             track->pluginList.insertPlugin (plugin, 0, nullptr);
             if (auto* tone = dynamic_cast<te::ToneGeneratorPlugin*> (plugin.get()))
@@ -279,7 +296,8 @@ namespace collabgod
             const auto rendered = renderOnAudioThread (device, 200);
             r.expect (rendered == 200, "the audio callback runs block by block: " + juce::String (rendered));
             r.expect (device != nullptr && device->outputPeak() > 0.01f,
-                      "sound reaches the device: peak " + juce::String (device != nullptr ? device->outputPeak() : 0.0f));
+                      "sound reaches the device: peak "
+                          + juce::String (device != nullptr ? device->outputPeak() : 0.0f));
             // Rendering faster than real time, a block is late only if the machine preempted it.
             r.expect (f.host->lateCallbacks() < 20, "almost no late callbacks rendering faster than real time: "
                                                         + juce::String (f.host->lateCallbacks()) + " of 200");
@@ -289,8 +307,8 @@ namespace collabgod
         /** Sleeps through its block when told to, as a slow plugin would. */
         struct SlowCallback final : juce::AudioIODeviceCallback
         {
-            void audioDeviceIOCallbackWithContext (const float* const*, int, float* const* outputs, int numOutputs, int numSamples,
-                                                   const juce::AudioIODeviceCallbackContext&) override
+            void audioDeviceIOCallbackWithContext (const float* const*, int, float* const* outputs, int numOutputs,
+                                                   int numSamples, const juce::AudioIODeviceCallbackContext&) override
             {
                 for (int i = 0; i < numOutputs; ++i)
                     if (outputs[i] != nullptr)
@@ -315,15 +333,16 @@ namespace collabgod
             renderOnAudioThread (device, 200);
             const auto fast = f.host->lateCallbacks();
             // Not zero on a loaded machine (a CI runner, other tests): a preempted block is late.
-            r.expect (fast < 20, "blocks that take less than their length are not late: " + juce::String (fast) + " of 200");
+            r.expect (fast < 20,
+                      "blocks that take less than their length are not late: " + juce::String (fast) + " of 200");
 
             slow.slow = true;
             renderOnAudioThread (device, 4);
             slow.slow = false;
             const auto late = f.host->lateCallbacks() - fast;
-            r.expect (late == 4,
-                      "four blocks that took longer than their length count as four late callbacks: " + juce::String (late)
-                          + " (the timer sees the whole callback; see EngineHost::CallbackTimer)");
+            r.expect (late == 4, "four blocks that took longer than their length count as four late callbacks: "
+                                     + juce::String (late)
+                                     + " (the timer sees the whole callback; see EngineHost::CallbackTimer)");
             r.expect (f.host->status().lateCallbacks == f.host->lateCallbacks(), "the status shows them");
             r.expect (f.host->status().deviceDropouts == -1, "a device with no dropout counter says so");
 
@@ -339,23 +358,29 @@ namespace collabgod
             {
                 Fixture f (temp.folder);
                 r.expect (f.host->status().audioThreads == 1, "one audio thread by default");
-                r.expect (f.host->getEngine().getEngineBehaviour().getNumberOfCPUsToUseForAudio() == 1, "and Tracktion is told so");
+                r.expect (f.host->getEngine().getEngineBehaviour().getNumberOfCPUsToUseForAudio() == 1,
+                          "and Tracktion is told so");
 
                 auto c = f.host->status().chosen;
                 c.audioThreads = 2;
                 const auto s = f.host->choose (c);
-                r.expect (s.audioThreads == juce::jmin (2, cpus) && f.host->getEngine().getEngineBehaviour().getNumberOfCPUsToUseForAudio() == s.audioThreads,
+                r.expect (s.audioThreads == juce::jmin (2, cpus)
+                              && f.host->getEngine().getEngineBehaviour().getNumberOfCPUsToUseForAudio()
+                                     == s.audioThreads,
                           "the number of audio threads is a setting: " + juce::String (s.audioThreads));
 
                 c.audioThreads = 10000;
                 r.expect (f.host->choose (c).audioThreads == cpus, "no more than the machine has");
             }
 
-            r.expect (SettingsFile (temp.folder).audioChoice().audioThreads == 10000, "the chosen number is remembered as chosen");
+            r.expect (SettingsFile (temp.folder).audioChoice().audioThreads == 10000,
+                      "the chosen number is remembered as chosen");
 
-            Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, SimulatedAudioDeviceType::typeName, 441, 1);
+            Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, SimulatedAudioDeviceType::typeName, 441,
+                       1);
             r.expect (f.host->status().audioThreads == 1, "--audio-threads overrides it");
-            r.expect (SettingsFile (temp.folder).audioChoice().audioThreads == 10000, "without changing what is remembered");
+            r.expect (SettingsFile (temp.folder).audioChoice().audioThreads == 10000,
+                      "without changing what is remembered");
         }
 
         void testExclusiveMode (Results& r)
@@ -367,10 +392,12 @@ namespace collabgod
 
             auto s = f.host->status();
             r.expect (s.state == AudioState::open && s.bufferSize == 441,
-                      "exclusive mode does not open at its default block size, but at 10 ms or more: " + juce::String (s.bufferSize));
+                      "exclusive mode does not open at its default block size, but at 10 ms or more: "
+                          + juce::String (s.bufferSize));
 
             s = f.host->choose ({ "Simulated (Exclusive Mode)", "Simulated Output 2", 44100.0, 128, 0 });
-            r.expect (s.bufferSize == 128, "a block size chosen in exclusive mode is kept: " + juce::String (s.bufferSize));
+            r.expect (s.bufferSize == 128,
+                      "a block size chosen in exclusive mode is kept: " + juce::String (s.bufferSize));
 
             s = f.host->choose ({ "Simulated (Exclusive Mode)", "Simulated Output 2", 48000.0, 0, 0 });
             r.expect (s.bufferSize == 480, "at 48 kHz, 10 ms is 480 samples: " + juce::String (s.bufferSize));
@@ -391,7 +418,8 @@ namespace collabgod
             };
 
             auto s = f.host->choose ({ shared, "Simulated Output 1", 44100.0, 441, 0 });
-            r.expect (s.state == AudioState::open && openType() == shared, "the device opens under the first type: " + openType());
+            r.expect (s.state == AudioState::open && openType() == shared,
+                      "the device opens under the first type: " + openType());
             r.expect (f.settle(), "and settles");
 
             // Same name, rate and block size: JUCE alone keeps the first type's device open.
@@ -399,7 +427,8 @@ namespace collabgod
             r.expect (! f.host->isSettled(), "a new type is a new device: settling starts again");
             r.expect (s.state == AudioState::open && s.type == exclusive && openType() == exclusive,
                       "choosing the same device under another type opens it under that type: " + openType());
-            r.expect (f.other->findOpenDevice ("Simulated Output 1") != nullptr && f.type->findOpenDevice ("Simulated Output 1") == nullptr,
+            r.expect (f.other->findOpenDevice ("Simulated Output 1") != nullptr
+                          && f.type->findOpenDevice ("Simulated Output 1") == nullptr,
                       "and closes the first type's");
 
             s = f.host->choose ({ shared, "Simulated Output 1", 0.0, 0, 0 });
@@ -429,18 +458,22 @@ namespace collabgod
             r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::fallback && changes > 0; }),
                       "the app notices it is gone, falls back and says so: " + toString (f.host->status().state));
             auto s = f.host->status();
-            r.expect (s.device == "Simulated Output 1" && s.chosen == wanted, "to another output, keeping the choice: " + s.device);
+            r.expect (s.device == "Simulated Output 1" && s.chosen == wanted,
+                      "to another output, keeping the choice: " + s.device);
             r.expect (s.message.contains ("Simulated Output 2"), "and says why: " + s.message);
             int saidSo = 0;
             for (const auto& line : captured.lines())
                 saidSo += line == s.message ? 1 : 0;
-            r.expect (saidSo == 1, "and the log says so, once, though JUCE moved the output on its own, as on CoreAudio: "
-                                       + juce::String (saidSo) + " times");
-            r.expect (SettingsFile (temp.folder).audioChoice() == wanted, "the remembered choice is not overwritten by the fallback");
+            r.expect (saidSo == 1,
+                      "and the log says so, once, though JUCE moved the output on its own, as on CoreAudio: "
+                          + juce::String (saidSo) + " times");
+            r.expect (SettingsFile (temp.folder).audioChoice() == wanted,
+                      "the remembered choice is not overwritten by the fallback");
             r.expect (f.type->numOpenDevices() == 1, "only the fallback is open");
             r.expect (renderOnAudioThread (f.openDevice(), 10) == 10, "the fallback plays");
             auto* fallbackDevice = f.openDevice();
-            r.expect (fallbackDevice != nullptr && ! fallbackDevice->inputDeviceWasRequested(), "the fallback is opened with outputs only");
+            r.expect (fallbackDevice != nullptr && ! fallbackDevice->inputDeviceWasRequested(),
+                      "the fallback is opened with outputs only");
             r.expect (! f.host->isSettled(), "playback waits for the engine to settle on the new device");
             r.expect (f.settle(), "and it settles");
 
@@ -449,8 +482,10 @@ namespace collabgod
             r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::open; }),
                       "the chosen device is opened again when it comes back");
             s = f.host->status();
-            r.expect (s.device == "Simulated Output 2" && juce::exactlyEqual (s.sampleRate, 48000.0) && s.bufferSize == 256,
-                      "at the chosen rate and block size: " + s.device + " " + juce::String (s.sampleRate) + " " + juce::String (s.bufferSize));
+            r.expect (s.device == "Simulated Output 2" && juce::exactlyEqual (s.sampleRate, 48000.0)
+                          && s.bufferSize == 256,
+                      "at the chosen rate and block size: " + s.device + " " + juce::String (s.sampleRate) + " "
+                          + juce::String (s.bufferSize));
             r.expect (s.message.isEmpty(), "with nothing to complain about: " + s.message);
             r.expect (renderOnAudioThread (f.openDevice(), 10) == 10, "and it plays");
             r.expect (f.settle(), "and settles again");
@@ -458,16 +493,19 @@ namespace collabgod
             // Every device gone, then one back.
             f.type->unplug ("Simulated Output 2");
             f.type->unplug ("Simulated Output 1");
-            r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::none; }), "with no device at all, nothing is open");
+            r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::none; }),
+                      "with no device at all, nothing is open");
             r.expect (f.type->numOpenDevices() == 0, "and no device is left open");
             r.expect (! f.host->isSettled(), "and nothing counts as settled");
             pumpFor (100);
 
             f.type->plugIn ("Simulated Output 1");
             r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::fallback; }),
-                      "a device that appears is used while the chosen one is missing: " + toString (f.host->status().state));
+                      "a device that appears is used while the chosen one is missing: "
+                          + toString (f.host->status().state));
             f.type->plugIn ("Simulated Output 2");
-            r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::open; }) && f.host->status().device == "Simulated Output 2",
+            r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::open; })
+                          && f.host->status().device == "Simulated Output 2",
                       "and the chosen one is back when it is");
             r.expect (f.type->numOpenDevices() == 1, "one device open at the end");
             f.host->onStatusChanged = nullptr;
@@ -493,7 +531,8 @@ namespace collabgod
             }
 
             r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::open; }),
-                      "after 25 removals while playing, the chosen device is open: " + toString (f.host->status().state));
+                      "after 25 removals while playing, the chosen device is open: "
+                          + toString (f.host->status().state));
             r.expect (f.type->numOpenDevices() == 1, "and only it");
             auto* device = f.openDevice();
             const auto blocks = device != nullptr ? device->blocksRendered() : 0;
@@ -508,12 +547,14 @@ namespace collabgod
             const ScopedSilentLog silent;
             TempFolder temp;
             Fixture f (temp.folder);
-            f.host->getDeviceManager().addAudioDeviceType (
-                std::make_unique<SimulatedAudioDeviceType> (SimulatedAudioDeviceType::Clock::manual, juce::StringArray(), "Empty Driver"));
+            f.host->getDeviceManager().addAudioDeviceType (std::make_unique<SimulatedAudioDeviceType> (
+                SimulatedAudioDeviceType::Clock::manual, juce::StringArray(), "Empty Driver"));
 
             const auto s = f.host->choose ({ "Empty Driver", "", 0.0, 0, 0 });
-            r.expect (s.message.contains ("has no output devices"), "a driver type with no devices is refused: " + s.message);
-            r.expect (s.state == AudioState::open && s.type == SimulatedAudioDeviceType::typeName && s.device == "Simulated Output 1",
+            r.expect (s.message.contains ("has no output devices"),
+                      "a driver type with no devices is refused: " + s.message);
+            r.expect (s.state == AudioState::open && s.type == SimulatedAudioDeviceType::typeName
+                          && s.device == "Simulated Output 1",
                       "and what was open stays open: " + s.type + " " + s.device);
             r.expect (s.chosen == AudioChoice {}, "the choice is unchanged");
             r.expect (SettingsFile (temp.folder).audioChoice() == AudioChoice {}, "and nothing is saved");
@@ -524,7 +565,8 @@ namespace collabgod
             f.type->unplug ("Simulated Output 2");
             pumpFor (100);
             const auto gone = f.host->status();
-            r.expect (gone.state != AudioState::open, "a type-only choice whose type has no device left is not open: " + toString (gone.state));
+            r.expect (gone.state != AudioState::open,
+                      "a type-only choice whose type has no device left is not open: " + toString (gone.state));
         }
 
         /** Settling must not finish on a device it was not watching. JUCE replaces the
@@ -533,12 +575,14 @@ namespace collabgod
         {
             const ScopedSilentLog silent;
             TempFolder temp;
-            Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, SimulatedAudioDeviceType::typeName, 441, 0, {}, false);
+            Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, SimulatedAudioDeviceType::typeName, 441, 0,
+                       {}, false);
 
             // Poll without the message loop, so no change message can arrive in between.
             const auto pollFor = [&] (int ms)
             {
-                for (const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) ms; juce::Time::getMillisecondCounter() < end;)
+                for (const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) ms;
+                     juce::Time::getMillisecondCounter() < end;)
                 {
                     juce::Thread::sleep (20);
                     f.host->poll();
@@ -560,7 +604,14 @@ namespace collabgod
             pollFor (250);
             r.expect (! ran, "what waits for settling does not run on the device that just replaced the watched one");
 
-            r.expect (pumpUntil ([&] { f.host->poll(); return ran; }, 6000) && f.host->status().device == "Simulated Output 2",
+            r.expect (pumpUntil (
+                          [&]
+                          {
+                              f.host->poll();
+                              return ran;
+                          },
+                          6000)
+                          && f.host->status().device == "Simulated Output 2",
                       "it runs once the new device has settled");
         }
 
@@ -571,7 +622,8 @@ namespace collabgod
             const ScopedSilentLog silent;
             const ScopedLogCapture captured;
             TempFolder temp;
-            Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, "Simulated (Exclusive Mode)", 64, 0, {}, true, true);
+            Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, "Simulated (Exclusive Mode)", 64, 0, {},
+                       true, true);
             pumpFor (500);
 
             int tries = 0, refusals = 0;
@@ -583,7 +635,8 @@ namespace collabgod
             r.expect (tries == 1, "the safe block size is tried once: " + juce::String (tries) + " times");
             r.expect (refusals == 1, "and the log says the device did not take it");
             const auto s = f.host->status();
-            r.expect (s.state == AudioState::open && s.bufferSize == 64, "the device stays open as it is: " + juce::String (s.bufferSize));
+            r.expect (s.state == AudioState::open && s.bufferSize == 64,
+                      "the device stays open as it is: " + juce::String (s.bufferSize));
 
             // Unplugged and back: a fresh opening may try again, once.
             f.type->unplug ("Simulated Output 1");
@@ -593,7 +646,8 @@ namespace collabgod
             int triesAfter = 0;
             for (const auto& line : captured.lines())
                 triesAfter += line.startsWith ("Exclusive mode:") ? 1 : 0;
-            r.expect (triesAfter <= 3, "and a replug tries again at most once per device: " + juce::String (triesAfter));
+            r.expect (triesAfter <= 3,
+                      "and a replug tries again at most once per device: " + juce::String (triesAfter));
         }
 
         /** Exclusive mode's safe block size is applied again whenever the device reopens at its
@@ -611,7 +665,8 @@ namespace collabgod
                 r.expect (s.bufferSize == 128, "a chosen block size is kept");
 
                 s = f.host->choose ({ "Simulated (Exclusive Mode)", "Simulated Output 1", 44100.0, 0, 0 });
-                r.expect (s.bufferSize == 441, "back to the device's own, the safe size is applied again: " + juce::String (s.bufferSize));
+                r.expect (s.bufferSize == 441,
+                          "back to the device's own, the safe size is applied again: " + juce::String (s.bufferSize));
             }
             {
                 TempFolder temp;
@@ -619,11 +674,13 @@ namespace collabgod
                 r.expect (f.settle(), "a real-time exclusive device settles");
                 if (auto* device = f.openDevice())
                     device->freeze (true);
-                r.expect (pumpUntil ([&] { return f.host->status().message.contains ("stopped playing"); }, 5000), "the stall is noticed");
+                r.expect (pumpUntil ([&] { return f.host->status().message.contains ("stopped playing"); }, 5000),
+                          "the stall is noticed");
 
                 const auto s = f.host->choose (f.host->status().chosen);
-                r.expect (s.bufferSize == 441, "a stalled exclusive device reopened by choosing it again is at the safe size: "
-                                                   + juce::String (s.bufferSize));
+                r.expect (s.bufferSize == 441,
+                          "a stalled exclusive device reopened by choosing it again is at the safe size: "
+                              + juce::String (s.bufferSize));
             }
         }
 
@@ -644,14 +701,18 @@ namespace collabgod
             changed.audioThreads = 2;
             const auto s = f.host->choose (changed);
             r.expect (s.chosen == changed && s.audioThreads == juce::jmin (2, cpus),
-                      "the audio threads change during a fallback: chosen " + juce::String (s.chosen.audioThreads) + ", in use "
-                          + juce::String (s.audioThreads) + (s.message.isNotEmpty() ? " (" + s.message + ")" : juce::String()));
-            r.expect (s.state == AudioState::fallback && s.device == "Simulated Output 1", "the fallback keeps playing");
+                      "the audio threads change during a fallback: chosen " + juce::String (s.chosen.audioThreads)
+                          + ", in use " + juce::String (s.audioThreads)
+                          + (s.message.isNotEmpty() ? " (" + s.message + ")" : juce::String()));
+            r.expect (s.state == AudioState::fallback && s.device == "Simulated Output 1",
+                      "the fallback keeps playing");
             r.expect (! s.message.contains ("not connected"), "and nothing is refused: " + s.message);
-            r.expect (SettingsFile (temp.folder).audioChoice() == changed, "the change is remembered, with the chosen device");
+            r.expect (SettingsFile (temp.folder).audioChoice() == changed,
+                      "the change is remembered, with the chosen device");
 
             f.type->plugIn ("Simulated Output 2");
-            r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::open; }), "the chosen device comes back");
+            r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::open; }),
+                      "the chosen device comes back");
             const auto back = f.host->status();
             r.expect (back.device == "Simulated Output 2" && back.bufferSize == 256 && back.chosen.audioThreads == 2,
                       "at its rate and size, with the new threads");
@@ -667,7 +728,8 @@ namespace collabgod
             if (auto* device = f.openDevice())
                 device->setDropouts (3);
             pumpFor (60);
-            r.expect (f.host->status().deviceDropouts == 3, "the driver's dropouts are shown: " + juce::String (f.host->status().deviceDropouts));
+            r.expect (f.host->status().deviceDropouts == 3,
+                      "the driver's dropouts are shown: " + juce::String (f.host->status().deviceDropouts));
 
             // A driver that starts counting again (the device reopened, perhaps at the same address).
             if (auto* device = f.openDevice())
@@ -678,12 +740,13 @@ namespace collabgod
                 pumpFor (60);
             }
             r.expect (f.host->status().deviceDropouts == 5, "a count that starts again is added, not lost: "
-                                                                 + juce::String (f.host->status().deviceDropouts));
+                                                                + juce::String (f.host->status().deviceDropouts));
 
             f.type->unplug ("Simulated Output 2");
             pumpUntil ([&] { return f.host->status().state == AudioState::fallback; });
             pumpFor (60);
-            r.expect (f.host->status().deviceDropouts == 5, "and kept when the device goes: " + juce::String (f.host->status().deviceDropouts));
+            r.expect (f.host->status().deviceDropouts == 5,
+                      "and kept when the device goes: " + juce::String (f.host->status().deviceDropouts));
         }
 
         /** A device that is still there but has stopped calling back, as a stuck driver does. */
@@ -702,7 +765,13 @@ namespace collabgod
             // Stalled after 2 s, reopened at the next check, at most 2 s later. A new device can
             // reuse the old one's address; the frozen one's block count no longer moves.
             const auto frozenAt = device->blocksRendered();
-            r.expect (pumpUntil ([&] { auto* d = f.openDevice(); return d != nullptr && d->blocksRendered() > 10 && d->blocksRendered() != frozenAt; }, 8000),
+            r.expect (pumpUntil (
+                          [&]
+                          {
+                              auto* d = f.openDevice();
+                              return d != nullptr && d->blocksRendered() > 10 && d->blocksRendered() != frozenAt;
+                          },
+                          8000),
                       "a device that stops calling back is opened again, and plays");
             r.expect (f.host->status().state == AudioState::open && f.host->status().message.isEmpty(),
                       "with nothing to complain about: " + f.host->status().message);
@@ -712,8 +781,9 @@ namespace collabgod
                 return;
             device->freeze (true);
             const auto s = f.host->choose (f.host->status().chosen);
-            r.expect (pumpUntil ([&] { return f.openDevice() != nullptr && f.openDevice()->blocksRendered() > 10; }, 3000),
-                      "choosing it again reopens it too, and it plays: " + s.message);
+            r.expect (
+                pumpUntil ([&] { return f.openDevice() != nullptr && f.openDevice()->blocksRendered() > 10; }, 3000),
+                "choosing it again reopens it too, and it plays: " + s.message);
         }
 
         void testGoneButListed (Results& r)
@@ -747,17 +817,25 @@ namespace collabgod
             auto changed = wanted;
             changed.audioThreads = 2;
             const auto s = f.host->choose (changed);
-            r.expect (s.chosen == changed && s.audioThreads == juce::jmin (2, cpus) && SettingsFile (temp.folder).audioChoice() == changed,
-                      "the audio threads change while an ASIO-style device is gone but listed: chosen " + juce::String (s.chosen.audioThreads)
+            r.expect (s.chosen == changed && s.audioThreads == juce::jmin (2, cpus)
+                          && SettingsFile (temp.folder).audioChoice() == changed,
+                      "the audio threads change while an ASIO-style device is gone but listed: chosen "
+                          + juce::String (s.chosen.audioThreads)
                           + (s.message.isNotEmpty() ? " (" + s.message + ")" : juce::String()));
             r.expect (f.openDevice() == fallback && s.state == AudioState::fallback, "and the fallback is not cut off");
 
             f.type->plugInListed ("Simulated Output 2");
             r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::open; }, 8000),
-                      "when it is back, with nobody told, it is opened again within seconds: " + f.host->status().message);
+                      "when it is back, with nobody told, it is opened again within seconds: "
+                          + f.host->status().message);
             r.expect (f.host->status().chosen.audioThreads == 2, "with the threads chosen meanwhile");
-            r.expect (pumpUntil ([&] { return f.openDevice() != nullptr && f.openDevice()->getName() == "Simulated Output 2"
-                                              && f.openDevice()->blocksRendered() > 10; }, 3000),
+            r.expect (pumpUntil (
+                          [&]
+                          {
+                              return f.openDevice() != nullptr && f.openDevice()->getName() == "Simulated Output 2"
+                                     && f.openDevice()->blocksRendered() > 10;
+                          },
+                          3000),
                       "and plays");
         }
 
@@ -780,8 +858,10 @@ namespace collabgod
                       "to another type's default, its own being the device that has gone: " + f.host->status().type);
 
             f.type->plugInListed ("Simulated Output 1");
-            r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::open && f.host->status().type == asio; }, 8000),
-                      "and goes back when it is there again: " + f.host->status().message);
+            r.expect (
+                pumpUntil ([&] { return f.host->status().state == AudioState::open && f.host->status().type == asio; },
+                           8000),
+                "and goes back when it is there again: " + f.host->status().message);
         }
     }
 

@@ -29,12 +29,18 @@ namespace collabgod::bridge
     /** What kind of JSON value this is, for an error message. */
     inline juce::String describe (const juce::var& v)
     {
-        if (v.isVoid() || v.isUndefined()) return "nothing";
-        if (v.isBool()) return "a boolean";
-        if (v.isInt() || v.isInt64() || v.isDouble()) return "the number " + v.toString();
-        if (v.isString()) return "a string";
-        if (v.isArray()) return "an array";
-        if (v.isObject()) return "an object";
+        if (v.isVoid() || v.isUndefined())
+            return "nothing";
+        if (v.isBool())
+            return "a boolean";
+        if (v.isInt() || v.isInt64() || v.isDouble())
+            return "the number " + v.toString();
+        if (v.isString())
+            return "a string";
+        if (v.isArray())
+            return "an array";
+        if (v.isObject())
+            return "an object";
         return "an unexpected value";
     }
 
@@ -92,7 +98,7 @@ namespace collabgod::bridge
         return true;
     }
 
-    template <typename T>
+    template<typename T>
     bool read (const juce::var& v, std::vector<T>& out, const juce::String& path, juce::String& error)
     {
         const auto* items = v.getArray();
@@ -135,23 +141,36 @@ namespace collabgod::bridge
                 known = known || property.name.toString() == field;
 
             if (! known)
-                return fail (error, path + "." + property.name.toString(), "is not a field of " + juce::String (typeName));
+                return fail (error, path + "." + property.name.toString(),
+                             "is not a field of " + juce::String (typeName));
         }
 
         return true;
     }
 
-    inline juce::var write (bool b) { return b; }
+    inline juce::var write (bool b)
+    {
+        return b;
+    }
 
     /** A number that is not finite becomes null, which the page refuses with the field's name,
         rather than text that is not JSON at all. */
-    inline juce::var write (double d) { return std::isfinite (d) ? juce::var (d) : juce::var(); }
+    inline juce::var write (double d)
+    {
+        return std::isfinite (d) ? juce::var (d) : juce::var();
+    }
 
-    inline juce::var write (juce::int64 i) { return i; }
+    inline juce::var write (juce::int64 i)
+    {
+        return i;
+    }
 
-    inline juce::var write (const juce::String& s) { return s; }
+    inline juce::var write (const juce::String& s)
+    {
+        return s;
+    }
 
-    template <typename T>
+    template<typename T>
     juce::var write (const std::vector<T>& items)
     {
         juce::Array<juce::var> out;
@@ -193,7 +212,8 @@ namespace collabgod::bridge
         const auto isNumber = [] (const juce::var& v) { return v.isInt() || v.isInt64() || v.isDouble(); };
 
         if (isNumber (a) || isNumber (b))
-            return isNumber (a) && isNumber (b) && juce::exactlyEqual (static_cast<double> (a), static_cast<double> (b));
+            return isNumber (a) && isNumber (b)
+                   && juce::exactlyEqual (static_cast<double> (a), static_cast<double> (b));
 
         if (a.isArray() || b.isArray())
         {

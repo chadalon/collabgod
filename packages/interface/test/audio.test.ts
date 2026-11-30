@@ -25,7 +25,10 @@ describe('audioForm', () => {
     const form = audioForm(devices());
     expect(form.types.map((t) => t.value)).toEqual(['Windows Audio', 'Windows Audio (Exclusive Mode)', 'ASIO']);
     expect(form.type).toBe('Windows Audio');
-    expect(form.devices.map((d) => d.value)).toEqual(['Focusrite USB (Focusrite USB Audio)', 'Speakers (Realtek(R) Audio)']);
+    expect(form.devices.map((d) => d.value)).toEqual([
+      'Focusrite USB (Focusrite USB Audio)',
+      'Speakers (Realtek(R) Audio)',
+    ]);
     expect(form.device).toBe('Focusrite USB (Focusrite USB Audio)');
   });
 
@@ -80,7 +83,12 @@ describe('audioForm', () => {
   });
 
   it('marks a remembered type this machine does not have', () => {
-    const s = status({ state: 'none', type: '', device: '', chosen: { type: 'ASIO', device: 'X', sampleRate: 0, bufferSize: 0, audioThreads: 0 } });
+    const s = status({
+      state: 'none',
+      type: '',
+      device: '',
+      chosen: { type: 'ASIO', device: 'X', sampleRate: 0, bufferSize: 0, audioThreads: 0 },
+    });
     const form = audioForm({ types: [{ name: 'CoreAudio', devices: ['MacBook Pro Speakers'] }], status: s });
     expect(form.types).toContainEqual({ value: 'ASIO', label: 'ASIO (not on this machine)' });
   });
@@ -90,8 +98,19 @@ describe('changeChoice', () => {
   const base = { type: 'Windows Audio', device: 'Focusrite', sampleRate: 48000, bufferSize: 256, audioThreads: 2 };
 
   it('a new type or device starts at its own rate and size, keeping the threads', () => {
-    expect(changeChoice(base, 'type', 'ASIO')).toEqual({ type: 'ASIO', device: '', sampleRate: 0, bufferSize: 0, audioThreads: 2 });
-    expect(changeChoice(base, 'device', 'Speakers')).toEqual({ ...base, device: 'Speakers', sampleRate: 0, bufferSize: 0 });
+    expect(changeChoice(base, 'type', 'ASIO')).toEqual({
+      type: 'ASIO',
+      device: '',
+      sampleRate: 0,
+      bufferSize: 0,
+      audioThreads: 2,
+    });
+    expect(changeChoice(base, 'device', 'Speakers')).toEqual({
+      ...base,
+      device: 'Speakers',
+      sampleRate: 0,
+      bufferSize: 0,
+    });
   });
 
   it('numbers arrive from a select as text', () => {
@@ -136,7 +155,13 @@ describe('choosing a driver type', () => {
       asked.push(c);
       if (broken.includes(c.device)) return { ...open, message: `Cannot open ${c.device}` };
       open = busy.includes(c.device)
-        ? status({ state: 'fallback', type: c.type, device: 'Realtek Digital Output', chosen: c, message: `${c.device} is in use` })
+        ? status({
+            state: 'fallback',
+            type: c.type,
+            device: 'Realtek Digital Output',
+            chosen: c,
+            message: `${c.device} is in use`,
+          })
         : status({ state: 'open', type: c.type, device: c.device, chosen: c, message: '' });
       return open;
     };
@@ -148,12 +173,21 @@ describe('choosing a driver type', () => {
   });
 
   it('keeps the open device when the new type has it, then tries the rest in the driver’s order', () => {
-    expect(typeCandidates(onMachine, current, 'Windows Audio (Exclusive Mode)').map((c) => c.device)).toEqual([focusrite, 'Realtek Digital Output']);
-    expect(typeCandidates(onMachine, current, 'ASIO').map((c) => c.device)).toEqual(['Focusrite Thunderbolt ASIO', 'Focusrite USB ASIO', 'Realtek ASIO']);
+    expect(typeCandidates(onMachine, current, 'Windows Audio (Exclusive Mode)').map((c) => c.device)).toEqual([
+      focusrite,
+      'Realtek Digital Output',
+    ]);
+    expect(typeCandidates(onMachine, current, 'ASIO').map((c) => c.device)).toEqual([
+      'Focusrite Thunderbolt ASIO',
+      'Focusrite USB ASIO',
+      'Realtek ASIO',
+    ]);
   });
 
   it('a type with no devices listed is still asked for, and the app decides', () => {
-    expect(typeCandidates(onMachine, current, 'Empty')).toEqual([{ ...current, type: 'Empty', device: '', sampleRate: 0, bufferSize: 0 }]);
+    expect(typeCandidates(onMachine, current, 'Empty')).toEqual([
+      { ...current, type: 'Empty', device: '', sampleRate: 0, bufferSize: 0 },
+    ]);
   });
 
   it('opens the first device that works when the default will not open', async () => {
@@ -174,7 +208,10 @@ describe('choosing a driver type', () => {
     const { asked, choose } = app([], [focusrite]);
     const s = await chooseType(onMachine, current, 'Windows Audio (Exclusive Mode)', choose);
     expect(asked).toHaveLength(1);
-    expect(s).toMatchObject({ state: 'fallback', chosen: { type: 'Windows Audio (Exclusive Mode)', device: focusrite } });
+    expect(s).toMatchObject({
+      state: 'fallback',
+      chosen: { type: 'Windows Audio (Exclusive Mode)', device: focusrite },
+    });
   });
 
   it('when nothing opens, ends with the refusal and what was open before', async () => {
@@ -213,8 +250,12 @@ describe('formatAudio', () => {
   });
 
   it('shows why the output is not as chosen', () => {
-    expect(formatAudio(status({ state: 'fallback', message: 'X is not available' }), 0)).toContain('\n  X is not available');
-    expect(formatAudio(status({ state: 'none', message: 'No audio output is open' }), 0)).toContain('Audio: no output open. No audio output is open');
+    expect(formatAudio(status({ state: 'fallback', message: 'X is not available' }), 0)).toContain(
+      '\n  X is not available',
+    );
+    expect(formatAudio(status({ state: 'none', message: 'No audio output is open' }), 0)).toContain(
+      'Audio: no output open. No audio output is open',
+    );
     expect(formatAudio(undefined, undefined)).toBe('Audio: not known yet');
   });
 });

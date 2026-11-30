@@ -30,7 +30,11 @@ export const backgroundColour = '#0b0d12';
 
 // ---------------------------------------------------------------------------- types
 
-export const WebView = t.enum('WebView', ['WebView2', 'WKWebView', 'WebKitGTK'], 'Which web view the app hosts the page in');
+export const WebView = t.enum(
+  'WebView',
+  ['WebView2', 'WKWebView', 'WebKitGTK'],
+  'Which web view the app hosts the page in',
+);
 
 export const FrameDelivery = t.enum(
   'FrameDelivery',
@@ -63,7 +67,9 @@ export const Frame = t.object(
     seq: t.integer('Counts frames built, push or pull, from 0 when the app starts'),
     hostTimeMs: t.number('Milliseconds since the app started, when this frame was built'),
     lastProbe: t.integer('The id of the last probe command the app carried out, or -1'),
-    lateCallbacks: t.integer('Audio callbacks that took longer than their block since the app started, timed by the app itself'),
+    lateCallbacks: t.integer(
+      'Audio callbacks that took longer than their block since the app started, timed by the app itself',
+    ),
   },
   'A snapshot of engine state for one drawn frame. Transport fields arrive with #30',
 );
@@ -77,11 +83,17 @@ export const AudioState = t.enum(
 export const AudioChoice = t.object(
   'AudioChoice',
   {
-    type: t.string('A driver type as the app lists it, such as "Windows Audio", "ASIO" or "CoreAudio"; empty for the default'),
+    type: t.string(
+      'A driver type as the app lists it, such as "Windows Audio", "ASIO" or "CoreAudio"; empty for the default',
+    ),
     device: t.string('An output device of that type; empty for its default device'),
     sampleRate: t.number("Samples per second; 0 for the device's own"),
-    bufferSize: t.integer("Samples per block; 0 for the device's own (in exclusive mode, the smallest of at least 10 ms)"),
-    audioThreads: t.integer("CPUs the engine may use for audio, the audio thread included; 0 for the app's default (one, until #113)"),
+    bufferSize: t.integer(
+      "Samples per block; 0 for the device's own (in exclusive mode, the smallest of at least 10 ms)",
+    ),
+    audioThreads: t.integer(
+      "CPUs the engine may use for audio, the audio thread included; 0 for the app's default (one, until #113)",
+    ),
   },
   'An audio output, as a person chooses it. The app remembers it, and opens it again when it is plugged back in',
 );
@@ -102,7 +114,9 @@ export const AudioStatus = t.object(
     cpus: t.integer('CPUs the machine has'),
     settled: t.boolean('The engine has settled since the device last started, so playback may start'),
     lateCallbacks: t.integer('Audio callbacks that took longer than their block, timed by the app itself'),
-    deviceDropouts: t.integer('Dropouts the drivers reported, over every device opened; -1 if the device does not count them, as CoreAudio does not'),
+    deviceDropouts: t.integer(
+      'Dropouts the drivers reported, over every device opened; -1 if the device does not count them, as CoreAudio does not',
+    ),
     message: t.string('Why the output is not as chosen, or why the last choice did not open; empty if all is well'),
   },
   'The audio output, as it is now',
@@ -225,7 +239,13 @@ const exampleAudioStatus: Infer<typeof AudioStatus> = {
   outputLatencyMs: 10,
   sampleRates: [44100, 48000, 88200, 96000],
   bufferSizes: [441],
-  chosen: { type: 'Windows Audio', device: 'Focusrite USB (Focusrite USB Audio)', sampleRate: 0, bufferSize: 0, audioThreads: 0 },
+  chosen: {
+    type: 'Windows Audio',
+    device: 'Focusrite USB (Focusrite USB Audio)',
+    sampleRate: 0,
+    bufferSize: 0,
+    audioThreads: 0,
+  },
   audioThreads: 1,
   cpus: 16,
   settled: true,
@@ -282,7 +302,10 @@ export const functions = {
       result: {
         types: [
           { name: 'Windows Audio', devices: ['Focusrite USB (Focusrite USB Audio)', 'Speakers (Realtek(R) Audio)'] },
-          { name: 'Windows Audio (Exclusive Mode)', devices: ['Focusrite USB (Focusrite USB Audio)', 'Speakers (Realtek(R) Audio)'] },
+          {
+            name: 'Windows Audio (Exclusive Mode)',
+            devices: ['Focusrite USB (Focusrite USB Audio)', 'Speakers (Realtek(R) Audio)'],
+          },
           { name: 'ASIO', devices: ['Focusrite USB ASIO'] },
         ],
         status: exampleAudioStatus,
@@ -294,7 +317,13 @@ export const functions = {
     params: AudioChoice,
     result: AudioStatus,
     example: {
-      params: { type: 'Windows Audio', device: 'Focusrite USB (Focusrite USB Audio)', sampleRate: 0, bufferSize: 0, audioThreads: 0 },
+      params: {
+        type: 'Windows Audio',
+        device: 'Focusrite USB (Focusrite USB Audio)',
+        sampleRate: 0,
+        bufferSize: 0,
+        audioThreads: 0,
+      },
       result: exampleAudioStatus,
     },
   }),
@@ -332,7 +361,8 @@ export const events = {
       state: 'fallback',
       device: 'Speakers (Realtek(R) Audio)',
       settled: false,
-      message: '"Focusrite USB (Focusrite USB Audio)" (Windows Audio) is not available; playing through "Speakers (Realtek(R) Audio)" (Windows Audio) until it is back',
+      message:
+        '"Focusrite USB (Focusrite USB Audio)" (Windows Audio) is not available; playing through "Speakers (Realtek(R) Audio)" (Windows Audio) until it is back',
     },
   }),
 } as const;

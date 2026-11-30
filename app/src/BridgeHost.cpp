@@ -11,13 +11,13 @@ namespace collabgod
 {
     bridge::WebView platformWebView()
     {
-       #if JUCE_WINDOWS
+#if JUCE_WINDOWS
         return bridge::WebView::WebView2;
-       #elif JUCE_MAC
+#elif JUCE_MAC
         return bridge::WebView::WKWebView;
-       #else
+#else
         return bridge::WebView::WebKitGTK;
-       #endif
+#endif
     }
 
     namespace
@@ -30,7 +30,8 @@ namespace collabgod
         AudioChoice fromBridge (const bridge::AudioChoice& c)
         {
             // Outside int's range is outside any device's, and is read as "the default".
-            const auto toInt = [] (juce::int64 v) { return v > 0 && v <= std::numeric_limits<int>::max() ? static_cast<int> (v) : 0; };
+            const auto toInt = [] (juce::int64 v)
+            { return v > 0 && v <= std::numeric_limits<int>::max() ? static_cast<int> (v) : 0; };
             return { c.type, c.device, c.sampleRate, toInt (c.bufferSize), toInt (c.audioThreads) };
         }
 
@@ -97,8 +98,8 @@ namespace collabgod
         count ("hello");
 
         if (! pageReady)
-            collabgod::log ("Page connected over the bridge (" + bridge::toString (platformWebView())
-                            + ", frames " + bridge::toString (delivery) + ")");
+            collabgod::log ("Page connected over the bridge (" + bridge::toString (platformWebView()) + ", frames "
+                            + bridge::toString (delivery) + ")");
 
         pageReady = true;
 
@@ -215,15 +216,17 @@ namespace collabgod
     {
         const auto timings = [] (const bridge::Timings& t)
         {
-            return t.samples == 0 ? juce::String ("no samples")
-                                  : "median " + juce::String (t.medianMs, 2) + " ms, p95 " + juce::String (t.p95Ms, 2)
-                                        + " ms, max " + juce::String (t.maxMs, 2) + " ms (" + juce::String (t.samples) + ")";
+            return t.samples == 0
+                       ? juce::String ("no samples")
+                       : "median " + juce::String (t.medianMs, 2) + " ms, p95 " + juce::String (t.p95Ms, 2)
+                             + " ms, max " + juce::String (t.maxMs, 2) + " ms (" + juce::String (t.samples) + ")";
         };
 
         return "frames " + bridge::toString (d.frameDelivery) + ", " + juce::String (d.framesPerSecond, 1) + " fps, "
-             + juce::String (d.staleFrames) + " of " + juce::String (d.drawnFrames) + " drawn frames without new data; "
-             + "bridge round trip " + timings (d.roundTrip) + "; probe " + timings (d.probe) + "; "
-             + juce::String (d.commands) + " commands in " + juce::String (d.commandBatches) + " batches";
+               + juce::String (d.staleFrames) + " of " + juce::String (d.drawnFrames)
+               + " drawn frames without new data; " + "bridge round trip " + timings (d.roundTrip) + "; probe "
+               + timings (d.probe) + "; " + juce::String (d.commands) + " commands in "
+               + juce::String (d.commandBatches) + " batches";
     }
 
     void BridgeHost::reportDiagnostics (const bridge::Diagnostics& d)

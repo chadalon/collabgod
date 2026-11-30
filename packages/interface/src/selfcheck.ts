@@ -94,7 +94,10 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
 
   await step('hello', async () => {
     const info = await call('hello');
-    check(info.contractVersion === contractVersion, `hello: the app speaks contract v${info.contractVersion}, the page v${contractVersion}`);
+    check(
+      info.contractVersion === contractVersion,
+      `hello: the app speaks contract v${info.contractVersion}, the page v${contractVersion}`,
+    );
     check(info.selfCheck, 'hello: the app did not ask for a self-check');
   });
 
@@ -114,7 +117,10 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
   await step('pullFrame', async () => {
     const a = await call('pullFrame');
     const b = await call('pullFrame');
-    check(b.seq > a.seq && b.hostTimeMs >= a.hostTimeMs, `pullFrame: frames did not count up (${a.seq}, then ${b.seq})`);
+    check(
+      b.seq > a.seq && b.hostTimeMs >= a.hostTimeMs,
+      `pullFrame: frames did not count up (${a.seq}, then ${b.seq})`,
+    );
   });
 
   await step('push delivery', async () => {
@@ -134,7 +140,10 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
       sent.add('probe');
     }
     await deps.waitFor(() => (feed.latest?.lastProbe ?? -1) >= last, timeout);
-    check(queue.batches === batches + 1, `three commands queued together went in ${queue.batches - batches} batches, not 1`);
+    check(
+      queue.batches === batches + 1,
+      `three commands queued together went in ${queue.batches - batches} batches, not 1`,
+    );
   });
 
   await step('pull delivery', async () => {
@@ -148,7 +157,10 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
 
   await step('setFrameDelivery answer', async () => {
     const answer = await call('setFrameDelivery', { frameDelivery: original });
-    check(answer.frameDelivery === original, `setFrameDelivery: asked for ${original}, the app uses ${answer.frameDelivery}`);
+    check(
+      answer.frameDelivery === original,
+      `setFrameDelivery: asked for ${original}, the app uses ${answer.frameDelivery}`,
+    );
   });
 
   await step('reportDiagnostics', () => call('reportDiagnostics', deps.diagnostics()));
@@ -163,17 +175,32 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
     check(before.state !== 'none', `audioDevices: no output is open (${before.message})`);
     const other = devices.types.find((t) => t.name === before.type)?.devices.find((d) => d !== before.device);
     if (other === undefined) {
-      check(false, `chooseAudioOutput: needs a second device of type ${before.type} to switch to; the app runs this on simulated ones`);
+      check(
+        false,
+        `chooseAudioOutput: needs a second device of type ${before.type} to switch to; the app runs this on simulated ones`,
+      );
       return;
     }
 
     const events = deps.audioEvents();
-    const switched = await call('chooseAudioOutput', { ...before.chosen, type: before.type, device: other, sampleRate: 0, bufferSize: 0 });
-    check(switched.state === 'open' && switched.device === other, `chooseAudioOutput: asked for ${other}, the app has ${switched.device} (${switched.message})`);
+    const switched = await call('chooseAudioOutput', {
+      ...before.chosen,
+      type: before.type,
+      device: other,
+      sampleRate: 0,
+      bufferSize: 0,
+    });
+    check(
+      switched.state === 'open' && switched.device === other,
+      `chooseAudioOutput: asked for ${other}, the app has ${switched.device} (${switched.message})`,
+    );
     await deps.waitFor(() => deps.audioEvents() > events, timeout);
 
     const back = await call('chooseAudioOutput', before.chosen);
-    check(back.device === before.device, `chooseAudioOutput: put back ${before.device}, the app has ${back.device} (${back.message})`);
+    check(
+      back.device === before.device,
+      `chooseAudioOutput: put back ${before.device}, the app has ${back.device} (${back.message})`,
+    );
     const frame = await call('pullFrame');
     check(frame.lateCallbacks >= 0, 'pullFrame: lateCallbacks is negative');
   });
@@ -189,7 +216,10 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
     const { gl } = context;
     try {
       const valid = buildProgram(gl, controlPrograms.valid);
-      check(valid.ok, `shaders: a valid program did not build, so no shader can be checked here (${valid.ok ? '' : valid.error})`);
+      check(
+        valid.ok,
+        `shaders: a valid program did not build, so no shader can be checked here (${valid.ok ? '' : valid.error})`,
+      );
       if (valid.ok) gl.deleteProgram(valid.program);
       const broken = buildProgram(gl, controlPrograms.broken);
       check(!broken.ok, 'shaders: a program with a syntax error built, so this check would miss a broken shader');
@@ -204,7 +234,10 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
       const programs = deps.shaderPrograms ?? shaderPrograms;
       const failures = checkPrograms(gl, programs);
       for (const f of failures) check(false, `shaders: ${f}`);
-      await call('log', { level: 'info', message: `Shaders: ${programs.length - failures.length} of ${programs.length} programs built in ${context.renderer}` });
+      await call('log', {
+        level: 'info',
+        message: `Shaders: ${programs.length - failures.length} of ${programs.length} programs built in ${context.renderer}`,
+      });
     } finally {
       context.release();
     }
@@ -212,14 +245,20 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
 
   const expected = cssRgb(backgroundColour);
   for (const colour of deps.backgrounds()) {
-    check(colour === expected, `the page's background is ${colour}, not ${expected} as the web view's and the window's are`);
+    check(
+      colour === expected,
+      `the page's background is ${colour}, not ${expected} as the web view's and the window's are`,
+    );
   }
 
   // Everything in the contract must have been exercised. selfCheckDone is called next.
   called.add('selfCheckDone');
-  for (const name of Object.keys(functions) as FunctionName[]) check(called.has(name), `the self-check never calls ${name}`);
-  for (const name of Object.keys(events) as EventName[]) check(deps.eventsSeen.has(name), `the page never received ${name}`);
-  for (const name of Object.keys(commands) as CommandName[]) check(sent.has(name), `the self-check never sends ${name}`);
+  for (const name of Object.keys(functions) as FunctionName[])
+    check(called.has(name), `the self-check never calls ${name}`);
+  for (const name of Object.keys(events) as EventName[])
+    check(deps.eventsSeen.has(name), `the page never received ${name}`);
+  for (const name of Object.keys(commands) as CommandName[])
+    check(sent.has(name), `the self-check never sends ${name}`);
 
   const report: Report = { passed: failures.length === 0, checks, failures, diagnostics: deps.diagnostics() };
   await client.call('selfCheckDone', report);

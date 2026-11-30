@@ -3,7 +3,15 @@
 // The self-check against a fake app. In the real app, `CollabGod --bridge-check` runs it
 // through the real web view.
 
-import { backgroundColour, BridgeClient, CommandQueue, contractVersion, type EventName, FakeHost, functions } from '@collabgod/bridge';
+import {
+  backgroundColour,
+  BridgeClient,
+  CommandQueue,
+  contractVersion,
+  type EventName,
+  FakeHost,
+  functions,
+} from '@collabgod/bridge';
 import { describe, expect, it } from 'vitest';
 import type { AudioStatus } from '../src/audio';
 import { ProbeTracker } from '../src/diagnostics';
@@ -78,7 +86,11 @@ function setup(
       clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     },
   });
-  const feed = new FrameFeed('pull', () => client.call('pullFrame'), () => undefined);
+  const feed = new FrameFeed(
+    'pull',
+    () => client.call('pullFrame'),
+    () => undefined,
+  );
   const eventsSeen = new Set<EventName>();
   let pushed = 0;
   client.on(
@@ -124,13 +136,19 @@ function setup(
       waitFor: (ready, timeoutMs) =>
         new Promise((resolve, reject) => {
           const start = Date.now();
-          const poll = (): void => (ready() ? resolve() : Date.now() - start > timeoutMs ? reject(new Error('timed out')) : void setTimeout(poll, 2));
+          const poll = (): void =>
+            ready()
+              ? resolve()
+              : Date.now() - start > timeoutMs
+                ? reject(new Error('timed out'))
+                : void setTimeout(poll, 2);
           poll();
         }),
       now: () => performance.now(),
       recordRoundTrip: () => undefined,
       stepTimeoutMs: 300,
-      webgl: () => (fakeGl === undefined ? undefined : { gl: fakeGl.gl, renderer: 'Fake GPU', release: () => void (released += 1) }),
+      webgl: () =>
+        fakeGl === undefined ? undefined : { gl: fakeGl.gl, renderer: 'Fake GPU', release: () => void (released += 1) },
       ...(options.shaderPrograms === undefined ? {} : { shaderPrograms: options.shaderPrograms }),
     }).finally(() => clearInterval(loop));
 
@@ -153,7 +171,9 @@ describe('runSelfCheck', () => {
     const { run, host } = setup();
     const report = await run();
     expect(report.failures).toEqual([]);
-    const chosen = host.calls.filter((c) => c.name === 'chooseAudioOutput').map((c) => (c.params[0] as { device: string }).device);
+    const chosen = host.calls
+      .filter((c) => c.name === 'chooseAudioOutput')
+      .map((c) => (c.params[0] as { device: string }).device);
     expect(chosen).toEqual(['Simulated Output 2', 'Simulated Output 1']);
   });
 
@@ -205,26 +225,34 @@ describe('runSelfCheck', () => {
     const { run, released } = setup({ shaderPrograms: [controlPrograms.valid, broken] });
     const report = await run();
     expect(report.passed).toBe(false);
-    expect(report.failures).toEqual(["shaders: timeline clips: the fragment shader did not compile: ERROR: 0:4: '}' : syntax error"]);
+    expect(report.failures).toEqual([
+      "shaders: timeline clips: the fragment shader did not compile: ERROR: 0:4: '}' : syntax error",
+    ]);
     expect(released()).toBe(1);
   });
 
   it('fails when the web view has no WebGL2', async () => {
     const { run } = setup({ gl: null });
     const report = await run();
-    expect(report.failures).toEqual(['shaders: no WebGL2 context, and the interface draws with WebGL2 (webview-ui finding 3)']);
+    expect(report.failures).toEqual([
+      'shaders: no WebGL2 context, and the interface draws with WebGL2 (webview-ui finding 3)',
+    ]);
   });
 
   it('fails when even a broken program builds, since the check would then prove nothing', async () => {
     const { run } = setup({ gl: { compiles: () => true } });
     const report = await run();
-    expect(report.failures).toEqual(['shaders: a program with a syntax error built, so this check would miss a broken shader']);
+    expect(report.failures).toEqual([
+      'shaders: a program with a syntax error built, so this check would miss a broken shader',
+    ]);
   });
 
   it('fails when a program whose shaders do not match links, since link failures would then go unseen', async () => {
     const { run } = setup({ gl: { linksEverything: true } });
     const report = await run();
-    expect(report.failures).toEqual(['shaders: a program whose shaders do not match linked, so this check would miss a link failure']);
+    expect(report.failures).toEqual([
+      'shaders: a program whose shaders do not match linked, so this check would miss a link failure',
+    ]);
   });
 
   it('fails when a valid program does not build, and gives the context back', async () => {

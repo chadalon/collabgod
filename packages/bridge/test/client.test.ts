@@ -22,17 +22,20 @@ function manualBackend() {
 }
 
 describe('BridgeClient: every function', () => {
-  it.each(Object.keys(functions) as FunctionName[])('%s: sends the example and gets its answer, checked', async (name) => {
-    const host = new FakeHost();
-    const client = new BridgeClient(host);
-    const def = functions[name];
-    // Any function, by name: the loop cannot know which arguments each one takes.
-    const call = client.call.bind(client) as (n: FunctionName, ...p: unknown[]) => Promise<unknown>;
-    const result = await call(name, ...(def.params === null ? [] : [def.example.params]));
-    expect(result).toEqual(def.example.result);
-    expect(host.calls).toEqual([{ name, params: def.params === null ? [] : [def.example.params] }]);
-    expect(client.pendingCount).toBe(0);
-  });
+  it.each(Object.keys(functions) as FunctionName[])(
+    '%s: sends the example and gets its answer, checked',
+    async (name) => {
+      const host = new FakeHost();
+      const client = new BridgeClient(host);
+      const def = functions[name];
+      // Any function, by name: the loop cannot know which arguments each one takes.
+      const call = client.call.bind(client) as (n: FunctionName, ...p: unknown[]) => Promise<unknown>;
+      const result = await call(name, ...(def.params === null ? [] : [def.example.params]));
+      expect(result).toEqual(def.example.result);
+      expect(host.calls).toEqual([{ name, params: def.params === null ? [] : [def.example.params] }]);
+      expect(client.pendingCount).toBe(0);
+    },
+  );
 });
 
 describe('BridgeClient', () => {
@@ -52,7 +55,9 @@ describe('BridgeClient', () => {
 
   it('refuses a result from a function that returns nothing', async () => {
     const host = new FakeHost({ handlers: { log: () => 1 as never } });
-    await expect(new BridgeClient(host).call('log', { level: 'info', message: 'x' })).rejects.toThrow('log.result should be nothing');
+    await expect(new BridgeClient(host).call('log', { level: 'info', message: 'x' })).rejects.toThrow(
+      'log.result should be nothing',
+    );
   });
 
   it("turns the app's refusal into a HostError with its reason", async () => {
@@ -103,7 +108,19 @@ describe('BridgeClient', () => {
       { type: 'probe', args: { id: 1 } },
       { type: 'probe', args: { id: 2 } },
     ]);
-    expect(host.calls).toEqual([{ name: 'commands', params: [{ commands: [{ type: 'probe', args: { id: 1 } }, { type: 'probe', args: { id: 2 } }] }] }]);
+    expect(host.calls).toEqual([
+      {
+        name: 'commands',
+        params: [
+          {
+            commands: [
+              { type: 'probe', args: { id: 1 } },
+              { type: 'probe', args: { id: 2 } },
+            ],
+          },
+        ],
+      },
+    ]);
   });
 });
 
@@ -113,7 +130,11 @@ describe('BridgeClient: every event', () => {
     const client = new BridgeClient(host);
     const received: unknown[] = [];
     const errors: ContractError[] = [];
-    client.on(name, (p) => received.push(p), (e) => errors.push(e));
+    client.on(
+      name,
+      (p) => received.push(p),
+      (e) => errors.push(e),
+    );
     host.emit(name, events[name].example);
     host.send(name, { ...events[name].example, notInTheContract: true });
     expect(received).toEqual([events[name].example]);

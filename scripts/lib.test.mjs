@@ -20,13 +20,16 @@ test('options: defaults', () => {
 });
 
 test('options: every flag', () => {
-  assert.deepEqual(parseOptions(['--only', 'ts', '--config', 'debug', '--jobs', '2', '--build-dir', 'build-debug'], {}), {
-    only: 'ts',
-    config: 'Debug',
-    jobs: 2,
-    buildDir: 'build-debug',
-    help: false,
-  });
+  assert.deepEqual(
+    parseOptions(['--only', 'ts', '--config', 'debug', '--jobs', '2', '--build-dir', 'build-debug'], {}),
+    {
+      only: 'ts',
+      config: 'Debug',
+      jobs: 2,
+      buildDir: 'build-debug',
+      help: false,
+    },
+  );
   assert.equal(parseOptions(['--only', 'app'], {}).only, 'app');
   assert.equal(parseOptions(['-h'], {}).help, true);
 });

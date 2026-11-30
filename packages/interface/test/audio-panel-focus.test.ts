@@ -65,7 +65,10 @@ class FakeDocument {
 }
 
 const example = functions.audioDevices.example.result;
-const listing = (status: Partial<AudioStatus> = {}): AudioDevices => ({ ...example, status: { ...example.status, ...status } });
+const listing = (status: Partial<AudioStatus> = {}): AudioDevices => ({
+  ...example,
+  status: { ...example.status, ...status },
+});
 
 function setup() {
   const doc = new FakeDocument();
@@ -85,7 +88,12 @@ function setup() {
         return devices.status;
       }
       if (holdChoose) await new Promise<void>((r) => (release = r));
-      devices = listing({ chosen: c, device: c.device || devices.status.device, bufferSizes: [256, 512], bufferSize: 512 });
+      devices = listing({
+        chosen: c,
+        device: c.device || devices.status.device,
+        bufferSizes: [256, 512],
+        bufferSize: 512,
+      });
       return devices.status;
     },
     report: () => undefined,

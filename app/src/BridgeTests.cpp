@@ -53,7 +53,12 @@ namespace collabgod
 
         /** A copy of an object with its first field removed, another added, or the first field's
             value replaced by an array, which no field in the contract accepts as itself. */
-        enum class Mutation { removeField, addField, wrongType };
+        enum class Mutation
+        {
+            removeField,
+            addField,
+            wrongType
+        };
 
         juce::var mutate (const juce::var& v, Mutation how)
         {
@@ -71,9 +76,7 @@ namespace collabgod
                         return {};
                     object->removeProperty (properties.getName (0));
                     break;
-                case Mutation::addField:
-                    object->setProperty ("notInTheContract", 1);
-                    break;
+                case Mutation::addField: object->setProperty ("notInTheContract", 1); break;
                 case Mutation::wrongType:
                 {
                     if (properties.size() == 0)
@@ -111,8 +114,8 @@ namespace collabgod
                 juce::String error;
                 const bool decoded = ex::roundTrip (e.type, in, out, error);
                 r.expect (decoded, label + " decodes: " + error);
-                r.expect (decoded && bridge::sameJson (in, out), label + " encodes back to the same JSON: "
-                                                                      + juce::JSON::toString (out, true));
+                r.expect (decoded && bridge::sameJson (in, out),
+                          label + " encodes back to the same JSON: " + juce::JSON::toString (out, true));
 
                 for (const auto how : { Mutation::removeField, Mutation::addField, Mutation::wrongType })
                 {
@@ -123,8 +126,9 @@ namespace collabgod
                     juce::var ignored;
                     juce::String why;
                     const bool refused = ! ex::roundTrip (e.type, bad, ignored, why);
-                    r.expect (refused && why.startsWith (e.type), label + " refuses " + juce::JSON::toString (bad, true)
-                                                                      + (refused ? ", but says: " + why : juce::String()));
+                    r.expect (refused && why.startsWith (e.type),
+                              label + " refuses " + juce::JSON::toString (bad, true)
+                                  + (refused ? ", but says: " + why : juce::String()));
                 }
             }
         }
@@ -164,9 +168,12 @@ namespace collabgod
                 // Wrong arguments are refused with a reason, and the handler is not called.
                 if (params != nullptr)
                 {
-                    const auto refused = bridge::dispatch (host, name, { mutate (parse (params->json), Mutation::removeField) });
-                    r.expect (! static_cast<bool> (refused["ok"]) && refused["error"].toString().contains ("is missing"),
-                              juce::String (name) + " refuses arguments with a field missing: " + juce::JSON::toString (refused, true));
+                    const auto refused =
+                        bridge::dispatch (host, name, { mutate (parse (params->json), Mutation::removeField) });
+                    r.expect (! static_cast<bool> (refused["ok"])
+                                  && refused["error"].toString().contains ("is missing"),
+                              juce::String (name)
+                                  + " refuses arguments with a field missing: " + juce::JSON::toString (refused, true));
 
                     const auto none = bridge::dispatch (host, name, {});
                     r.expect (! static_cast<bool> (none["ok"]), juce::String (name) + " refuses no arguments");
@@ -174,7 +181,8 @@ namespace collabgod
                 else
                 {
                     const auto extra = bridge::dispatch (host, name, { 1 });
-                    r.expect (! static_cast<bool> (extra["ok"]), juce::String (name) + " refuses an argument it does not take");
+                    r.expect (! static_cast<bool> (extra["ok"]),
+                              juce::String (name) + " refuses an argument it does not take");
                 }
             }
 
@@ -199,21 +207,28 @@ namespace collabgod
             auto* params = new juce::DynamicObject();
             params->setProperty ("commands", batch);
             const auto answer = bridge::dispatch (host, bridge::commandBatchFunction, { juce::var (params) });
-            r.expect (static_cast<bool> (answer["ok"]), "a batch of every command is carried out: " + juce::JSON::toString (answer, true));
-            r.expect (host.unused().isEmpty(), "every function and command reached the host; not: " + host.unused().joinIntoString (", "));
+            r.expect (static_cast<bool> (answer["ok"]),
+                      "a batch of every command is carried out: " + juce::JSON::toString (answer, true));
+            r.expect (host.unused().isEmpty(),
+                      "every function and command reached the host; not: " + host.unused().joinIntoString (", "));
         }
 
         void testCommands (Results& r)
         {
             BridgeHost host ({});
 
-            const auto batch = [] (const juce::String& json) { return juce::Array<juce::var> { juce::JSON::parse (json) }; };
+            const auto batch = [] (const juce::String& json)
+            { return juce::Array<juce::var> { juce::JSON::parse (json) }; };
 
-            auto answer = bridge::dispatch (host, "commands", batch (R"({"commands":[{"type":"probe","args":{"id":1}},{"type":"probe","args":{"id":2}}]})"));
+            auto answer = bridge::dispatch (
+                host, "commands",
+                batch (R"({"commands":[{"type":"probe","args":{"id":1}},{"type":"probe","args":{"id":2}}]})"));
             r.expect (static_cast<bool> (answer["ok"]), "a batch of two probes is accepted");
             r.expect (host.buildFrame().lastProbe == 2, "commands run in the order they were sent");
 
-            answer = bridge::dispatch (host, "commands", batch (R"({"commands":[{"type":"probe","args":{"id":3}},{"type":"probe","args":{"id":"four"}}]})"));
+            answer = bridge::dispatch (
+                host, "commands",
+                batch (R"({"commands":[{"type":"probe","args":{"id":3}},{"type":"probe","args":{"id":"four"}}]})"));
             r.expect (! static_cast<bool> (answer["ok"]) && answer["error"].toString().contains ("commands[1].args.id"),
                       "a batch with a bad command is refused, naming it: " + answer["error"].toString());
             r.expect (host.buildFrame().lastProbe == 2, "a refused batch runs none of its commands");
@@ -227,7 +242,8 @@ namespace collabgod
 
             const auto first = host.buildFrame();
             const auto second = host.buildFrame();
-            r.expect (second.seq == first.seq + 1 && second.hostTimeMs >= first.hostTimeMs, "frames count up and time moves forward");
+            r.expect (second.seq == first.seq + 1 && second.hostTimeMs >= first.hostTimeMs,
+                      "frames count up and time moves forward");
         }
 
         void testHost (Results& r)
@@ -250,9 +266,14 @@ namespace collabgod
 
             bool reported = false;
             bool passed = true;
-            host.onSelfCheckDone = [&] (bool p) { reported = true; passed = p; };
+            host.onSelfCheckDone = [&] (bool p)
+            {
+                reported = true;
+                passed = p;
+            };
             host.selfCheckDone ({ true, 1, {}, {} });
-            r.expect (reported && ! passed, "the self-check fails on the app's side when the page has not used every message");
+            r.expect (reported && ! passed,
+                      "the self-check fails on the app's side when the page has not used every message");
         }
 
         /** The audio functions and event on a real engine, with simulated sound cards. */
@@ -264,7 +285,8 @@ namespace collabgod
                 EngineHost::Options options;
                 options.settingsFolder = folder;
                 options.systemDevices = false;
-                options.extraTypes.push_back (std::make_unique<SimulatedAudioDeviceType> (SimulatedAudioDeviceType::Clock::manual));
+                options.extraTypes.push_back (
+                    std::make_unique<SimulatedAudioDeviceType> (SimulatedAudioDeviceType::Clock::manual));
                 options.pollOnTimer = false;
                 EngineHost engine (std::move (options));
 
@@ -281,26 +303,34 @@ namespace collabgod
                 r.expect (devices.types.size() == 1 && devices.types[0].name == SimulatedAudioDeviceType::typeName
                               && devices.types[0].devices.size() == 2,
                           "it lists the driver types and their devices");
-                r.expect (devices.status.state == bridge::AudioState::open && devices.status.device == "Simulated Output 1",
+                r.expect (devices.status.state == bridge::AudioState::open
+                              && devices.status.device == "Simulated Output 1",
                           "and what is open");
 
                 engine.choose ({ SimulatedAudioDeviceType::typeName, "Simulated Output 1", 0.0, 0, 0 });
                 r.expect (events.empty(), "nothing is sent before the page has said hello");
 
                 host.hello();
-                const auto chosen = bridge::dispatch (host, "chooseAudioOutput", { juce::JSON::parse (
-                    R"({"type":"Simulated","device":"Simulated Output 2","sampleRate":48000,"bufferSize":256,"audioThreads":0})") });
+                const auto chosen = bridge::dispatch (
+                    host, "chooseAudioOutput",
+                    { juce::JSON::parse (
+                        R"({"type":"Simulated","device":"Simulated Output 2","sampleRate":48000,"bufferSize":256,"audioThreads":0})") });
                 bridge::AudioStatus status;
                 r.expect (static_cast<bool> (chosen["ok"]) && bridge::read (chosen["result"], status, "result", error),
                           "chooseAudioOutput answers: " + error);
-                r.expect (status.state == bridge::AudioState::open && status.device == "Simulated Output 2" && status.bufferSize == 256
-                              && juce::exactlyEqual (status.sampleRate, 48000.0) && status.chosen.device == "Simulated Output 2",
+                r.expect (status.state == bridge::AudioState::open && status.device == "Simulated Output 2"
+                              && status.bufferSize == 256 && juce::exactlyEqual (status.sampleRate, 48000.0)
+                              && status.chosen.device == "Simulated Output 2",
                           "it opens the choice and says so");
-                r.expect (! events.empty() && events.back().device == "Simulated Output 2", "and the page is sent audioChanged");
+                r.expect (! events.empty() && events.back().device == "Simulated Output 2",
+                          "and the page is sent audioChanged");
 
-                const auto refused = bridge::dispatch (host, "chooseAudioOutput", { juce::JSON::parse (
-                    R"({"type":"No Such Driver","device":"","sampleRate":0,"bufferSize":0,"audioThreads":0})") });
-                r.expect (static_cast<bool> (refused["ok"]) && refused["result"]["message"].toString().contains ("No Such Driver")
+                const auto refused = bridge::dispatch (
+                    host, "chooseAudioOutput",
+                    { juce::JSON::parse (
+                        R"({"type":"No Such Driver","device":"","sampleRate":0,"bufferSize":0,"audioThreads":0})") });
+                r.expect (static_cast<bool> (refused["ok"])
+                              && refused["result"]["message"].toString().contains ("No Such Driver")
                               && refused["result"]["device"].toString() == "Simulated Output 2",
                           "a choice that cannot open answers with why, and what is still open");
 
@@ -319,21 +349,28 @@ namespace collabgod
             juce::String error;
             r.expect (bridge::read (juce::var (3.0), i, "x", error) && i == 3, "a whole number may arrive as 3.0");
             r.expect (! bridge::read (juce::var (3.5), i, "x", error), "3.5 is not a whole number");
-            r.expect (! bridge::read (juce::var ((juce::int64) 1 << 60), i, "x", error), "2^60 is outside JavaScript's safe range");
+            r.expect (! bridge::read (juce::var ((juce::int64) 1 << 60), i, "x", error),
+                      "2^60 is outside JavaScript's safe range");
 
             double d = 0;
-            r.expect (! bridge::read (juce::var (std::numeric_limits<double>::quiet_NaN()), d, "x", error) && error == "x is the number nan, not a finite number",
+            r.expect (! bridge::read (juce::var (std::numeric_limits<double>::quiet_NaN()), d, "x", error)
+                          && error == "x is the number nan, not a finite number",
                       "NaN is refused: " + error);
-            r.expect (bridge::write (std::numeric_limits<double>::infinity()).isVoid(), "infinity is written as null, which the page refuses");
+            r.expect (bridge::write (std::numeric_limits<double>::infinity()).isVoid(),
+                      "infinity is written as null, which the page refuses");
 
             bridge::Frame frame;
-            r.expect (! bridge::read (juce::JSON::parse (R"({"seq":1,"hostTimeMs":2,"lastProbe":-1,"lateCallbacks":0,"extra":0})"), frame, "frame", error)
+            r.expect (! bridge::read (
+                          juce::JSON::parse (R"({"seq":1,"hostTimeMs":2,"lastProbe":-1,"lateCallbacks":0,"extra":0})"),
+                          frame, "frame", error)
                           && error == "frame.extra is not a field of Frame",
                       "an unknown field is refused by name: " + error);
 
-            r.expect (bridge::sameJson (juce::JSON::parse (R"({"a":[1,2.5],"b":{"c":true}})"), juce::JSON::parse (R"({"b":{"c":true},"a":[1.0,2.5]})")),
+            r.expect (bridge::sameJson (juce::JSON::parse (R"({"a":[1,2.5],"b":{"c":true}})"),
+                                        juce::JSON::parse (R"({"b":{"c":true},"a":[1.0,2.5]})")),
                       "sameJson ignores field order and how a number is written");
-            r.expect (! bridge::sameJson (juce::JSON::parse (R"({"a":1})"), juce::JSON::parse (R"({"a":"1"})")), "sameJson tells 1 from \"1\"");
+            r.expect (! bridge::sameJson (juce::JSON::parse (R"({"a":1})"), juce::JSON::parse (R"({"a":"1"})")),
+                      "sameJson tells 1 from \"1\"");
         }
 
         void testUiFiles (Results& r)
@@ -344,7 +381,8 @@ namespace collabgod
             folder.getChildFile ("app.js").replaceWithText ("1");
             folder.getSiblingFile ("secret.txt").replaceWithText ("no");
 
-            r.expect (serveUiFile (folder, "/").has_value() && serveUiFile (folder, "/")->mimeType == "text/html", "/ serves index.html");
+            const auto index = serveUiFile (folder, "/");
+            r.expect (index.has_value() && index->mimeType == "text/html", "/ serves index.html");
             r.expect (serveUiFile (folder, "/app.js?v=2").has_value(), "a query string is ignored");
             r.expect (! serveUiFile (folder, "/../secret.txt").has_value(), "nothing outside the folder");
             r.expect (! serveUiFile (folder, "/missing.js").has_value(), "nothing that is missing");

@@ -33,7 +33,10 @@ describe('buildProgram', () => {
   it('says which shader did not compile, with the compiler log on one line, and leaks nothing', () => {
     const fake = new FakeGl();
     const result = buildProgram(fake.gl, controlPrograms.broken);
-    expect(result).toEqual({ ok: false, error: "control: broken: the fragment shader did not compile: ERROR: 0:4: '}' : syntax error" });
+    expect(result).toEqual({
+      ok: false,
+      error: "control: broken: the fragment shader did not compile: ERROR: 0:4: '}' : syntax error",
+    });
     expect(fake.liveShaders.size).toBe(0);
     expect(fake.livePrograms.size).toBe(0);
   });
@@ -42,7 +45,9 @@ describe('buildProgram', () => {
     const fake = new FakeGl({ webkit: true });
     const result = buildProgram(fake.gl, findingTwo);
     expect(result.ok).toBe(false);
-    expect(result.ok ? '' : result.error).toBe('finding 2: the program did not link: Precisions of uniform differ between VERTEX and FRAGMENT shaders');
+    expect(result.ok ? '' : result.error).toBe(
+      'finding 2: the program did not link: Precisions of uniform differ between VERTEX and FRAGMENT shaders',
+    );
     expect(fake.liveShaders.size).toBe(0);
     expect(fake.livePrograms.size).toBe(0);
   });
@@ -53,7 +58,10 @@ describe('buildProgram', () => {
 
   it('says when the context is lost', () => {
     const result = buildProgram(new FakeGl({ lost: true }).gl, controlPrograms.valid);
-    expect(result).toEqual({ ok: false, error: 'control: valid: could not create the vertex shader (the WebGL context was lost)' });
+    expect(result).toEqual({
+      ok: false,
+      error: 'control: valid: could not create the vertex shader (the WebGL context was lost)',
+    });
   });
 });
 
@@ -87,7 +95,9 @@ describe('the control programs', () => {
     const broken = buildProgram(fake.gl, controlPrograms.broken);
     expect(broken.ok ? '' : broken.error).toContain('did not compile');
     const unlinked = buildProgram(fake.gl, controlPrograms.unlinked);
-    expect(unlinked.ok ? '' : unlinked.error).toBe("control: unlinked: the program did not link: Input of fragment shader 'v_uv' not written by vertex shader");
+    expect(unlinked.ok ? '' : unlinked.error).toBe(
+      "control: unlinked: the program did not link: Input of fragment shader 'v_uv' not written by vertex shader",
+    );
   });
 
   it('fail to link the unlinked one where Chromium is lenient too, unlike a precision mismatch', () => {

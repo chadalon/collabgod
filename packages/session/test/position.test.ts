@@ -6,7 +6,7 @@ import { isPosition, positionBetween, Session, trackPositionAt } from '../src';
 import { must, PROJECT, runs } from './helpers';
 
 const key = fc
-  .array(fc.constantFrom(...'0123456789abcdefghijklmnopqrstuvwxyz'), { minLength: 1, maxLength: 8 })
+  .array(fc.constantFrom(...Array.from('0123456789abcdefghijklmnopqrstuvwxyz')), { minLength: 1, maxLength: 8 })
   .map((digits) => digits.join('').replace(/0+$/, ''))
   .filter((k) => k.length > 0);
 

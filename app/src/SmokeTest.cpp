@@ -52,9 +52,9 @@ namespace collabgod
 
     juce::String versionLine()
     {
-        return juce::String (JUCE_APPLICATION_NAME_STRING) + " " + JUCE_APPLICATION_VERSION_STRING
-             + " (" + juce::SystemStats::getJUCEVersion()
-             + ", Tracktion Engine " + juce::String (COLLABGOD_TRACKTION_COMMIT).substring (0, 12) + ")";
+        return juce::String (JUCE_APPLICATION_NAME_STRING) + " " + JUCE_APPLICATION_VERSION_STRING + " ("
+               + juce::SystemStats::getJUCEVersion() + ", Tracktion Engine "
+               + juce::String (COLLABGOD_TRACKTION_COMMIT).substring (0, 12) + ")";
     }
 
     int runSmokeTest()
@@ -67,7 +67,8 @@ namespace collabgod
 
         bool ok = false;
         {
-            te::Engine engine (std::make_unique<TemporaryStorage> (folder), nullptr, std::make_unique<HeadlessBehaviour>());
+            te::Engine engine (std::make_unique<TemporaryStorage> (folder), nullptr,
+                               std::make_unique<HeadlessBehaviour>());
             ok = runChecks (engine);
         }
 

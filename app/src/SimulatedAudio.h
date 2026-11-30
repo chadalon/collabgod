@@ -42,9 +42,9 @@ namespace collabgod
         /** `name` is the driver type's name: one with "Exclusive" in it stands in for Windows
             Audio's exclusive mode. `defaultBlockSize` is what its devices open at unasked. */
         explicit SimulatedAudioDeviceType (Clock,
-                                           juce::StringArray deviceNames = { "Simulated Output 1", "Simulated Output 2" },
-                                           const juce::String& name = typeName,
-                                           int defaultBlockSize = 441);
+                                           juce::StringArray deviceNames = { "Simulated Output 1",
+                                                                             "Simulated Output 2" },
+                                           const juce::String& name = typeName, int defaultBlockSize = 441);
         ~SimulatedAudioDeviceType() override;
 
         // juce::AudioIODeviceType
@@ -53,7 +53,8 @@ namespace collabgod
         int getDefaultDeviceIndex (bool forInput) const override;
         int getIndexOfDevice (juce::AudioIODevice*, bool asInput) const override;
         bool hasSeparateInputsAndOutputs() const override { return true; }
-        juce::AudioIODevice* createDevice (const juce::String& outputDeviceName, const juce::String& inputDeviceName) override;
+        juce::AudioIODevice* createDevice (const juce::String& outputDeviceName,
+                                           const juce::String& inputDeviceName) override;
 
         /** The device is pulled out: it stops calling back, reports an error the way a driver
             does, and leaves the device list, which tells the device manager. */
@@ -112,8 +113,8 @@ namespace collabgod
         juce::Array<double> getAvailableSampleRates() override { return { 44100.0, 48000.0, 96000.0 }; }
         juce::Array<int> getAvailableBufferSizes() override { return { 64, 128, 256, 441, 480, 512, 1024 }; }
         int getDefaultBufferSize() override { return type.getDefaultBlockSize(); }
-        juce::String open (const juce::BigInteger& inputChannels, const juce::BigInteger& outputChannels,
-                           double sampleRate, int bufferSizeSamples) override;
+        juce::String open (const juce::BigInteger& inputChannels, const juce::BigInteger& outputChannels, double rate,
+                           int size) override;
         void close() override;
         bool isOpen() override { return opened; }
         void start (juce::AudioIODeviceCallback*) override;

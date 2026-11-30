@@ -21,12 +21,10 @@ namespace collabgod
 
     bool AudioStatus::sameExceptCounters (const AudioStatus& o) const
     {
-        return state == o.state && type == o.type && device == o.device
-            && juce::exactlyEqual (sampleRate, o.sampleRate) && bufferSize == o.bufferSize
-            && juce::exactlyEqual (outputLatencyMs, o.outputLatencyMs)
-            && sampleRates == o.sampleRates && bufferSizes == o.bufferSizes
-            && chosen == o.chosen && audioThreads == o.audioThreads && cpus == o.cpus
-            && settled == o.settled && message == o.message;
+        return state == o.state && type == o.type && device == o.device && juce::exactlyEqual (sampleRate, o.sampleRate)
+               && bufferSize == o.bufferSize && juce::exactlyEqual (outputLatencyMs, o.outputLatencyMs)
+               && sampleRates == o.sampleRates && bufferSizes == o.bufferSizes && chosen == o.chosen
+               && audioThreads == o.audioThreads && cpus == o.cpus && settled == o.settled && message == o.message;
     }
 
     namespace
@@ -38,7 +36,10 @@ namespace collabgod
         /** And settling times out only once it has been watched for this long. */
         constexpr double settleObserveMs = 1000.0;
 
-        double nowMs() { return juce::Time::getMillisecondCounterHiRes(); }
+        double nowMs()
+        {
+            return juce::Time::getMillisecondCounterHiRes();
+        }
 
         juce::String describe (const juce::String& type, const juce::String& device)
         {
@@ -76,7 +77,9 @@ namespace collabgod
     {
     public:
         Storage (const juce::File& f, std::function<std::unique_ptr<juce::XmlElement>()> setup)
-            : te::PropertyStorage ("CollabGod"), folder (f), deviceSetup (std::move (setup))
+            : te::PropertyStorage ("CollabGod"),
+              folder (f),
+              deviceSetup (std::move (setup))
         {
         }
 
@@ -206,15 +209,15 @@ namespace collabgod
         audioThreads.store (threadsFor (chosen));
         timing = std::make_unique<CallbackTimer>();
 
+        // What Tracktion opens at start: the remembered choice, outputs only. Nothing
+        // remembered: JUCE's default device, which initialise opens with no inputs.
+        auto deviceSetup = [this]
+        {
+            const auto c = effectiveChoice (chosen);
+            return c.device.isEmpty() ? nullptr : c.toDeviceSetupXml();
+        };
         engine = std::make_unique<te::Engine> (
-            std::make_unique<Storage> (settings.getFolder().getChildFile ("Engine"), [this]
-            {
-                // What Tracktion opens at start: the remembered choice, outputs only. Nothing
-                // remembered: JUCE's default device, which initialise opens with no inputs.
-                const auto c = effectiveChoice (chosen);
-                return c.device.isEmpty() ? nullptr : c.toDeviceSetupXml();
-            }),
-            nullptr,
+            std::make_unique<Storage> (settings.getFolder().getChildFile ("Engine"), std::move (deviceSetup)), nullptr,
             std::make_unique<Behaviour> (audioThreads, options.systemDevices));
 
         auto& dm = getDeviceManager();
@@ -278,7 +281,7 @@ namespace collabgod
     {
         const auto cpus = juce::jmax (1, juce::SystemStats::getNumCpus());
         const auto wanted = audioThreadsOverride > 0 ? audioThreadsOverride
-                          : c.audioThreads > 0       ? c.audioThreads
+                            : c.audioThreads > 0     ? c.audioThreads
                                                      : defaultAudioThreads (cpus);
         return juce::jlimit (1, cpus, wanted);
     }
@@ -352,7 +355,8 @@ namespace collabgod
         }
 
         if (choice.type.isNotEmpty() && type == nullptr)
-            return "There is no driver type \"" + choice.type + "\" on this machine. It has: " + typeNames.joinIntoString (", ");
+            return "There is no driver type \"" + choice.type
+                   + "\" on this machine. It has: " + typeNames.joinIntoString (", ");
 
         if (type != nullptr)
         {
@@ -383,7 +387,8 @@ namespace collabgod
         // changes the type's name but compares only the device names, rate and block size,
         // so the old type's device kept playing. Windows Audio and its exclusive mode list
         // the same devices, and switching between them did nothing (#27, on Chad's desktop).
-        if (auto* open = dm.getCurrentAudioDevice(); open != nullptr && choice.type.isNotEmpty() && open->getTypeName() != choice.type)
+        if (auto* open = dm.getCurrentAudioDevice();
+            open != nullptr && choice.type.isNotEmpty() && open->getTypeName() != choice.type)
             dm.closeAudioDevice();
 
         if (choice.device.isEmpty())
@@ -400,7 +405,8 @@ namespace collabgod
         lastCallbackCount = timing->callbacks.load (std::memory_order_relaxed);
 
         if (error.isEmpty() && dm.getCurrentAudioDevice() == nullptr)
-            error = choice.device.isEmpty() ? "There is no audio output device" : describe (choice.type, choice.device) + " did not open";
+            error = choice.device.isEmpty() ? "There is no audio output device"
+                                            : describe (choice.type, choice.device) + " did not open";
 
         return error;
     }
@@ -415,7 +421,11 @@ namespace collabgod
         next.audioThreads = juce::jmax (0, next.audioThreads);
 
         const auto previous = chosen;
-        auto deviceOf = [] (AudioChoice c) { c.audioThreads = 0; return c; };
+        auto deviceOf = [] (AudioChoice c)
+        {
+            c.audioThreads = 0;
+            return c;
+        };
         const bool sameDevice = deviceOf (next) == deviceOf (previous);
 
         // Open the device if the choice of it changed, or it has stopped, or it is not open but
@@ -425,13 +435,15 @@ namespace collabgod
         // A device that is listed but known not to open (an ASIO interface pulled out) is left to
         // the retry in reopenChosenIfBack, which tries it without cutting off the fallback.
         const bool knownNotToOpen = sameDevice && chosenWontOpen && ! stalled;
-        const bool reopen = ! sameDevice || stalled || (status().state != AudioState::open && isConnected (next) && ! knownNotToOpen);
+        const bool reopen =
+            ! sameDevice || stalled || (status().state != AudioState::open && isConnected (next) && ! knownNotToOpen);
 
         if (reopen)
         {
             const auto target = effectiveChoice (next);
-            log ("Opening audio output " + describe (target.type.isEmpty() ? "default type" : target.type,
-                                                   target.device.isEmpty() ? "default device" : target.device)
+            log ("Opening audio output "
+                 + describe (target.type.isEmpty() ? "default type" : target.type,
+                             target.device.isEmpty() ? "default device" : target.device)
                  + (target.sampleRate > 0.0 ? ", " + juce::String (target.sampleRate) + " Hz" : juce::String())
                  + (target.bufferSize > 0 ? ", " + juce::String (target.bufferSize) + " samples" : juce::String()));
 
@@ -491,7 +503,8 @@ namespace collabgod
         s.cpus = juce::jmax (1, juce::SystemStats::getNumCpus());
         s.settled = isSettled();
         s.lateCallbacks = lateCallbacks();
-        s.deviceDropouts = dropoutsNow < 0 && dropoutsBefore == 0 ? -1 : dropoutsBefore + juce::jmax ((juce::int64) 0, dropoutsNow);
+        s.deviceDropouts =
+            dropoutsNow < 0 && dropoutsBefore == 0 ? -1 : dropoutsBefore + juce::jmax ((juce::int64) 0, dropoutsNow);
 
         auto* device = dm.getCurrentAudioDevice();
 
@@ -511,13 +524,14 @@ namespace collabgod
         s.bufferSizes = device->getAvailableBufferSizes();
 
         const auto want = effectiveChoice (chosen);
-        const bool isChosen = (want.type.isEmpty() || s.type == want.type) && (want.device.isEmpty() || s.device == want.device);
+        const bool isChosen =
+            (want.type.isEmpty() || s.type == want.type) && (want.device.isEmpty() || s.device == want.device);
         s.state = isChosen ? AudioState::open : AudioState::fallback;
 
         if (s.state == AudioState::fallback)
-            s.message = (want.device.isEmpty() ? "No " + want.type + " device is connected" : describe (want.type, want.device) + " is not available")
-                      + "; playing through "
-                      + describe (s.type, s.device) + " until it is back";
+            s.message = (want.device.isEmpty() ? "No " + want.type + " device is connected"
+                                               : describe (want.type, want.device) + " is not available")
+                        + "; playing through " + describe (s.type, s.device) + " until it is back";
         else if (stalled)
             s.message = describe (s.type, s.device) + " has stopped playing; opening it again";
         else
@@ -572,7 +586,8 @@ namespace collabgod
         if (! isLastSeen (device))
         {
             // Another device, or this one reopened after going away: exclusive mode may try again.
-            if (device == nullptr || ! exclusiveRefused.startsWith (device->getTypeName() + "|" + device->getName() + "|"))
+            if (device == nullptr
+                || ! exclusiveRefused.startsWith (device->getTypeName() + "|" + device->getName() + "|"))
                 exclusiveRefused = {};
 
             deviceKnown = true;
@@ -654,7 +669,8 @@ namespace collabgod
             if (error.isNotEmpty())
             {
                 if (! chosenWontOpen)
-                    log ("Could not open it: " + error + ". Trying again every " + juce::String (juce::roundToInt (retryListedMs / 1000.0)) + " s");
+                    log ("Could not open it: " + error + ". Trying again every "
+                         + juce::String (juce::roundToInt (retryListedMs / 1000.0)) + " s");
                 chosenWontOpen = true;
                 lastMessage = error;
             }
@@ -747,7 +763,8 @@ namespace collabgod
             return;
 
         const auto current = device->getCurrentBufferSizeSamples();
-        const auto safe = safeExclusiveBlockSize (device->getAvailableBufferSizes(), device->getCurrentSampleRate(), current);
+        const auto safe =
+            safeExclusiveBlockSize (device->getAvailableBufferSizes(), device->getCurrentSampleRate(), current);
 
         if (safe <= current)
             return;
@@ -756,7 +773,8 @@ namespace collabgod
         // change message, each reopen sending another. So a refusal is remembered, per device and
         // rate, until another device opens or the app opens one on purpose. A size the device took
         // is not: if it reopens at its small default later, the safe size is asked for again.
-        const auto key = device->getTypeName() + "|" + device->getName() + "|" + juce::String (device->getCurrentSampleRate());
+        const auto key =
+            device->getTypeName() + "|" + device->getName() + "|" + juce::String (device->getCurrentSampleRate());
         if (key == exclusiveRefused)
             return;
 
@@ -769,11 +787,15 @@ namespace collabgod
         reopening = false;
 
         auto* reopened = dm.getCurrentAudioDevice();
-        const bool refused = error.isNotEmpty() || reopened == nullptr || reopened->getCurrentBufferSizeSamples() < safe;
+        const bool refused =
+            error.isNotEmpty() || reopened == nullptr || reopened->getCurrentBufferSizeSamples() < safe;
         exclusiveRefused = refused ? key : juce::String();
         if (refused)
             log ("The device did not take " + juce::String (safe) + " samples ("
-                 + (error.isNotEmpty() ? error : "it opened at " + juce::String (reopened != nullptr ? reopened->getCurrentBufferSizeSamples() : 0))
+                 + (error.isNotEmpty()
+                        ? error
+                        : "it opened at "
+                              + juce::String (reopened != nullptr ? reopened->getCurrentBufferSizeSamples() : 0))
                  + "); leaving it as it is. Choose a block size in the audio settings");
     }
 
@@ -782,8 +804,8 @@ namespace collabgod
         auto* device = getDeviceManager().getCurrentAudioDevice();
 
         const auto key = device == nullptr ? juce::String()
-                                           : juce::String::toHexString ((juce::pointer_sized_int) device) + "|" + device->getTypeName()
-                                                 + "|" + device->getName();
+                                           : juce::String::toHexString ((juce::pointer_sized_int) device) + "|"
+                                                 + device->getTypeName() + "|" + device->getName();
         const juce::int64 reading = device != nullptr ? device->getXRunCount() : -1;
 
         // Another device, or a driver that started counting again: the same device reopened,
@@ -816,7 +838,8 @@ namespace collabgod
         // A driver type that does not announce a device coming back (ASIO, DirectSound) is
         // scanned now and then while the chosen device is missing.
         const bool nothingChosen = chosen.type.isEmpty() && chosen.device.isEmpty();
-        if (now - lastRescan >= rescanWhileMissingMs && (stalled || (! nothingChosen && status().state != AudioState::open)))
+        if (now - lastRescan >= rescanWhileMissingMs
+            && (stalled || (! nothingChosen && status().state != AudioState::open)))
         {
             lastRescan = now;
             for (auto* type : getDeviceManager().getAvailableDeviceTypes())
@@ -832,7 +855,8 @@ namespace collabgod
                 // Stalled with nothing chosen: whatever opens by default is right.
                 lastListedRetry = now;
                 if (auto* device = getDeviceManager().getCurrentAudioDevice())
-                    log (describe (device->getTypeName(), device->getName()) + " has stopped playing; opening the default output again");
+                    log (describe (device->getTypeName(), device->getName())
+                         + " has stopped playing; opening the default output again");
                 open ({});
             }
 
@@ -903,8 +927,9 @@ namespace collabgod
             if (quiet || tooLong)
             {
                 settled = true;
-                log ("Engine settled after " + juce::String (juce::roundToInt (now - settleStart)) + " ms, " + juce::String (contextChanges)
-                     + " playback context changes and " + juce::String (deviceListChanges) + " device list changes so far"
+                log ("Engine settled after " + juce::String (juce::roundToInt (now - settleStart)) + " ms, "
+                     + juce::String (contextChanges) + " playback context changes and "
+                     + juce::String (deviceListChanges) + " device list changes so far"
                      + (quiet ? "" : " (timed out waiting for quiet)"));
 
                 auto toRun = std::move (waiting);
@@ -925,7 +950,8 @@ namespace collabgod
             return true;
         // The pointer alone is not enough: a new device can be made where the old one was.
         return device->getName() == lastDeviceName && device->getTypeName() == lastTypeName
-            && juce::exactlyEqual (device->getCurrentSampleRate(), lastRate) && device->getCurrentBufferSizeSamples() == lastBlock;
+               && juce::exactlyEqual (device->getCurrentSampleRate(), lastRate)
+               && device->getCurrentBufferSizeSamples() == lastBlock;
     }
 
     bool EngineHost::isSettled() const

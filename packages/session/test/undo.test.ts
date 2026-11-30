@@ -44,17 +44,17 @@ function alone() {
   };
   return {
     me,
-    edit(change: Change): string {
+    edit: (change: Change): string => {
       const result = applied(me.submit(change));
       confirm(result.send);
       return result.operation.id;
     },
-    undo(): UndoResult {
+    undo: (): UndoResult => {
       const result = me.undo();
       if (result.applied) confirm(result.send);
       return result;
     },
-    redo(): UndoResult {
+    redo: (): UndoResult => {
       const result = me.redo();
       if (result.applied) confirm(result.send);
       return result;
@@ -151,8 +151,16 @@ describe('undo and redo working solo', () => {
       'undo',
     ];
     for (const step of script) {
-      if (step === 'undo') both(() => me.undo(), () => sim.undo(A));
-      else if (step === 'redo') both(() => me.redo(), () => sim.redo(A));
+      if (step === 'undo')
+        both(
+          () => me.undo(),
+          () => sim.undo(A),
+        );
+      else if (step === 'redo')
+        both(
+          () => me.redo(),
+          () => sim.redo(A),
+        );
       else {
         const solo = applied(me.submit(step));
         confirm(solo.send);
@@ -588,7 +596,9 @@ describe('undo history belongs to the member, not the connection', () => {
     sim.drain();
     const history = sim.client(A).history;
     const session = Session.empty(PROJECT);
-    expect(() => new Replica({ author: 'm1', nextOpId: opIdSource('m1:x:'), session, history })).toThrow(/m0's, not m1's/);
+    expect(() => new Replica({ author: 'm1', nextOpId: opIdSource('m1:x:'), session, history })).toThrow(
+      /m0's, not m1's/,
+    );
   });
 
   it('works the same with three members', () => {

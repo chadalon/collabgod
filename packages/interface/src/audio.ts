@@ -37,7 +37,8 @@ export interface AudioForm {
   threads: number;
 }
 
-const blockMs = (samples: number, rate: number): string => (rate > 0 ? ` (${((1000 * samples) / rate).toFixed(1)} ms)` : '');
+const blockMs = (samples: number, rate: number): string =>
+  rate > 0 ? ` (${((1000 * samples) / rate).toFixed(1)} ms)` : '';
 
 /**
  * The form for what the app listed. It shows what is remembered: in a fallback that is the
@@ -50,7 +51,8 @@ export function audioForm(devices: AudioDevices): AudioForm {
   const { type, device } = currentChoice(status);
 
   const types: Option<string>[] = devices.types.map((t) => ({ value: t.name, label: t.name }));
-  if (type !== '' && !types.some((t) => t.value === type)) types.push({ value: type, label: `${type} (not on this machine)` });
+  if (type !== '' && !types.some((t) => t.value === type))
+    types.push({ value: type, label: `${type} (not on this machine)` });
 
   const listed = devices.types.find((t) => t.name === type)?.devices ?? [];
   const deviceOptions: Option<string>[] = listed.map((d) => ({ value: d, label: d }));
@@ -69,7 +71,8 @@ export function audioForm(devices: AudioDevices): AudioForm {
   ];
 
   const audioThreads: Option<number>[] = [{ value: 0, label: 'Default (1 until #113)' }];
-  for (let n = 1; n <= Math.max(1, status.cpus); n++) audioThreads.push({ value: n, label: n === 1 ? '1 (no worker threads)' : String(n) });
+  for (let n = 1; n <= Math.max(1, status.cpus); n++)
+    audioThreads.push({ value: n, label: n === 1 ? '1 (no worker threads)' : String(n) });
 
   return {
     rateAndSizeLocked: status.state === 'fallback',
@@ -342,7 +345,12 @@ export class AudioPanel {
     const form = audioForm(this.devices);
     const doc = this.root.ownerDocument;
 
-    const update = <V extends string | number>(field: Field, options: Option<V>[], selected: V, disabled = false): void => {
+    const update = <V extends string | number>(
+      field: Field,
+      options: Option<V>[],
+      selected: V,
+      disabled = false,
+    ): void => {
       const select = this.selects.get(field);
       if (select === undefined) return;
       const key = JSON.stringify([options, selected, disabled]);

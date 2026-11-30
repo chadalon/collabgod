@@ -33,6 +33,12 @@ juce_add_gui_app(collabgod
 
 juce_generate_juce_header(collabgod)
 
+# What clang-tidy needs besides a configured build: the header JUCE generates, which only
+# juceaide (built while configuring) makes. `npm run lint:tidy` builds this first, so CI's
+# clang-tidy job compiles none of the app, JUCE or Tracktion Engine (#21).
+get_target_property(collabgod_juce_library_code collabgod JUCE_GENERATED_SOURCES_DIRECTORY)
+add_custom_target(collabgod_tidy_inputs DEPENDS "${collabgod_juce_library_code}/JuceHeader.h")
+
 target_sources(collabgod PRIVATE
     src/AudioSettings.cpp
     src/AudioSettings.h

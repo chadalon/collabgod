@@ -1,3 +1,8 @@
+# Every text file has LF line endings in the working copy too, on every machine, whatever
+# core.autocrlf says. Prettier and clang-format write LF (.editorconfig asks for it), so a
+# checkout with Windows line endings fails `npm run lint` until `npm run format` rewrites it.
+* text=auto eol=lf
+
 # Shell scripts run on Linux machines, which reject Windows line endings.
 *.sh text eol=lf
 

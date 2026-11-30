@@ -32,7 +32,9 @@ describe('BridgeContract.h', () => {
   it('has an emit function for every event', () => {
     for (const [name, def] of Object.entries(events)) {
       const fn = `emit${name.charAt(0).toUpperCase()}${name.slice(1)}`;
-      expect(header).toContain(`inline void ${fn} (juce::WebBrowserComponent& browser, const ${def.payload.name}& payload)`);
+      expect(header).toContain(
+        `inline void ${fn} (juce::WebBrowserComponent& browser, const ${def.payload.name}& payload)`,
+      );
     }
   });
 
@@ -69,7 +71,7 @@ describe('BridgeContractExamples.h', () => {
       ...Object.values(commands).map((d) => d.args),
     ];
     expect(examples).toContain(`std::array<Example, ${rows.length}> all`);
-    for (const schema of rows) expect(examples).toContain(`if (type == "${schema!.name}")`);
+    for (const schema of rows) expect(examples).toContain(`if (type == "${schema.name}")`);
     expect(examples).toContain(`R"json(${JSON.stringify(events.frame.example)})json"`);
   });
 });
@@ -77,7 +79,10 @@ describe('BridgeContractExamples.h', () => {
 describe('the generator refuses', () => {
   const withFunction = (name: string) => ({
     ...contract,
-    functions: { ...contract.functions, [name]: { doc: 'x', params: null, result: null, example: { params: undefined, result: undefined } } },
+    functions: {
+      ...contract.functions,
+      [name]: { doc: 'x', params: null, result: null, example: { params: undefined, result: undefined } },
+    },
   });
 
   it('a name that is a C++ keyword', () => {
