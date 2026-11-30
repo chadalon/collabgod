@@ -36,16 +36,16 @@
 #  include <cerrno>
 #  include <cstdarg>
 #  include <cstdio>
+#  include <ctime>
 #  include <dlfcn.h>
 #  include <fcntl.h>
 #  include <malloc.h>
 #  include <pthread.h>
 #  include <sched.h>
 #  include <semaphore.h>
-#  include <time.h>
 #  include <unistd.h>
 
-// NOLINTBEGIN(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp,readability-inconsistent-declaration-parameter-name,misc-use-internal-linkage,cppcoreguidelines-pro-type-vararg,cert-dcl50-cpp)
+// NOLINTBEGIN(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp,readability-inconsistent-declaration-parameter-name,misc-use-internal-linkage,cert-dcl50-cpp)
 // The C library's names are the point here, reserved or not, and their declarations are glibc's.
 
 extern "C"
@@ -79,6 +79,13 @@ namespace
             cache.store (fn, std::memory_order_release);
         }
         return fn;
+    }
+
+    /** open reads its third argument only when it makes a file. */
+    mode_t modeArgument (int flags, va_list& args)
+    {
+        return (flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE ? static_cast<mode_t> (va_arg (args, int))
+                                                                          : 0;
     }
 
 #  define COLLABGOD_NEXT(type, name)                                                                                   \
@@ -329,13 +336,6 @@ extern "C"
     //==============================================================================
     // Opening files
 
-    static mode_t modeArgument (int flags, va_list& args)
-    {
-        // open reads its third argument only when it makes a file.
-        return (flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE ? static_cast<mode_t> (va_arg (args, int))
-                                                                          : 0;
-    }
-
     int open (const char* path, int flags, ...)
     {
         COLLABGOD_NEXT (int (*) (const char*, int, ...), open);
@@ -397,7 +397,7 @@ extern "C"
 
 #  undef COLLABGOD_NEXT
 
-// NOLINTEND(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp,readability-inconsistent-declaration-parameter-name,misc-use-internal-linkage,cppcoreguidelines-pro-type-vararg,cert-dcl50-cpp)
+// NOLINTEND(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp,readability-inconsistent-declaration-parameter-name,misc-use-internal-linkage,cert-dcl50-cpp)
 
 # else // ! COLLABGOD_REALTIME_LIBC_HOOKS
 
@@ -446,7 +446,7 @@ namespace
     }
 }
 
-// NOLINTBEGIN(misc-new-delete-overloads,cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+// NOLINTBEGIN(misc-new-delete-overloads)
 void* operator new (std::size_t size)
 {
     return allocate (size);
@@ -487,7 +487,7 @@ void operator delete[] (void* p, const std::nothrow_t&) noexcept
 {
     release (p);
 }
-// NOLINTEND(misc-new-delete-overloads,cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+// NOLINTEND(misc-new-delete-overloads)
 
 # endif
 #endif

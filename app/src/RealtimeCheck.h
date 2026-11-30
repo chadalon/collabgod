@@ -11,10 +11,12 @@
 // Which hooks this platform has (RealtimeHooks.cpp). On Linux with glibc the app replaces the C
 // library's allocation, locking, waiting and file-opening functions; elsewhere only C++'s
 // operator new and delete. <cstdint> above brings in glibc's __GLIBC__ where there is one.
-#if defined(__linux__) && defined(__GLIBC__)
-# define COLLABGOD_REALTIME_LIBC_HOOKS 1
-#else
-# define COLLABGOD_REALTIME_LIBC_HOOKS 0
+#ifndef COLLABGOD_REALTIME_LIBC_HOOKS
+# if defined(__linux__) && defined(__GLIBC__)
+#  define COLLABGOD_REALTIME_LIBC_HOOKS 1
+# else
+#  define COLLABGOD_REALTIME_LIBC_HOOKS 0
+# endif
 #endif
 
 #ifndef COLLABGOD_REALTIME_CHECKS

@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstddef>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace collabgod
@@ -85,7 +86,7 @@ namespace collabgod
 
         /** Pops everything queued now, oldest first. Consumer thread only. Returns how many. */
         template<typename Fn>
-        std::size_t popAll (Fn&& fn) noexcept (noexcept (fn (std::declval<Message&>())))
+        std::size_t popAll (Fn fn) noexcept (noexcept (std::declval<Fn&>() (std::declval<Message&>())))
         {
             std::size_t n = 0;
             Message message;

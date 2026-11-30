@@ -33,10 +33,10 @@ namespace collabgod
 #endif
     {
         // Not a tail call, which would leave no frame of this function on the stack.
-        auto* p = static_cast<volatile char*> (std::malloc (size)); // NOLINT(cppcoreguidelines-no-malloc)
+        auto* p = static_cast<volatile char*> (std::malloc (size));
         if (p != nullptr)
             p[0] = 1;
-        return const_cast<char*> (p); // NOLINT(cppcoreguidelines-pro-type-const-cast)
+        return const_cast<char*> (p);
     }
 
     namespace
@@ -99,7 +99,7 @@ namespace collabgod
 
         /** What the audio thread broke while `fn` ran. */
         template<typename Fn>
-        rt::Counts brokenDuring (Fn&& fn)
+        rt::Counts brokenDuring (const Fn& fn)
         {
             const auto before = rt::counts();
             fn();
@@ -108,7 +108,7 @@ namespace collabgod
 
         /** Runs `fn` on a new thread marked as the audio thread, and waits for it. */
         template<typename Fn>
-        void onAudioThread (Fn&& fn)
+        void onAudioThread (const Fn& fn)
         {
             std::thread audio (
                 [&fn]
@@ -257,18 +257,17 @@ namespace collabgod
             int sent = 0, deleted = 0;
             const auto deleteReturned = [&deleted] (Settings* s)
             {
-                delete s; // NOLINT(cppcoreguidelines-owning-memory): the pattern under test
+                delete s;
                 ++deleted;
             };
 
             while (sent < 200)
             {
-                // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): ownership travels through the queues
                 auto* s = new Settings { std::vector<float> (256, static_cast<float> (sent)) };
                 if (toAudio.push (s))
                     ++sent;
                 else
-                    delete s; // NOLINT(cppcoreguidelines-owning-memory)
+                    delete s;
                 toDelete.popAll (deleteReturned);
                 std::this_thread::sleep_for (std::chrono::microseconds (200));
             }
@@ -347,12 +346,13 @@ namespace collabgod
                         onAudioThread (
                             [&]
                             {
-                                sink = std::malloc (16); // NOLINT(cppcoreguidelines-no-malloc)
-                                sink = std::realloc (sink, 64); // NOLINT(cppcoreguidelines-no-malloc)
-                                std::free (sink); // NOLINT(cppcoreguidelines-no-malloc)
-                                const juce::String grows = juce::String::repeatedString ("x", 100);
-                                sink = const_cast<char*> (
-                                    grows.toRawUTF8()); // NOLINT(cppcoreguidelines-pro-type-const-cast)
+                                void* p = std::malloc (16);
+                                if (void* grown = std::realloc (p, 64))
+                                    p = grown;
+                                sink = p;
+                                std::free (p);
+                                const auto grows = juce::String::repeatedString ("x", 100);
+                                juce::ignoreUnused (grows);
                             });
                     });
                 r.expect (c[rt::Rule::allocate] >= 3 && c[rt::Rule::free] >= 2,
@@ -422,7 +422,7 @@ namespace collabgod
                             [&]
                             {
                                 if (auto* f = std::fopen (file.getFullPathName().toRawUTF8(), "r"))
-                                    std::fclose (f);
+                                    (void) std::fclose (f);
                             });
                     });
                 r.expect (c[rt::Rule::openFile] == 1, "opening a file is counted: " + juce::String (c.describe()));
@@ -431,8 +431,7 @@ namespace collabgod
             // Where: the stacks of the first breaks are kept and named.
             rt::forgetReports();
             rt::setCaptureStacks (true);
-            onAudioThread ([]
-                           { std::free (realtimeTestAllocatesOnPurpose (24)); }); // NOLINT(cppcoreguidelines-no-malloc)
+            onAudioThread ([] { std::free (realtimeTestAllocatesOnPurpose (24)); });
             rt::setCaptureStacks (false);
             const auto kept = rt::reports();
             const auto allocation = std::find_if (kept.begin(), kept.end(), [] (const rt::Report& rep)
@@ -676,7 +675,7 @@ namespace collabgod
                 return clips;
             }
 
-            void play()
+            void play() const
             {
                 auto& transport = edit.getTransport();
                 transport.setLoopRange ({ te::TimePosition(), te::TimePosition::fromSeconds (loopSeconds) });
@@ -863,8 +862,8 @@ namespace collabgod
             for (std::size_t i = 0; i < report.frames.size(); ++i)
             {
                 const auto& f = report.frames[i];
-                const bool library = f.rfind ("std::", 0) == 0 || f.rfind ("void std::", 0) == 0
-                                     || f.rfind ("__", 0) == 0 || f.rfind ("0x", 0) == 0 || f.rfind ("lib", 0) == 0
+                const bool library = f.starts_with ("std::") || f.starts_with ("void std::") || f.starts_with ("__")
+                                     || f.starts_with ("0x") || f.starts_with ("lib")
                                      || f.find (" (lib") != std::string::npos;
                 if (! library)
                     return i;

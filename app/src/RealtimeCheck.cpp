@@ -8,8 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cinttypes>
-#include <cstdio>
+#include <charconv>
 #include <cstdlib>
 #include <iterator>
 #include <memory>
@@ -110,11 +109,16 @@ namespace collabgod::realtime
             slot.state.store (2, std::memory_order_release);
         }
 
+        std::string hex (std::uintptr_t value)
+        {
+            std::array<char, 2 + 2 * sizeof (value)> digits {};
+            auto* const end = std::to_chars (digits.data(), digits.data() + digits.size(), value, 16).ptr;
+            return "0x" + std::string (digits.data(), end);
+        }
+
         std::string hex (const void* p)
         {
-            std::array<char, 32> text {};
-            std::snprintf (text.data(), text.size(), "0x%" PRIxPTR, reinterpret_cast<std::uintptr_t> (p));
-            return text.data();
+            return hex (reinterpret_cast<std::uintptr_t> (p));
         }
 
 #if defined(_WIN32)
@@ -148,8 +152,7 @@ namespace collabgod::realtime
                 const auto slash = file.find_last_of ("\\/");
                 const auto offset =
                     reinterpret_cast<std::uintptr_t> (address) - reinterpret_cast<std::uintptr_t> (module);
-                return (slash == std::string::npos ? file : file.substr (slash + 1)) + "+"
-                       + hex (reinterpret_cast<void*> (offset));
+                return (slash == std::string::npos ? file : file.substr (slash + 1)) + "+" + hex (offset);
             }
 
             return hex (address);
@@ -169,7 +172,7 @@ namespace collabgod::realtime
             {
                 const auto offset =
                     reinterpret_cast<std::uintptr_t> (address) - reinterpret_cast<std::uintptr_t> (info.dli_fbase);
-                return library + "+" + hex (reinterpret_cast<void*> (offset));
+                return library + "+" + hex (offset);
             }
 
             int status = 0;
@@ -189,7 +192,7 @@ namespace collabgod::realtime
 
             for (const char* prefix : { "collabgod::realtime::", "operator new", "operator delete",
                                         "(anonymous namespace)::allocate", "(anonymous namespace)::release" })
-                if (fn.rfind (prefix, 0) == 0)
+                if (fn.starts_with (prefix))
                     return true;
 
             for (const char* hooked : { "malloc",
@@ -431,6 +434,7 @@ namespace collabgod::realtime
             report.times = slot.times.load (std::memory_order_relaxed);
 
             std::vector<std::string> names;
+            names.reserve (static_cast<std::size_t> (slot.numFrames));
             for (int f = 0; f < slot.numFrames; ++f)
                 names.push_back (nameOf (slot.frames[static_cast<std::size_t> (f)]));
 
