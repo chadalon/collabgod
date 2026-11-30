@@ -75,10 +75,15 @@ function setup() {
   const chosen: AudioChoice[] = [];
   let release: (() => void) | undefined;
   let holdChoose = false;
+  const refuse = new Set<string>();
   const panel = new AudioPanel(root as unknown as HTMLElement, {
     list: async () => devices,
     choose: async (c) => {
       chosen.push(c);
+      if (refuse.has(c.device)) {
+        devices = listing({ ...devices.status, message: `"${c.device}" did not open` });
+        return devices.status;
+      }
       if (holdChoose) await new Promise<void>((r) => (release = r));
       devices = listing({ chosen: c, device: c.device || devices.status.device, bufferSizes: [256, 512], bufferSize: 512 });
       return devices.status;
@@ -102,6 +107,7 @@ function setup() {
     chosen,
     setDevices: (d: AudioDevices) => (devices = d),
     holdChoose: (h: boolean) => (holdChoose = h),
+    refuse: (device: string) => refuse.add(device),
     release: () => release?.(),
   };
 }
@@ -145,6 +151,21 @@ describe('AudioPanel', () => {
     await flush();
     expect(t.blockSize()?.children.map((o) => o.value)).toEqual(['0', '256', '512']);
     expect(device.value).toBe('Speakers (Realtek(R) Audio)');
+  });
+
+  it('after a refusal, the dropdown chosen from shows what is still open, so the entry can be picked again', async () => {
+    const t = setup();
+    await t.panel.toggle();
+    const device = t.selects()[1];
+    if (device === undefined) throw new Error('no device dropdown');
+    t.refuse('Speakers (Realtek(R) Audio)');
+    await t.pick(device, 'Speakers (Realtek(R) Audio)');
+    await flush();
+    expect(device.value).toBe('Focusrite USB (Focusrite USB Audio)');
+    expect(t.chosen).toHaveLength(1);
+    await t.pick(device, 'Speakers (Realtek(R) Audio)');
+    await flush();
+    expect(t.chosen).toHaveLength(2);
   });
 
   it('applies a choice made while another is still opening, instead of dropping it', async () => {

@@ -76,13 +76,18 @@ describe('the audio panel', () => {
     root.hidden = true;
     await panel.toggle();
 
-    // Record the message line every time the panel draws.
-    const replace = root.replaceChildren.bind(root);
-    root.replaceChildren = (...children: FakeElement[]) => {
-      replace(...children);
-      const line = root.all().find((e) => e.className === 'message');
-      if (line !== undefined && !line.hidden) messages.push(line.textContent);
-    };
+    // Record the message line whenever it is shown. The panel draws its form once and then
+    // changes it in place, so this watches the line itself rather than the panel's redraws.
+    const line = root.all().find((e) => e.className === 'message');
+    expect(line).toBeDefined();
+    let lineHidden = line!.hidden;
+    Object.defineProperty(line!, 'hidden', {
+      get: () => lineHidden,
+      set: (h: boolean) => {
+        lineHidden = h;
+        if (!h) messages.push(line!.textContent);
+      },
+    });
 
     const driver = root.all().find((e) => e.children.some((o) => o.value === 'ASIO'));
     expect(driver).toBeDefined();

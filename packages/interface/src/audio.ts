@@ -346,7 +346,9 @@ export class AudioPanel {
       const select = this.selects.get(field);
       if (select === undefined) return;
       const key = JSON.stringify([options, selected, disabled]);
-      if (this.shown.get(field) === key) return;
+      // The dropdown just chosen from is always redrawn: if the app refused, nothing it shows has
+      // changed, yet the dropdown shows the refused entry, and picking it again would fire no change.
+      if (this.shown.get(field) === key && field !== changed) return;
       if (doc.activeElement === select && field !== changed) return;
       this.shown.set(field, key);
       select.disabled = disabled;
