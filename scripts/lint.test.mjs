@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cppSources, parseLintOptions, tidyUnits } from './lint.mjs';
+import { clangFormatArgs, cppSources, parseLintOptions, tidyUnits } from './lint.mjs';
 
 test('lint options: defaults, every flag, and what is refused', () => {
   assert.deepEqual(parseLintOptions([]), { fix: false, tidy: false, buildDir: 'build', jobs: null, help: false });
@@ -45,6 +45,17 @@ test('the C++ sources: every .cpp, .h and .mm under the folders, with forward sl
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("clang-format is pointed at the root's style file, in both modes, since on Windows it does not find it", () => {
+  const sources = ['app/src/Main.cpp', 'app/src/Main.h'];
+  assert.deepEqual(clangFormatArgs({ fix: false }, sources), [
+    '--style=file:.clang-format',
+    '--dry-run',
+    '--Werror',
+    ...sources,
+  ]);
+  assert.deepEqual(clangFormatArgs({ fix: true }, sources), ['--style=file:.clang-format', '-i', ...sources]);
 });
 
 test("clang-tidy checks the folders' .cpp files that the compile database builds, each once", () => {

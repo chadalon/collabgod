@@ -81,6 +81,15 @@ export function cppSources(root = ROOT, folders = CPP_FOLDERS) {
 }
 
 /**
+ * clang-format's arguments for `sources`, which are relative to the root, as is its working
+ * directory. The style file is named rather than left for clang-format to find: the WebAssembly
+ * build does not find it on Windows, and silently formats in LLVM's style instead.
+ */
+export function clangFormatArgs({ fix }, sources) {
+  return ['--style=file:.clang-format', ...(fix ? ['-i'] : ['--dry-run', '--Werror']), ...sources];
+}
+
+/**
  * The translation units clang-tidy checks: the .cpp and .mm files in `folders` that the compile
  * database builds. Headers are checked through them (.clang-tidy's HeaderFilterRegex).
  */
@@ -119,7 +128,7 @@ function lint({ fix }) {
 
   const sources = cppSources();
   step(`clang-format: ${fix ? 'formatting' : 'checking'} ${sources.length} C++ files`);
-  tool('@wasm-fmt/clang-format/clang-format-cli.cjs', fix ? ['-i', ...sources] : ['--dry-run', '--Werror', ...sources]);
+  tool('@wasm-fmt/clang-format/clang-format-cli.cjs', clangFormatArgs({ fix }, sources));
 
   step(fix ? 'Formatted. Check the changes, then commit them' : 'Formatting and lint passed');
 }
