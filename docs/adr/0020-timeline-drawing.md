@@ -1,0 +1,40 @@
+# ADR-0020: The timeline draws instanced clips, waveform peaks from one texture built in a worker, and text from a texture
+
+- **Status:** Proposed
+- **Date:** 2026-11-30
+- **Deciders:** Chad
+
+## Context
+
+The timeline (#31, UX-2) must hold 60 fps while panning and zooming 1,000 clips on screen, with waveforms, in WKWebView and WebView2. WebGL2 is the only drawing API both have on the maintainers' machines (ADR-0002, webview-ui finding 3). The webview-ui spike held 60 fps with 10,000 clips by keeping clips in one GPU buffer and changing only uniforms on pan and zoom. It drew no text and no waveforms, and its "Not covered" section names both as the hard parts.
+
+Waveforms need peaks: the lowest and highest sample over each stretch of audio. A sample is known by its file hash (ADR-0008), and many clips play one sample. The page cannot read files. Until #32 nothing maps a hash to a file at all, so in #31 Chad chose to build the page's side of peaks now and have #32 add the source that reads real files.
+
+## Decision
+
+1. **Clips are instances in timeline coordinates**: start tick, track row, length, offset, and where the clip's peaks are. They are uploaded when the session or a sample's peaks change. Pan and zoom change uniforms only.
+2. **Peaks are a pyramid per sample, in bytes.** Level 0 is the low and high of every 256 frames over all channels, quantised to one byte each (lows rounded down, highs up). Each level above halves the one below, down to one peak. A pixel column reads at most three peaks, from the finest level whose peaks are at least a column wide. Every pyramid is a run of texels in one RG8 texture, 4,096 peaks a row.
+3. **Pyramids are built in a Web Worker** from audio the page is given. The worker is bundled into the page as text and started from a blob URL. A `PeakCache` keeps pyramids in memory by file hash, behind a `PeakSource` that answers for one sample: its peaks, or that the sample is not on this machine.
+4. **Text is drawn once per distinct label** with Canvas 2D into one texture, at the display's pixel ratio, and placed texel for texel by a shader. Labels are cut off by fading at their clip's end.
+
+## Alternatives considered
+
+- **Draw waveforms as line geometry per clip.** The vertex count grows with zoom and clip count, and must be rebuilt as the zoom changes. A texture read per pixel costs the same at any zoom and any clip count.
+- **One waveform texture per sample.** A thousand clips of thirty samples would need a texture bind per sample, or an array texture sized for the largest. One shared texture is one bind and one draw.
+- **Floats instead of bytes.** Four times the memory and upload for no visible difference at the heights a track is drawn.
+- **Build peaks in the app, in C++.** The app reads the files, so #32 may still do this, sending pyramids in the same format; the `PeakSource` interface allows either. In #31 there was no file to read.
+- **Load the worker from its own URL.** It would need serving beside the page by JUCE's resource provider, and whether workers load from a custom scheme in every web view is untested. A blob URL works wherever the page runs, and `--bridge-check` checks that it starts.
+- **Text in HTML over the canvas, or Canvas 2D for the whole timeline.** A thousand positioned elements, or a thousand `fillText` calls a frame, cost more than the GPU's work. The spike's Canvas 2D took about 2 ms of script a frame on the Mac against 0.4 ms for WebGL2, without text.
+- **A glyph texture with text laid out per glyph.** More general, but it needs its own text layout. Labels repeat (a sample's name, bar numbers), so whole labels are fewer and Canvas 2D lays them out.
+
+## Consequences
+
+- A session change lays out every clip again, since the model has no feed of what changed (ADR-0014). In WebKitGTK on a 4-core cloud machine without a GPU, laying out and uploading 1,000 clips every frame took 2 ms at the median and 4 ms at the 95th percentile. The benchmark's `relayout` phase measures it on the real machines. If it is too slow there, add a change feed to the model, not a second copy of the state.
+- The pyramid format becomes a contract if pyramids are ever cached on disk or sent by the app (#32). Changing it then means a version.
+- A pyramid is about 4 bytes per 256 frames, every level and all channels together: an hour of audio at 44.1 kHz is about 2.5 MB. The texture holds about 16 million peaks, after which it is cleared and filled with what is on screen.
+- Clip positions are 32-bit floats on the GPU. The left edge is passed as two floats, so a long session keeps its precision near the camera. Starts are exact up to 2^24 ticks, about 2.4 hours at 120 BPM.
+- Until #32, every real clip is drawn as missing, because no source finds its file.
+
+## How we will know
+
+Chad runs the benchmark (**B** in the diagnostics) on the Windows desktop in WebView2 and on the Intel Mac in WKWebView. Every phase should hold 60 fps, and the report says how many clips were on screen. #32 confirms the `PeakSource` interface fits the app's files. If text looks wrong in one web view, for example blurred at a fractional pixel ratio, revisit decision 4.
