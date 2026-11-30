@@ -90,7 +90,7 @@ What the product does about them:
 
 ## The check
 
-The app counts what the audio thread does that it must not (`app/src/RealtimeCheck.h`). `EngineHost` marks the audio thread from the start of each block to its end (`CallbackTimer`), and the app replaces the functions that break the rules with ones that look at that mark first and count the break if it is there (`app/src/RealtimeHooks.cpp`). The counting itself is an atomic increment, so the check is on in every build, the Release builds CI tests included, and costs nothing that matters off the audio thread.
+The app counts what the audio thread does that it must not (`app/src/RealtimeCheck.h`). `EngineHost` marks the audio thread from the start of each block to its end (`CallbackTimer`), and the app replaces the functions that break the rules with ones that look at that mark first and count the break if it is there (`app/src/RealtimeHooks.cpp`). Why it works this way rather than as a sanitizer is ADR-0020. The counting itself is an atomic increment, so the check is on in every build, the Release builds CI tests included, and costs nothing that matters off the audio thread.
 
 | | Linux (glibc) | Windows, macOS |
 | --- | --- | --- |

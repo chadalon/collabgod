@@ -415,6 +415,7 @@ namespace collabgod
                           "yielding, sleeping and a juce::WaitableEvent are counted: " + juce::String (c.describe()));
             }
 
+#if COLLABGOD_REALTIME_LIBC_HOOKS // fopen is Linux's to check, and MSVC warns about it
             if (cover.fileOpens)
             {
                 const TempFolder temp;
@@ -432,6 +433,8 @@ namespace collabgod
                     });
                 r.expect (c[rt::Rule::openFile] == 1, "opening a file is counted: " + juce::String (c.describe()));
             }
+
+#endif
 
             // Where: the stacks of the first breaks are kept and named.
             rt::forgetReports();
