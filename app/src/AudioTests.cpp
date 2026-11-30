@@ -627,6 +627,36 @@ namespace collabgod
             }
         }
 
+        /** During a fallback, a change that leaves the device alone (the audio threads) is taken,
+            not refused because the chosen device cannot open while it is unplugged. */
+        void testChangesDuringAFallback (Results& r)
+        {
+            const ScopedSilentLog silent;
+            const auto cpus = juce::jmax (1, juce::SystemStats::getNumCpus());
+            TempFolder temp;
+            Fixture f (temp.folder);
+            const AudioChoice wanted { SimulatedAudioDeviceType::typeName, "Simulated Output 2", 48000.0, 256, 0 };
+            f.host->choose (wanted);
+            f.type->unplug ("Simulated Output 2");
+            r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::fallback; }), "falls back");
+
+            auto changed = wanted;
+            changed.audioThreads = 2;
+            const auto s = f.host->choose (changed);
+            r.expect (s.chosen == changed && s.audioThreads == juce::jmin (2, cpus),
+                      "the audio threads change during a fallback: chosen " + juce::String (s.chosen.audioThreads) + ", in use "
+                          + juce::String (s.audioThreads) + (s.message.isNotEmpty() ? " (" + s.message + ")" : juce::String()));
+            r.expect (s.state == AudioState::fallback && s.device == "Simulated Output 1", "the fallback keeps playing");
+            r.expect (! s.message.contains ("not connected"), "and nothing is refused: " + s.message);
+            r.expect (SettingsFile (temp.folder).audioChoice() == changed, "the change is remembered, with the chosen device");
+
+            f.type->plugIn ("Simulated Output 2");
+            r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::open; }), "the chosen device comes back");
+            const auto back = f.host->status();
+            r.expect (back.device == "Simulated Output 2" && back.bufferSize == 256 && back.chosen.audioThreads == 2,
+                      "at its rate and size, with the new threads");
+        }
+
         /** Dropouts from a device that has gone, or whose driver reset its count, are kept in the total. */
         void testDropoutsSurviveADeviceChange (Results& r)
         {
@@ -758,6 +788,7 @@ namespace collabgod
         testRemovalWhilePlaying (r);
         testStalledDevice (r);
         testDriverTypeWithNoDevices (r);
+        testChangesDuringAFallback (r);
         testSettlingSeesADeviceChangeBeforeItsMessage (r);
         testExclusiveModeTriesOnce (r);
         testExclusiveModeAppliesAgainAfterAReopen (r);

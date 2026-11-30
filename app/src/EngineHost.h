@@ -165,6 +165,8 @@ namespace collabgod
 
         AudioChoice effectiveChoice (AudioChoice) const;
         juce::String open (const AudioChoice&);
+        /** Whether the choice's device is listed by its driver type now (scanned again). */
+        bool isConnected (const AudioChoice&);
         void deviceChanged();
         void reopenChosenIfBack();
         void openSomethingIfNone();

@@ -318,6 +318,26 @@ namespace collabgod
         return types;
     }
 
+    bool EngineHost::isConnected (const AudioChoice& choice)
+    {
+        const auto want = effectiveChoice (choice);
+
+        if (want.type.isEmpty())
+            return want.device.isEmpty(); // the default: whatever there is
+
+        for (auto* type : getDeviceManager().getAvailableDeviceTypes())
+        {
+            if (type->getTypeName() != want.type)
+                continue;
+
+            type->scanForDevices();
+            const auto names = type->getDeviceNames (false);
+            return want.device.isEmpty() ? ! names.isEmpty() : names.contains (want.device);
+        }
+
+        return false;
+    }
+
     juce::String EngineHost::open (const AudioChoice& choice)
     {
         auto& dm = getDeviceManager();
@@ -396,9 +416,15 @@ namespace collabgod
 
         const auto previous = chosen;
         auto deviceOf = [] (AudioChoice c) { c.audioThreads = 0; return c; };
-        const bool deviceDiffers = ! (deviceOf (next) == deviceOf (previous)) || status().state != AudioState::open || stalled;
+        const bool sameDevice = deviceOf (next) == deviceOf (previous);
 
-        if (deviceDiffers)
+        // Open the device if the choice of it changed, or it has stopped, or it is not open but
+        // could be. The same device chosen again while it is unplugged has nothing to open: a
+        // change of the rest (the audio threads, say) is taken, and the fallback goes on playing.
+        // Trying to open it would refuse the whole change.
+        const bool reopen = ! sameDevice || stalled || (status().state != AudioState::open && isConnected (next));
+
+        if (reopen)
         {
             const auto target = effectiveChoice (next);
             log ("Opening audio output " + describe (target.type.isEmpty() ? "default type" : target.type,
