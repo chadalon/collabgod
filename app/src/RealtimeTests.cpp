@@ -96,7 +96,7 @@ namespace collabgod
 
         /** Whether this platform names the frames of a kept stack (testCheckSeesBreaks finds out).
             Telling the engine's known breaks from the app's needs names, so the engine run is a
-            gate only where it has them: Linux, where the app exports its names. */
+            gate only where it has them: Linux, where the app exports its names, and macOS. */
         bool framesAreNamed = false;
 
         /** Somewhere the compiler cannot prove nobody reads, so an allocation is not optimised away. */
@@ -856,7 +856,9 @@ namespace collabgod
                 { "E2", { R::lock }, "tracktion::engine::DeviceManager::broadcastStreamTimeToMidiDevices" },
                 { "E2", { R::lock }, "tracktion::engine::MidiInputDevice::masterTimeUpdate" },
                 { "E3", { R::lock }, "tracktion::engine::WaveInputDevice::consumeNextAudioBlock" },
-                { "E3", { R::lock }, "tracktion::engine::WaveInputDeviceInstance::acceptInputBuffer" },
+                { "E3",
+                  { R::lock, R::allocate, R::free },
+                  "tracktion::engine::WaveInputDeviceInstance::acceptInputBuffer" },
                 { "E3", { R::allocate, R::free }, "juce::HeapBlock", "WaveInputDeviceInstance" },
                 { "E3", { R::allocate }, "tracktion::engine::RetrospectiveRecordBuffer::syncToEdit" },
                 { "E4", { R::lock }, "tracktion::engine::Edit::updateModifierTimers" },
@@ -973,7 +975,7 @@ namespace collabgod
             const auto unknown = unknownBreaks (product.stacks);
             if (! framesAreNamed)
                 say ("  NOT A GATE HERE: this platform does not name the frames of a stack, so the engine's known "
-                     "breaks cannot be told from the app's. Linux CI checks them.");
+                     "breaks cannot be told from the app's. CI checks them on Linux and macOS.");
             else
                 say ("  known engine breaks seen (docs/realtime.md): " + knownSeen (product.stacks) + ", from "
                      + juce::String (static_cast<int> (product.stacks.size())) + " different stacks");

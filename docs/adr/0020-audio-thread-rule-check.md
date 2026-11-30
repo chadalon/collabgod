@@ -25,7 +25,7 @@ The app marks the audio thread for the length of every audio callback, and repla
 
 - Every allocation in the app pays one check of a thread-local value, and on Linux every lock too. That is far below the cost of the allocation or lock itself; the audio thread pays it only when it breaks a rule anyway.
 - The app's log on a real machine says when the audio thread broke a rule, and `--realtime-stacks` says where, so a click on the Mac can be traced to the plugin or the engine code that caused it.
-- The full check exists only on Linux, which the app does not ship on. Windows and macOS see C++ allocation only, and their test cannot tell the engine's breaks from the app's because the frames have no names. The code on the audio thread is nearly all the same on every platform; the drivers are not.
+- The full check exists only on Linux, which the app does not ship on. Windows and macOS see C++ allocation only. Telling the engine's breaks from the app's needs the names of the frames on the stack, which Linux and macOS have and a Windows Release build does not, so on Windows the test prints its counts without judging them. The code on the audio thread is nearly all the same on every platform; the drivers are not.
 - AddressSanitizer and anything else that replaces `malloc` needs the check turned off.
 - A Tracktion Engine update that adds a break fails `app_realtime` until someone looks at it and adds it to the list, or fixes it. That is the point, but it is work when moving a pin (ADR-0009).
 
