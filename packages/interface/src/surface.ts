@@ -33,6 +33,8 @@ export class Surface {
     this.observer = new ResizeObserver((entries) => {
       const entry = entries[entries.length - 1];
       if (entry === undefined) return;
+      // Missing in WebKit before Safari 15.4, whatever TypeScript's DOM types say.
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       const box = entry.devicePixelContentBoxSize?.[0];
       this.resize(entry.contentRect.width, entry.contentRect.height, box?.inlineSize, box?.blockSize);
       this.draw(this.scene);

@@ -17,9 +17,15 @@ test('finds TypeScript imports from a spike', () => {
 
 test('finds C++ includes and CMake that build a spike', () => {
   assert.equal(findSpikeReferences(`#include "../../spikes/engine-toolchain/src/ToneCheck.h"`, 'c-like').length, 1);
-  assert.equal(findSpikeReferences(`include(../spikes/engine-toolchain/cmake/EngineDependencies.cmake)`, 'cmake').length, 1);
+  assert.equal(
+    findSpikeReferences(`include(../spikes/engine-toolchain/cmake/EngineDependencies.cmake)`, 'cmake').length,
+    1,
+  );
   assert.equal(findSpikeReferences(`add_subdirectory(\${PROJECT_SOURCE_DIR}/spikes/relay)`, 'cmake').length, 1);
-  assert.equal(findSpikeReferences(`target_sources(app PRIVATE "spikes\\\\webview-ui\\\\src\\\\Bridge.cpp")`, 'cmake').length, 1);
+  assert.equal(
+    findSpikeReferences(`target_sources(app PRIVATE "spikes\\\\webview-ui\\\\src\\\\Bridge.cpp")`, 'cmake').length,
+    1,
+  );
 });
 
 test('finds a package or TypeScript config that points at a spike', () => {
@@ -48,16 +54,19 @@ test('walks product folders, skips dependencies and build output, and reports fi
     await mkdir(join(root, 'packages', 'a', 'node_modules', 'x'), { recursive: true });
     await mkdir(join(root, 'app', 'src'), { recursive: true });
     await writeFile(join(root, 'packages', 'a', 'src', 'ok.ts'), `// spikes/relay showed this\nexport const a = 1;\n`);
-    await writeFile(join(root, 'packages', 'a', 'src', 'bad.ts'), `export {};\nimport '../../../spikes/relay/src/a.ts';\n`);
+    await writeFile(
+      join(root, 'packages', 'a', 'src', 'bad.ts'),
+      `export {};\nimport '../../../spikes/relay/src/a.ts';\n`,
+    );
     await writeFile(join(root, 'packages', 'a', 'node_modules', 'x', 'index.js'), `require('../spikes/x');\n`);
     await writeFile(join(root, 'app', 'src', 'Main.cpp'), `#include "../../spikes/a.h"\n`);
     await writeFile(join(root, 'CMakeLists.txt'), `add_subdirectory(app)\n`);
 
     const problems = await checkRepository(root, ['app', 'packages', 'CMakeLists.txt', 'missing']);
-    assert.deepEqual(
-      problems.map((p) => `${p.file}:${p.line}`).sort(),
-      ['app/src/Main.cpp:1', 'packages/a/src/bad.ts:2'],
-    );
+    assert.deepEqual(problems.map((p) => `${p.file}:${p.line}`).sort(), [
+      'app/src/Main.cpp:1',
+      'packages/a/src/bad.ts:2',
+    ]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

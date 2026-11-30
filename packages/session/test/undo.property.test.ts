@@ -28,7 +28,8 @@ function fieldStates(view: SessionView): Map<string, string> {
     }
   }
   for (const track of view.tracks.values()) {
-    for (const field of ['name', 'position'] as const) put(`track:${track.id}:${field}`, track[field], track.rev[field]);
+    for (const field of ['name', 'position'] as const)
+      put(`track:${track.id}:${field}`, track[field], track.rev[field]);
   }
   for (const clip of view.clips.values()) {
     put(`clip:${clip.id}:sample`, clip.sample, null);

@@ -40,7 +40,12 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe('the audio panel', () => {
   it('does not flash a refusal it got past while picking a driver type', async () => {
     const usb = 'Focusrite USB ASIO';
-    const openNow = status({ state: 'open', type: 'Windows Audio', device: 'Focusrite USB (Focusrite USB Audio)', message: '' });
+    const openNow = status({
+      state: 'open',
+      type: 'Windows Audio',
+      device: 'Focusrite USB (Focusrite USB Audio)',
+      message: '',
+    });
     const devices: AudioDevices = {
       types: [
         { name: 'Windows Audio', devices: ['Focusrite USB (Focusrite USB Audio)'] },
@@ -52,7 +57,6 @@ describe('the audio panel', () => {
     const messages: string[] = [];
     const root = new FakeElement();
     let current = openNow;
-    let panel: AudioPanel;
 
     const backend: AudioBackend = {
       list: async () => ({ ...devices, status: current }),
@@ -72,7 +76,7 @@ describe('the audio panel', () => {
       report: () => {},
     };
 
-    panel = new AudioPanel(root as unknown as HTMLElement, backend);
+    const panel = new AudioPanel(root as unknown as HTMLElement, backend);
     root.hidden = true;
     await panel.toggle();
 

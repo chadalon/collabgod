@@ -63,6 +63,8 @@ export function buildProgram(gl: ShaderGl, source: ShaderProgramSource): BuildRe
   }
 
   const program = gl.createProgram();
+  // TypeScript's DOM types say never null, but a lost context gives null.
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   if (program === null) {
     cleanUp();
     return { ok: false, error: `${source.name}: could not create the program${lostNote(gl)}` };
@@ -203,7 +205,9 @@ export function precisionMismatches(source: ShaderProgramSource): string[] {
   for (const [name, v] of vertex) {
     const f = fragment.get(name);
     if (f !== undefined && f !== v) {
-      problems.push(`${source.name}: uniform ${name} is ${v} in the vertex shader and ${f} in the fragment shader; WebKit refuses to link that (webview-ui finding 2)`);
+      problems.push(
+        `${source.name}: uniform ${name} is ${v} in the vertex shader and ${f} in the fragment shader; WebKit refuses to link that (webview-ui finding 2)`,
+      );
     }
   }
   return problems;
@@ -212,7 +216,10 @@ export function precisionMismatches(source: ShaderProgramSource): string[] {
 // ---------------------------------------------------------------------------- helpers
 
 function tidy(log: string | null): string {
-  const text = (log ?? '').replace(/\0/g, '').trim().replace(/\s*\n\s*/g, ' | ');
+  const text = (log ?? '')
+    .replace(/\0/g, '')
+    .trim()
+    .replace(/\s*\n\s*/g, ' | ');
   return text === '' ? '' : `: ${text}`;
 }
 

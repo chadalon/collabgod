@@ -20,15 +20,28 @@ function fakeScheduler() {
     frames,
     timers,
     /** Runs the animation frame callbacks waiting now, as the browser does at a display refresh. */
-    frame: () => [...frames.entries()].forEach(([h, fn]) => (frames.delete(h), fn())),
-    fireTimers: () => [...timers.entries()].forEach(([h, t]) => (timers.delete(h), t.fn())),
+    frame: () => {
+      for (const [h, fn] of [...frames.entries()]) {
+        frames.delete(h);
+        fn();
+      }
+    },
+    fireTimers: () => {
+      for (const [h, t] of [...timers.entries()]) {
+        timers.delete(h);
+        t.fn();
+      }
+    },
   };
 }
 
 function queue() {
   const sent: Command[][] = [];
   const clock = fakeScheduler();
-  const q = new CommandQueue(async (batch) => void sent.push([...batch]), { scheduler: clock.scheduler, fallbackMs: 100 });
+  const q = new CommandQueue(async (batch) => void sent.push([...batch]), {
+    scheduler: clock.scheduler,
+    fallbackMs: 100,
+  });
   return { q, sent, clock };
 }
 

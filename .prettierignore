@@ -1,0 +1,17 @@
+# Prettier formats the product's TypeScript, JavaScript, JSON, HTML, CSS and YAML
+# (`npm run format`). The rest is left alone:
+
+# Throwaway code with its own conventions (AGENTS.md).
+spikes/
+
+# Prose: wrapping and tables are written by hand.
+*.md
+
+# Generated, downloaded or installed.
+build/
+build-*/
+out/
+dist/
+node_modules/
+coverage/
+package-lock.json

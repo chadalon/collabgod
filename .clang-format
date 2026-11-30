@@ -1,0 +1,50 @@
+# The app's C++ style: JUCE's, which Tracktion Engine and JUCE's own code use, so the
+# app reads like the libraries it calls. Applied by `npm run format`; checked by
+# `npm run lint` and in CI. The formatter is the one pinned in tools/lint (clang-format
+# 23, run as WebAssembly), so every machine formats the same way.
+# No Language key: the same style for C++ and for the Objective-C++ of the .mm files.
+---
+BasedOnStyle: LLVM
+Standard: c++20
+ColumnLimit: 120
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ContinuationIndentWidth: 4
+BreakBeforeBinaryOperators: NonAssignment
+AlignTrailingComments:
+  Kind: Never
+SpacesBeforeTrailingComments: 1
+AccessModifierOffset: -4
+NamespaceIndentation: All
+IndentCaseLabels: true
+FixNamespaceComments: false
+BreakBeforeBraces: Allman
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortLambdasOnASingleLine: All
+AllowShortCaseLabelsOnASingleLine: true
+AlignConsecutiveShortCaseStatements:
+  Enabled: true
+AllowShortEnumsOnASingleLine: false
+AlwaysBreakTemplateDeclarations: Yes
+BreakConstructorInitializers: BeforeColon
+PackConstructorInitializers: CurrentLine
+BreakInheritanceList: AfterComma
+PointerAlignment: Left
+ReferenceAlignment: Left
+SpaceBeforeParens: NonEmptyParentheses
+SpaceAfterLogicalNot: true
+SpaceAfterCStyleCast: true
+SpaceAfterTemplateKeyword: false
+SpaceBeforeCpp11BracedList: true
+Cpp11BracedListStyle: false
+SortIncludes: CaseInsensitive
+IncludeBlocks: Preserve
+ReflowComments: false
+LambdaBodyIndentation: Signature
+EmptyLineBeforeAccessModifier: LogicalBlock
+MaxEmptyLinesToKeep: 1
+KeepEmptyLinesAtTheStartOfBlocks: false

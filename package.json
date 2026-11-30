@@ -19,6 +19,9 @@
     "test:ts": "node scripts/test.mjs --only ts",
     "test:app": "node scripts/test.mjs --only app",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "node scripts/lint.mjs",
+    "lint:tidy": "node scripts/lint.mjs --tidy",
+    "format": "node scripts/lint.mjs --fix",
     "check:spikes": "node scripts/check-no-spike-imports.mjs"
   },
   "devDependencies": {

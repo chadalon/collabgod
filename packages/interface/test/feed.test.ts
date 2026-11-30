@@ -7,7 +7,11 @@ const frame = (seq: number, hostTimeMs = seq * 16.7): Frame => ({ seq, hostTimeM
 
 describe('FrameFeed', () => {
   it('counts drawn frames that had no new engine frame', () => {
-    const feed = new FrameFeed('push', () => Promise.reject(new Error('not pulling')), () => undefined);
+    const feed = new FrameFeed(
+      'push',
+      () => Promise.reject(new Error('not pulling')),
+      () => undefined,
+    );
     feed.beginDraw(); // the first drawn frame starts the count
     feed.receive(frame(1), 0);
     feed.beginDraw(); // new data: fresh
@@ -20,7 +24,11 @@ describe('FrameFeed', () => {
   });
 
   it('ignores a frame older than the latest, as when a pull and a push cross', () => {
-    const feed = new FrameFeed('push', () => Promise.reject(new Error('no')), () => undefined);
+    const feed = new FrameFeed(
+      'push',
+      () => Promise.reject(new Error('no')),
+      () => undefined,
+    );
     feed.receive(frame(5), 0);
     feed.receive(frame(4), 1);
     expect(feed.latest?.seq).toBe(5);
@@ -49,7 +57,11 @@ describe('FrameFeed', () => {
   });
 
   it('starts counting afresh when delivery changes', () => {
-    const feed = new FrameFeed('push', () => Promise.reject(new Error('no')), () => undefined);
+    const feed = new FrameFeed(
+      'push',
+      () => Promise.reject(new Error('no')),
+      () => undefined,
+    );
     feed.beginDraw();
     feed.beginDraw();
     feed.setDelivery('push');
@@ -57,7 +69,11 @@ describe('FrameFeed', () => {
   });
 
   it("estimates the app's clock from the latest frame, at most 100 ms on", () => {
-    const feed = new FrameFeed('push', () => Promise.reject(new Error('no')), () => undefined);
+    const feed = new FrameFeed(
+      'push',
+      () => Promise.reject(new Error('no')),
+      () => undefined,
+    );
     expect(feed.hostTimeNowMs(0)).toBeUndefined();
     feed.receive(frame(1, 1000), 50);
     expect(feed.hostTimeNowMs(60)).toBe(1010);

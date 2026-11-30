@@ -24,14 +24,22 @@ namespace collabgod
     juce::String mimeTypeFor (const juce::File& file)
     {
         const auto ext = file.getFileExtension().toLowerCase();
-        if (ext == ".html") return "text/html";
-        if (ext == ".js" || ext == ".mjs") return "text/javascript";
-        if (ext == ".css") return "text/css";
-        if (ext == ".json" || ext == ".map") return "application/json";
-        if (ext == ".svg") return "image/svg+xml";
-        if (ext == ".png") return "image/png";
-        if (ext == ".woff2") return "font/woff2";
-        if (ext == ".wasm") return "application/wasm";
+        if (ext == ".html")
+            return "text/html";
+        if (ext == ".js" || ext == ".mjs")
+            return "text/javascript";
+        if (ext == ".css")
+            return "text/css";
+        if (ext == ".json" || ext == ".map")
+            return "application/json";
+        if (ext == ".svg")
+            return "image/svg+xml";
+        if (ext == ".png")
+            return "image/png";
+        if (ext == ".woff2")
+            return "font/woff2";
+        if (ext == ".wasm")
+            return "application/wasm";
         return "application/octet-stream";
     }
 
@@ -63,25 +71,28 @@ namespace collabgod
     juce::WebBrowserComponent::Resource missingUiPage (const juce::File& folder)
     {
         const auto background = "#" + juce::Colour (bridge::backgroundArgb).toDisplayString (false).toLowerCase();
-        const auto html = "<!doctype html><meta charset=utf-8><title>CollabGod</title>"
-                          "<body style=\"font:14px system-ui;background:" + background + ";color:#d8dde8;padding:2em\">"
-                          "<h1>The interface has not been built</h1>"
-                          "<p>There is no <code>index.html</code> in <code>" + escapeHtml (folder.getFullPathName()) + "</code>.</p>"
-                          "<p>At the root of the repository run <code>npm run build</code>, then start the app again.</p>";
+        const auto html =
+            "<!doctype html><meta charset=utf-8><title>CollabGod</title>"
+            "<body style=\"font:14px system-ui;background:"
+            + background
+            + ";color:#d8dde8;padding:2em\">"
+              "<h1>The interface has not been built</h1>"
+              "<p>There is no <code>index.html</code> in <code>"
+            + escapeHtml (folder.getFullPathName())
+            + "</code>.</p>"
+              "<p>At the root of the repository run <code>npm run build</code>, then start the app again.</p>";
 
         return { toBytes (html.toRawUTF8(), html.getNumBytesAsUTF8()), "text/html" };
     }
 
-    FolderWatcher::FolderWatcher (juce::File f) : folder (std::move (f)), settled (fingerprint()), pending (settled)
-    {
-    }
+    FolderWatcher::FolderWatcher (juce::File f) : folder (std::move (f)), settled (fingerprint()), pending (settled) {}
 
     juce::String FolderWatcher::fingerprint() const
     {
         juce::StringArray entries;
         for (const auto& entry : juce::RangedDirectoryIterator (folder, true, "*", juce::File::findFiles))
-            entries.add (entry.getFile().getRelativePathFrom (folder) + ":" + juce::String (entry.getFileSize())
-                         + ":" + juce::String (entry.getModificationTime().toMilliseconds()));
+            entries.add (entry.getFile().getRelativePathFrom (folder) + ":" + juce::String (entry.getFileSize()) + ":"
+                         + juce::String (entry.getModificationTime().toMilliseconds()));
         entries.sort (false);
         return entries.joinIntoString ("\n");
     }

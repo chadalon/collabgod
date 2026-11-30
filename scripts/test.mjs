@@ -40,7 +40,9 @@ export function main(argv) {
   if (options.only !== 'ts') {
     const buildDir = resolve(ROOT, options.buildDir);
     if (!existsSync(join(buildDir, 'CTestTestfile.cmake'))) {
-      fail(`No C++ build in ${buildDir}. Run \`npm run build\` first, or \`npm test -- --only ts\` for the TypeScript tests alone.`);
+      fail(
+        `No C++ build in ${buildDir}. Run \`npm run build\` first, or \`npm test -- --only ts\` for the TypeScript tests alone.`,
+      );
     }
     step(`C++ app (${options.config})`);
     const ctest = ['--test-dir', buildDir, '-C', options.config, '--output-on-failure'];

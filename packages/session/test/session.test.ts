@@ -120,7 +120,7 @@ describe('tempo and time signature', () => {
         { numerator: 4.5, denominator: 4 },
         { numerator: 4, denominator: 4, extra: 1 },
       ]) {
-        expect(reason(session.apply(op({ type: 'timeSignature.set', timeSignature } as Change)))).toBe('invalid');
+        expect(reason(session.apply(op({ type: 'timeSignature.set', timeSignature })))).toBe('invalid');
       }
     });
   });
@@ -661,13 +661,16 @@ describe('who made what', () => {
     const inverse = must(session, { type: 'clip.gain', clipId: 'k1', gain: -3 }, 'm2');
     unchanged(session, () => {
       const patch = inverse as Extract<Change, { type: 'clip.patch' }>;
-      expect(reason(session.apply(op({ ...patch, restoreBy: {} } as Change)))).toBe('invalid');
+      expect(reason(session.apply(op({ ...patch, restoreBy: {} })))).toBe('invalid');
       expect(reason(session.apply(op({ ...patch, restoreBy: { gain: 7 } } as unknown as Change)))).toBe('invalid');
       const removed = Session.fromSnapshot(session.snapshot());
       const add = must(removed, { type: 'clip.remove', clipId: 'k1' }) as Extract<Change, { type: 'clip.add' }>;
       const restore = add.restore;
       if (restore === undefined) throw new Error('expected a restore');
-      for (const bad of [{ ...restore, createdBy: '' }, { ...restore, by: { ...restore.by, gain: 1 } }]) {
+      for (const bad of [
+        { ...restore, createdBy: '' },
+        { ...restore, by: { ...restore.by, gain: 1 } },
+      ]) {
         expect(reason(removed.apply(op({ ...add, restore: bad } as unknown as Change)))).toBe('invalid');
       }
     });

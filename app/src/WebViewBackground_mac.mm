@@ -23,20 +23,20 @@ namespace collabgod
                 continue;
 
             auto* view = static_cast<NSView*> (host->getView());
-            if (view == nil || ! [view isKindOfClass: [WKWebView class]])
+            if (view == nil || ! [view isKindOfClass:[WKWebView class]])
                 continue;
 
             auto* webView = static_cast<WKWebView*> (view);
 
             // WKWebView has no public setting for this before macOS 12. Turning off its own
             // background leaves it transparent, so the window behind it shows through.
-            [webView setValue: @NO forKey: @"drawsBackground"];
+            [webView setValue:@NO forKey:@"drawsBackground"];
 
             // Shown when the page is scrolled or stretched past its edge.
-            webView.underPageBackgroundColor = [NSColor colorWithSRGBRed: colour.getFloatRed()
-                                                                   green: colour.getFloatGreen()
-                                                                    blue: colour.getFloatBlue()
-                                                                   alpha: 1.0];
+            webView.underPageBackgroundColor = [NSColor colorWithSRGBRed:colour.getFloatRed()
+                                                                   green:colour.getFloatGreen()
+                                                                    blue:colour.getFloatBlue()
+                                                                   alpha:1.0];
         }
     }
 }

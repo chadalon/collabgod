@@ -192,7 +192,11 @@ describe('a replica in a lobby', () => {
     const me = new Replica({ author: 'm', nextOpId: opIdSource('m:'), session: Session.empty(PROJECT) });
     applied(me.submit({ type: 'tempo.set', tempo: 100 }));
     for (const junk of [null, { id: 'x' }, { id: 'y', author: 'z', change: { type: 'nope' } }]) {
-      expect(me.receive({ seq: me.seq + 1, operation: junk as never })).toEqual({ kind: 'remote', applied: false, send: [] });
+      expect(me.receive({ seq: me.seq + 1, operation: junk as never })).toEqual({
+        kind: 'remote',
+        applied: false,
+        send: [],
+      });
     }
     expect(me.seq).toBe(3);
     expect(me.view.timeline.tempo).toBe(100);

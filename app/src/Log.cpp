@@ -14,9 +14,9 @@ namespace collabgod
         {
         public:
             AppLogger()
-                : file (juce::FileLogger::createDefaultAppLogger ("CollabGod", "CollabGod.log",
-                                                                  "CollabGod " + juce::String (JUCE_APPLICATION_VERSION_STRING),
-                                                                  512 * 1024))
+                : file (juce::FileLogger::createDefaultAppLogger (
+                      "CollabGod", "CollabGod.log", "CollabGod " + juce::String (JUCE_APPLICATION_VERSION_STRING),
+                      juce::int64 { 512 } * 1024))
             {
             }
 
@@ -37,8 +37,14 @@ namespace collabgod
         int silenced = 0;
     }
 
-    ScopedSilentLog::ScopedSilentLog() { ++silenced; }
-    ScopedSilentLog::~ScopedSilentLog() { --silenced; }
+    ScopedSilentLog::ScopedSilentLog()
+    {
+        ++silenced;
+    }
+    ScopedSilentLog::~ScopedSilentLog()
+    {
+        --silenced;
+    }
 
     namespace
     {
@@ -56,6 +62,8 @@ namespace collabgod
         captured.reset();
     }
 
+    // An instance's view of what it captured, though only one capture exists at a time.
+    // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
     const juce::StringArray& ScopedLogCapture::lines() const
     {
         return *captured;

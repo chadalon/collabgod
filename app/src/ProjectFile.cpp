@@ -8,16 +8,16 @@
 #include "ProjectFile.h"
 
 #if JUCE_WINDOWS
- #include <iterator>
- #include <windows.h>
+#include <iterator>
+#include <windows.h>
 #else
- #include <cerrno>
- #include <climits>
- #include <cstdlib>
- #include <cstring>
- #include <fcntl.h>
- #include <sys/stat.h>
- #include <unistd.h>
+#include <cerrno>
+#include <climits>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace collabgod
@@ -31,7 +31,7 @@ namespace collabgod
             return target.getSiblingFile ("." + target.getFileName() + "." + tag + ".tmp");
         }
 
-       #if JUCE_WINDOWS
+#if JUCE_WINDOWS
         juce::Result lastError (const juce::String& what)
         {
             const auto code = GetLastError();
@@ -45,13 +45,13 @@ namespace collabgod
 
         juce::Result writeTemporary (const juce::File& temporary, const void* data, size_t size)
         {
-            const auto handle = CreateFileW (temporary.getFullPathName().toWideCharPointer(), GENERIC_WRITE, 0,
-                                             nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            const auto handle = CreateFileW (temporary.getFullPathName().toWideCharPointer(), GENERIC_WRITE, 0, nullptr,
+                                             CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (handle == INVALID_HANDLE_VALUE)
                 return lastError ("cannot create " + temporary.getFullPathName());
 
             auto result = juce::Result::ok();
-            auto* bytes = static_cast<const char*> (data);
+            const auto* bytes = static_cast<const char*> (data);
             for (size_t done = 0; done < size && result.wasOk();)
             {
                 const auto chunk = (DWORD) juce::jmin (size - done, (size_t) (1 << 30));
@@ -87,9 +87,11 @@ namespace collabgod
                 return lastError (target.getFullPathName() + " is a link to nothing");
 
             wchar_t path[32768] {};
-            const auto length = GetFinalPathNameByHandleW (handle, path, (DWORD) std::size (path), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
-            auto result = length == 0 || length >= std::size (path) ? lastError ("cannot follow " + target.getFullPathName())
-                                                                    : juce::Result::ok();
+            const auto length = GetFinalPathNameByHandleW (handle, path, (DWORD) std::size (path),
+                                                           FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+            auto result = length == 0 || length >= std::size (path)
+                              ? lastError ("cannot follow " + target.getFullPathName())
+                              : juce::Result::ok();
             CloseHandle (handle);
             if (result.failed())
                 return result;
@@ -123,11 +125,13 @@ namespace collabgod
             {
                 if (MoveFileExW (temporary.getFullPathName().toWideCharPointer(),
                                  target.getFullPathName().toWideCharPointer(),
-                                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0)
+                                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
+                    != 0)
                     return juce::Result::ok();
 
                 const auto code = GetLastError();
-                const auto passing = code == ERROR_ACCESS_DENIED || code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION;
+                const auto passing =
+                    code == ERROR_ACCESS_DENIED || code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION;
                 if (! passing || attempt == 40)
                 {
                     SetLastError (code);
@@ -137,26 +141,29 @@ namespace collabgod
                 Sleep (25);
             }
         }
-       #else
+#else
         juce::Result lastError (const juce::String& what)
         {
+            // strerror's buffer is shared, but nothing else in the app calls it, and
+            // strerror_r is a different function on glibc and on macOS.
+            // NOLINTNEXTLINE(concurrency-mt-unsafe)
             return juce::Result::fail (what + ": " + juce::String (std::strerror (errno)));
         }
 
         /** fsync, except on macOS, where only F_FULLFSYNC asks the drive to write its cache out. */
         int flushToDisk (int fd)
         {
-           #if JUCE_MAC
+#if JUCE_MAC
             if (fcntl (fd, F_FULLFSYNC) == 0)
                 return 0;
             // Some file systems (network shares, FAT) do not support it.
-           #endif
+#endif
             return fsync (fd);
         }
 
         juce::Result writeTemporary (const juce::File& temporary, const void* data, size_t size, mode_t mode)
         {
-            const auto path = temporary.getFullPathName();
+            const auto& path = temporary.getFullPathName();
             const auto fd = open (path.toRawUTF8(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
             if (fd < 0)
                 return lastError ("cannot create " + path);
@@ -167,7 +174,7 @@ namespace collabgod
             if (fchmod (fd, mode) != 0)
                 result = lastError ("cannot set the mode of " + path);
 
-            auto* bytes = static_cast<const char*> (data);
+            const auto* bytes = static_cast<const char*> (data);
             for (size_t done = 0; done < size && result.wasOk();)
             {
                 const auto written = write (fd, bytes + done, size - done);
@@ -176,7 +183,8 @@ namespace collabgod
                 if (written < 0)
                     result = lastError ("cannot write " + path);
                 else if (written == 0)
-                    result = juce::Result::fail ("cannot write " + path + ": no bytes were written"); // errno is not set
+                    result =
+                        juce::Result::fail ("cannot write " + path + ": no bytes were written"); // errno is not set
                 else
                     done += (size_t) written;
             }
@@ -198,8 +206,8 @@ namespace collabgod
 
             // The rename is a change to the folder: flush the folder so it survives a power cut. Some
             // file systems refuse to flush a folder; the file itself is already safe by then.
-            const auto folder = open (target.getParentDirectory().getFullPathName().toRawUTF8(),
-                                      O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+            const auto folder =
+                open (target.getParentDirectory().getFullPathName().toRawUTF8(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
             if (folder >= 0)
             {
                 flushToDisk (folder);
@@ -231,7 +239,8 @@ namespace collabgod
             since replacing a file needs only the folder to be writable. */
         juce::Result checkWritable (const juce::File& target)
         {
-            if (access (target.getFullPathName().toRawUTF8(), F_OK) == 0 && access (target.getFullPathName().toRawUTF8(), W_OK) != 0)
+            if (access (target.getFullPathName().toRawUTF8(), F_OK) == 0
+                && access (target.getFullPathName().toRawUTF8(), W_OK) != 0)
                 return lastError (target.getFullPathName() + " is read-only");
             return juce::Result::ok();
         }
@@ -244,7 +253,7 @@ namespace collabgod
                 return info.st_mode & 07777;
             return 0644;
         }
-       #endif
+#endif
     }
 
     juce::String atomicWriteTemporaryPattern (const juce::File& target)
@@ -252,32 +261,32 @@ namespace collabgod
         return "." + target.getFileName() + ".*.tmp";
     }
 
-    juce::Result writeFileAtomically (const juce::File& given, const void* data, size_t size)
+    juce::Result writeFileAtomically (const juce::File& target, const void* data, size_t size)
     {
         // Save through a link to the file it names, never over the link itself.
-        juce::File target;
-        if (const auto resolved = resolve (given, target); resolved.failed())
+        juce::File named;
+        if (const auto resolved = resolve (target, named); resolved.failed())
             return resolved;
 
-        if (target.isDirectory())
-            return juce::Result::fail (target.getFullPathName() + " is a folder");
+        if (named.isDirectory())
+            return juce::Result::fail (named.getFullPathName() + " is a folder");
 
-        if (! target.getParentDirectory().isDirectory())
-            return juce::Result::fail ("no folder " + target.getParentDirectory().getFullPathName());
+        if (! named.getParentDirectory().isDirectory())
+            return juce::Result::fail ("no folder " + named.getParentDirectory().getFullPathName());
 
-        if (const auto writable = checkWritable (target); writable.failed())
+        if (const auto writable = checkWritable (named); writable.failed())
             return writable;
 
-        const auto temporary = temporaryBeside (target);
+        const auto temporary = temporaryBeside (named);
 
-       #if JUCE_WINDOWS
+#if JUCE_WINDOWS
         auto result = writeTemporary (temporary, data, size);
-       #else
-        auto result = writeTemporary (temporary, data, size, modeFor (target));
-       #endif
+#else
+        auto result = writeTemporary (temporary, data, size, modeFor (named));
+#endif
 
         if (result.wasOk())
-            result = renameOver (temporary, target);
+            result = renameOver (temporary, named);
 
         if (result.failed())
             temporary.deleteFile();

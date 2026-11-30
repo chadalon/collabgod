@@ -51,7 +51,9 @@ export function main(argv) {
     const jobs = options.jobs ?? defaultJobs();
     step(`C++ app: configure (${options.config})`);
     run('cmake', ['-S', ROOT, '-B', buildDir, `-DCMAKE_BUILD_TYPE=${options.config}`]);
-    step(`C++ app: build with ${jobs} parallel job${jobs === 1 ? '' : 's'}${options.jobs ? '' : ' (chosen from this machine\'s memory; --jobs N or COLLABGOD_JOBS=N to change)'}`);
+    step(
+      `C++ app: build with ${jobs} parallel job${jobs === 1 ? '' : 's'}${options.jobs ? '' : " (chosen from this machine's memory; --jobs N or COLLABGOD_JOBS=N to change)"}`,
+    );
     run('cmake', ['--build', buildDir, '--config', options.config, '--parallel', String(jobs)]);
   }
 

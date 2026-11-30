@@ -42,4 +42,20 @@ TypeScript tools are installed by `npm ci` from the root `package-lock.json` at 
 | [fast-check](https://fast-check.dev) | 4.11.0 | MIT | Property-based tests (the session model) |
 | [esbuild](https://esbuild.github.io) | 0.28.2 | MIT | Bundling the interface |
 
+### Formatters and linters
+
+Installed in `tools/lint` from its own `package-lock.json`, apart from the workspace, because typescript-eslint needs TypeScript 6's compiler API (`tools/lint/README.md`). `npm run lint` and `npm run format` install them on first use.
+
+| Name | Version | License | Used for |
+| --- | --- | --- | --- |
+| [Prettier](https://prettier.io) | 3.10.1 | MIT | Formatting TypeScript, JavaScript, JSON, HTML, CSS and YAML |
+| [ESLint](https://eslint.org) | 10.16.0 | MIT | Linting TypeScript and JavaScript |
+| [@eslint/js](https://github.com/eslint/eslint/tree/main/packages/js) | 10.0.1 | MIT | ESLint's recommended rules |
+| [typescript-eslint](https://typescript-eslint.io) | 8.74.0 | MIT | ESLint's TypeScript parser and type-aware rules |
+| [TypeScript](https://www.typescriptlang.org) | 6.0.3 | Apache-2.0 | typescript-eslint only; the workspace type checks with 7.0.2 |
+| [globals](https://github.com/sindresorhus/globals) | 17.14.0 | MIT | Node's globals, for the build scripts |
+| [@wasm-fmt/clang-format](https://github.com/wasm-fmt/clang-format) | 23.1.1 | MIT; the LLVM inside it is Apache-2.0 WITH LLVM-exception | Formatting the app's C++, as WebAssembly |
+
+Their own dependencies are under MIT, ISC, Apache-2.0, BSD-2-Clause, BSD-3-Clause and BlueOak-1.0.0, all GPLv3-compatible. clang-tidy is not pinned here: CI installs clang-tidy 18 from Ubuntu 24.04 (Apache-2.0 WITH LLVM-exception), and a developer uses their own.
+
 Not pinned here, and not part of the product: CMake (3.22 or newer), a C++20 compiler, Node 22 or newer and git, which each developer installs (see README.md). The spikes under `spikes/` have their own lockfiles and are not covered by this file.

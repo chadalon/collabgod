@@ -65,7 +65,11 @@ describe('the sample location table', () => {
   it('prefers the same bytes over the same audio', () => {
     const exact = { ...subWav, path: '/exact.wav', fileHash: hash(3) };
     const sample = { fileHash: hash(3), audioHash: hash(33), name: 'sub.aif' };
-    expect(table(subWav, exact).candidates(sample).map((c) => c.match)).toEqual(['file', 'audio']);
+    expect(
+      table(subWav, exact)
+        .candidates(sample)
+        .map((c) => c.match),
+    ).toEqual(['file', 'audio']);
   });
 
   it('says a sample it does not know is missing, which is not an error', async () => {

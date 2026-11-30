@@ -262,6 +262,8 @@ const sameStamps = <F extends string>(fields: readonly F[], a: Restore<F>, b: Re
 
 const sameMember = (a: Member, b: Member): boolean =>
   a.id === b.id &&
+  // One scheme so far, but a second would make this comparison matter (types.ts).
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   a.verifier.scheme === b.verifier.scheme &&
   a.verifier.value === b.verifier.value &&
   sameFields(MEMBER_FIELDS, a, b) &&
@@ -651,7 +653,9 @@ export class Session implements SessionView {
       case 'clip.trim':
         return this.trimClip(change, stamp);
       case 'clip.gain':
-        return isGain(change['gain']) ? this.editClip(change['clipId'], { gain: change['gain'] }, stamp) : no('invalid');
+        return isGain(change['gain'])
+          ? this.editClip(change['clipId'], { gain: change['gain'] }, stamp)
+          : no('invalid');
       case 'clip.fade': {
         const { fadeIn, fadeOut } = change;
         if (!isTick(fadeIn) || !isTick(fadeOut)) return no('invalid');
@@ -865,12 +869,7 @@ export class Session implements SessionView {
     if (restore !== undefined && !isRestoreOf(CLIP_FIELDS, restore)) return no('invalid');
     if (this.clipMap.has(clip.id)) return no('id-exists');
     if (!this.trackMap.has(clip.trackId)) return no('track-missing');
-    const added = makeClip(
-      clip.id,
-      clip.sample,
-      clip,
-      (restore as Restore<ClipField> | undefined) ?? fresh(CLIP_FIELDS, stamp),
-    );
+    const added = makeClip(clip.id, clip.sample, clip, restore ?? fresh(CLIP_FIELDS, stamp));
     this.putClip(added);
     return ok({ type: 'clip.remove', clipId: added.id, ifClip: added });
   }
@@ -880,7 +879,7 @@ export class Session implements SessionView {
     if (!isId(clipId) || (ifClip !== undefined && !isClip(ifClip))) return no('invalid');
     const clip = this.clipMap.get(clipId);
     if (clip === undefined) return no('target-missing');
-    if (ifClip !== undefined && !sameClip(clip, ifClip as Clip)) return no('guard-failed');
+    if (ifClip !== undefined && !sameClip(clip, ifClip)) return no('guard-failed');
     this.deleteClip(clip);
     return ok({ type: 'clip.add', clip: newClipOf(clip), restore: restoreOf(clip) });
   }

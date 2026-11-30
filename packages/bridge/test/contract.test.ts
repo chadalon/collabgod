@@ -57,7 +57,9 @@ describe('the contract', () => {
     for (const [field, fieldSchema] of Object.entries(schema.fields)) {
       const { [field]: _removed, ...without } = record;
       expect(() => decode(schema, without), `without ${field}`).toThrow(ContractError);
-      expect(() => decode(schema, { ...record, [field]: wrongFor(fieldSchema) }), `${field} mistyped`).toThrow(ContractError);
+      expect(() => decode(schema, { ...record, [field]: wrongFor(fieldSchema) }), `${field} mistyped`).toThrow(
+        ContractError,
+      );
     }
     expect(() => decode(schema, { ...record, notInTheContract: 1 })).toThrow(ContractError);
   });
@@ -65,7 +67,9 @@ describe('the contract', () => {
   it('uses each name once, and never the batch function', () => {
     expect(() => validate(contract)).not.toThrow();
     expect(Object.keys(functions)).not.toContain(commandBatchFunction);
-    expect(() => validate({ ...contract, commands: { ...commands, hello: commands.probe } } as never)).toThrow("'hello' is both");
+    expect(() => validate({ ...contract, commands: { ...commands, hello: commands.probe } } as never)).toThrow(
+      "'hello' is both",
+    );
   });
 
   it('gives a background colour the app can parse', () => {

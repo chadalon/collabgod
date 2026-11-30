@@ -41,10 +41,17 @@ export class ProbeTracker {
 }
 
 const ms = (t: TimingSummary): string =>
-  t.samples === 0 ? 'no samples yet' : `median ${t.medianMs.toFixed(2)} ms, p95 ${t.p95Ms.toFixed(2)} ms, max ${t.maxMs.toFixed(2)} ms (${t.samples})`;
+  t.samples === 0
+    ? 'no samples yet'
+    : `median ${t.medianMs.toFixed(2)} ms, p95 ${t.p95Ms.toFixed(2)} ms, max ${t.maxMs.toFixed(2)} ms (${t.samples})`;
 
 /** The panel's text. `audio` is the latest audio status; `lateCallbacks` the latest frame's count. */
-export function formatDiagnostics(host: HostInfo | undefined, d: Diagnostics, audio?: AudioStatus, lateCallbacks?: number): string {
+export function formatDiagnostics(
+  host: HostInfo | undefined,
+  d: Diagnostics,
+  audio?: AudioStatus,
+  lateCallbacks?: number,
+): string {
   const stalePercent = d.drawnFrames === 0 ? 0 : (100 * d.staleFrames) / d.drawnFrames;
   return [
     host === undefined

@@ -52,7 +52,8 @@ export interface ObjectSchema<F extends Fields = Fields> {
   readonly doc?: string;
 }
 
-export type Schema = BooleanSchema | NumberSchema | IntegerSchema | StringSchema | EnumSchema | ArraySchema | ObjectSchema;
+export type Schema =
+  BooleanSchema | NumberSchema | IntegerSchema | StringSchema | EnumSchema | ArraySchema | ObjectSchema;
 
 /** The TypeScript type of a value that matches a schema. */
 export type Infer<S> = S extends BooleanSchema
@@ -152,7 +153,12 @@ function decodeAny(schema: Schema, value: unknown, path: string): unknown {
       return value;
     case 'enum':
       if (typeof value !== 'string' || !schema.values.includes(value)) {
-        throw new ContractError(path, `is ${JSON.stringify(value) ?? describe(value)}, not one of ${schema.values.join(', ')}`);
+        throw new ContractError(
+          path,
+          // JSON.stringify gives undefined for undefined and functions, whatever its type says.
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+          `is ${JSON.stringify(value) ?? describe(value)}, not one of ${schema.values.join(', ')}`,
+        );
       }
       return value;
     case 'array':
@@ -169,7 +175,8 @@ function decodeAny(schema: Schema, value: unknown, path: string): unknown {
         out[field] = decodeAny(fieldSchema, record[field], `${path}.${field}`);
       }
       for (const field of Object.keys(record)) {
-        if (!Object.hasOwn(schema.fields, field)) throw new ContractError(`${path}.${field}`, `is not a field of ${schema.name}`);
+        if (!Object.hasOwn(schema.fields, field))
+          throw new ContractError(`${path}.${field}`, `is not a field of ${schema.name}`);
       }
       return out;
     }
@@ -182,7 +189,10 @@ export function namedTypes(roots: readonly Schema[]): (ObjectSchema | EnumSchema
   const byName = new Map<string, Schema>();
 
   const visit = (schema: Schema): void => {
-    if (schema.kind === 'array') return visit(schema.items);
+    if (schema.kind === 'array') {
+      visit(schema.items);
+      return;
+    }
     if (schema.kind !== 'object' && schema.kind !== 'enum') return;
     const seen = byName.get(schema.name);
     if (seen !== undefined) {
@@ -204,7 +214,11 @@ export function sameShape(a: Schema, b: Schema): boolean {
   switch (a.kind) {
     case 'enum': {
       const other = b as EnumSchema;
-      return a.name === other.name && a.values.length === other.values.length && a.values.every((v, i) => v === other.values[i]);
+      return (
+        a.name === other.name &&
+        a.values.length === other.values.length &&
+        a.values.every((v, i) => v === other.values[i])
+      );
     }
     case 'array':
       return sameShape(a.items, (b as ArraySchema).items);

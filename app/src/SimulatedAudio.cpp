@@ -43,8 +43,12 @@ namespace collabgod
     };
 
     //==============================================================================
-    SimulatedAudioDeviceType::SimulatedAudioDeviceType (Clock c, juce::StringArray deviceNames, const juce::String& name, int block)
-        : juce::AudioIODeviceType (name), clock (c), defaultBlock (block), present (std::move (deviceNames))
+    SimulatedAudioDeviceType::SimulatedAudioDeviceType (Clock c, juce::StringArray deviceNames,
+                                                        const juce::String& name, int defaultBlockSize)
+        : juce::AudioIODeviceType (name),
+          clock (c),
+          defaultBlock (defaultBlockSize),
+          present (std::move (deviceNames))
     {
     }
 
@@ -77,7 +81,7 @@ namespace collabgod
     }
 
     juce::AudioIODevice* SimulatedAudioDeviceType::createDevice (const juce::String& outputDeviceName,
-                                                                  const juce::String& inputDeviceName)
+                                                                 const juce::String& inputDeviceName)
     {
         const auto name = outputDeviceName.isNotEmpty() ? outputDeviceName : inputDeviceName;
 
@@ -164,7 +168,8 @@ namespace collabgod
     }
 
     //==============================================================================
-    SimulatedAudioDevice::SimulatedAudioDevice (SimulatedAudioDeviceType& t, const juce::String& deviceName, const juce::String& inputName)
+    SimulatedAudioDevice::SimulatedAudioDevice (SimulatedAudioDeviceType& t, const juce::String& deviceName,
+                                                const juce::String& inputName)
         : juce::AudioIODevice (deviceName, t.getTypeName()),
           type (t),
           inputRequested (inputName.isNotEmpty()),
@@ -178,8 +183,8 @@ namespace collabgod
         type.deviceDeleted (this);
     }
 
-    juce::String SimulatedAudioDevice::open (const juce::BigInteger& inputChannels, const juce::BigInteger& outputChannels,
-                                             double rate, int size)
+    juce::String SimulatedAudioDevice::open (const juce::BigInteger& inputChannels,
+                                             const juce::BigInteger& outputChannels, double rate, int size)
     {
         close();
 

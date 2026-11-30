@@ -24,12 +24,71 @@ export interface GeneratedFile {
 }
 
 const RESERVED = new Set([
-  'auto', 'bool', 'break', 'case', 'catch', 'char', 'class', 'const', 'continue', 'default', 'delete', 'do',
-  'double', 'else', 'enum', 'explicit', 'export', 'extern', 'false', 'float', 'for', 'friend', 'goto', 'if',
-  'inline', 'int', 'long', 'namespace', 'new', 'nullptr', 'operator', 'private', 'protected', 'public',
-  'register', 'return', 'short', 'signed', 'sizeof', 'static', 'struct', 'switch', 'template', 'this',
-  'throw', 'true', 'try', 'typedef', 'typename', 'union', 'unsigned', 'using', 'virtual', 'void', 'volatile',
-  'while', 'read', 'write', 'dispatch', 'success', 'failure', 'fail', 'describe', 'expectObject', 'toString',
+  'auto',
+  'bool',
+  'break',
+  'case',
+  'catch',
+  'char',
+  'class',
+  'const',
+  'continue',
+  'default',
+  'delete',
+  'do',
+  'double',
+  'else',
+  'enum',
+  'explicit',
+  'export',
+  'extern',
+  'false',
+  'float',
+  'for',
+  'friend',
+  'goto',
+  'if',
+  'inline',
+  'int',
+  'long',
+  'namespace',
+  'new',
+  'nullptr',
+  'operator',
+  'private',
+  'protected',
+  'public',
+  'register',
+  'return',
+  'short',
+  'signed',
+  'sizeof',
+  'static',
+  'struct',
+  'switch',
+  'template',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typedef',
+  'typename',
+  'union',
+  'unsigned',
+  'using',
+  'virtual',
+  'void',
+  'volatile',
+  'while',
+  'read',
+  'write',
+  'dispatch',
+  'success',
+  'failure',
+  'fail',
+  'describe',
+  'expectObject',
+  'toString',
 ]);
 
 function cppName(name: string, what: string): string {
@@ -84,10 +143,12 @@ export function validate(contract: Contract): void {
 
   const argTypes = new Set<string>();
   for (const [name, def] of Object.entries(contract.commands) as [string, CommandDef][]) {
-    if (argTypes.has(def.args.name)) throw new Error(`Command ${name} shares its arguments type ${def.args.name} with another command`);
+    if (argTypes.has(def.args.name))
+      throw new Error(`Command ${name} shares its arguments type ${def.args.name} with another command`);
     argTypes.add(def.args.name);
   }
-  if (!/^#[0-9a-f]{6}$/.test(contract.backgroundColour)) throw new Error('backgroundColour must be #rrggbb, lower case');
+  if (!/^#[0-9a-f]{6}$/.test(contract.backgroundColour))
+    throw new Error('backgroundColour must be #rrggbb, lower case');
 }
 
 function roots(contract: Contract): Schema[] {
@@ -138,7 +199,10 @@ function structCode(o: ObjectSchema): string[] {
     ...comment(o.doc, '    '),
     `    struct ${o.name}`,
     '    {',
-    ...fields.flatMap(([f, s]) => [...comment(s.doc, '        '), `        ${cppType(s)} ${cppName(f, `Field of ${o.name}`)} {};`]),
+    ...fields.flatMap(([f, s]) => [
+      ...comment(s.doc, '        '),
+      `        ${cppType(s)} ${cppName(f, `Field of ${o.name}`)} {};`,
+    ]),
     '',
     `        bool operator== (const ${o.name}&) const = default;`,
     '    };',
@@ -151,7 +215,10 @@ function structCode(o: ObjectSchema): string[] {
     fields.length === 0
       ? '        return true;'
       : fields
-          .map(([f], i) => `${i === 0 ? '        return ' : '            && '}read (v["${f}"], out.${f}, path + ".${f}", error)`)
+          .map(
+            ([f], i) =>
+              `${i === 0 ? '        return ' : '            && '}read (v["${f}"], out.${f}, path + ".${f}", error)`,
+          )
           .join('\n') + ';',
     '    }',
     '',
@@ -171,7 +238,9 @@ const resultType = (def: FunctionDef): string => (def.result === null ? 'void' :
 function dispatchCase(name: string, def: FunctionDef): string[] {
   const call = def.params === null ? `handlers.${name}()` : `handlers.${name} (params)`;
   const answer =
-    def.result === null ? [`                ${call};`, '                return success();'] : [`                return success (write (${call}));`];
+    def.result === null
+      ? [`                ${call};`, '                return success();']
+      : [`                return success (write (${call}));`];
   if (def.params === null) {
     return [
       `            if (name == "${name}")`,
@@ -249,10 +318,16 @@ export function generateContractHeader(contract: Contract): string {
     '        virtual ~Handlers() = default;',
     '',
     '        // Functions: the page calls, the app answers.',
-    ...fns.flatMap(([name, def]) => [...comment(def.doc, '        '), `        virtual ${resultType(def)} ${name}${def.params === null ? '()' : ` (${paramSig(def)})`} = 0;`]),
+    ...fns.flatMap(([name, def]) => [
+      ...comment(def.doc, '        '),
+      `        virtual ${resultType(def)} ${name}${def.params === null ? '()' : ` (${paramSig(def)})`} = 0;`,
+    ]),
     '',
     '        // Commands: the page sends them to the engine, in one batch per display frame.',
-    ...cmds.flatMap(([name, def]) => [...comment(def.doc, '        '), `        virtual void ${name} (const ${def.args.name}& command) = 0;`]),
+    ...cmds.flatMap(([name, def]) => [
+      ...comment(def.doc, '        '),
+      `        virtual void ${name} (const ${def.args.name}& command) = 0;`,
+    ]),
     '    };',
     '',
     `    inline constexpr std::array<const char*, ${fns.length}> functionNames { ${fns.map(([n]) => `"${n}"`).join(', ')} };`,
@@ -309,7 +384,9 @@ export function generateContractHeader(contract: Contract): string {
     '    /** Carries out one command. */',
     '    inline void run (Handlers& handlers, const Command& command)',
     '    {',
-    ...cmds.map(([name, def]) => `        if (const auto* c = std::get_if<${def.args.name}> (&command)) handlers.${name} (*c);`),
+    ...cmds.map(
+      ([name, def]) => `        if (const auto* c = std::get_if<${def.args.name}> (&command)) handlers.${name} (*c);`,
+    ),
     '    }',
     '',
     '    /** Answers a call from the page: checks its arguments, calls the handler and wraps the',
@@ -381,8 +458,22 @@ export function generateExamplesHeader(contract: Contract): string {
   validate(contract);
   const rows: { kind: string; name: string; role: string; type: string; json: string }[] = [];
   for (const [name, def] of Object.entries(contract.functions) as [string, FunctionDef][]) {
-    if (def.params !== null) rows.push({ kind: 'function', name, role: 'params', type: def.params.name, json: JSON.stringify(def.example.params) });
-    if (def.result !== null) rows.push({ kind: 'function', name, role: 'result', type: def.result.name, json: JSON.stringify(def.example.result) });
+    if (def.params !== null)
+      rows.push({
+        kind: 'function',
+        name,
+        role: 'params',
+        type: def.params.name,
+        json: JSON.stringify(def.example.params),
+      });
+    if (def.result !== null)
+      rows.push({
+        kind: 'function',
+        name,
+        role: 'result',
+        type: def.result.name,
+        json: JSON.stringify(def.example.result),
+      });
   }
   for (const [name, def] of Object.entries(contract.events) as [string, EventDef][]) {
     rows.push({ kind: 'event', name, role: 'payload', type: def.payload.name, json: JSON.stringify(def.example) });

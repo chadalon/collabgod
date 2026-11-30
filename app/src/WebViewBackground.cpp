@@ -4,22 +4,22 @@
 // Windows and Linux. macOS is WebViewBackground_mac.mm.
 
 #ifdef _WIN32
- // Before JUCE, whose public headers do not include it, so its macros cannot clash.
- #ifndef NOMINMAX
-  #define NOMINMAX
- #endif
- #ifndef WIN32_LEAN_AND_MEAN
-  #define WIN32_LEAN_AND_MEAN
- #endif
- #include <windows.h>
- #include <commctrl.h>
+// Before JUCE, whose public headers do not include it, so its macros cannot clash.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <commctrl.h>
+#include <windows.h>
 #endif
 
 #include "WebViewBackground.h"
 
 namespace collabgod
 {
-   #ifdef _WIN32
+#ifdef _WIN32
     namespace
     {
         constexpr UINT_PTR subclassId = 0xC0DE;
@@ -32,7 +32,8 @@ namespace collabgod
             then, white. So does the web view's edge, which follows a moment later. Filling it
             here, at once, shows the page's colour instead. It is safe only because the web
             view covers the whole window and JUCE itself draws nothing there but this colour. */
-        LRESULT CALLBACK fillExposedArea (HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR data)
+        LRESULT CALLBACK fillExposedArea (HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR,
+                                          DWORD_PTR data)
         {
             const auto brush = reinterpret_cast<HBRUSH> (data);
 
@@ -70,8 +71,7 @@ namespace collabgod
                     DeleteObject (brush);
                     break;
 
-                default:
-                    break;
+                default: break;
             }
 
             return DefSubclassProc (hwnd, message, wParam, lParam);
@@ -104,12 +104,13 @@ namespace collabgod
             return;
 
         const auto brush = CreateSolidBrush (RGB (colour.getRed(), colour.getGreen(), colour.getBlue()));
-        if (brush != nullptr && ! SetWindowSubclass (hwnd, fillExposedArea, subclassId, reinterpret_cast<DWORD_PTR> (brush)))
+        if (brush != nullptr
+            && ! SetWindowSubclass (hwnd, fillExposedArea, subclassId, reinterpret_cast<DWORD_PTR> (brush)))
             DeleteObject (brush);
     }
-   #else
+#else
     void beforeCreatingWebView (juce::Colour) {}
     void matchWebViewBackground (juce::WebBrowserComponent&, juce::Colour) {}
     void matchWindowBackground (juce::Component&, juce::Colour) {}
-   #endif
+#endif
 }
