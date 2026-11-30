@@ -5,14 +5,16 @@
 
 #ifdef _WIN32
 // Before JUCE, whose public headers do not include it, so its macros cannot clash.
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <commctrl.h>
-#include <windows.h>
+# ifndef NOMINMAX
+#  define NOMINMAX
+# endif
+# ifndef WIN32_LEAN_AND_MEAN
+#  define WIN32_LEAN_AND_MEAN
+# endif
+# include <windows.h>
+
+// After windows.h, which it needs: a block of its own, so sorting includes cannot move it.
+# include <commctrl.h>
 #endif
 
 #include "WebViewBackground.h"

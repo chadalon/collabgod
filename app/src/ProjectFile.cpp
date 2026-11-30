@@ -8,16 +8,16 @@
 #include "ProjectFile.h"
 
 #if JUCE_WINDOWS
-#include <iterator>
-#include <windows.h>
+# include <iterator>
+# include <windows.h>
 #else
-#include <cerrno>
-#include <climits>
-#include <cstdlib>
-#include <cstring>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
+# include <cerrno>
+# include <climits>
+# include <cstdlib>
+# include <cstring>
+# include <fcntl.h>
+# include <sys/stat.h>
+# include <unistd.h>
 #endif
 
 namespace collabgod
@@ -153,11 +153,11 @@ namespace collabgod
         /** fsync, except on macOS, where only F_FULLFSYNC asks the drive to write its cache out. */
         int flushToDisk (int fd)
         {
-#if JUCE_MAC
+# if JUCE_MAC
             if (fcntl (fd, F_FULLFSYNC) == 0)
                 return 0;
             // Some file systems (network shares, FAT) do not support it.
-#endif
+# endif
             return fsync (fd);
         }
 

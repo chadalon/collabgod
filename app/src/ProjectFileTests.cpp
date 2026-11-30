@@ -15,7 +15,7 @@
 #include <iostream>
 
 #if ! JUCE_WINDOWS
-#include <sys/stat.h>
+# include <sys/stat.h>
 #endif
 
 namespace collabgod

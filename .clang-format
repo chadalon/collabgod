@@ -48,3 +48,5 @@ LambdaBodyIndentation: Signature
 EmptyLineBeforeAccessModifier: LogicalBlock
 MaxEmptyLinesToKeep: 1
 KeepEmptyLinesAtTheStartOfBlocks: false
+IndentPPDirectives: AfterHash
+PPIndentWidth: 1
