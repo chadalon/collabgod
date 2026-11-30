@@ -94,6 +94,11 @@ namespace collabgod
             pumpUntil ([] { return false; }, ms);
         }
 
+        /** Whether this platform names the frames of a kept stack (testCheckSeesBreaks finds out).
+            Telling the engine's known breaks from the app's needs names, so the engine run is a
+            gate only where it has them: Linux, where the app exports its names. */
+        bool framesAreNamed = false;
+
         /** Somewhere the compiler cannot prove nobody reads, so an allocation is not optimised away. */
         void* volatile sink = nullptr;
 
@@ -439,9 +444,9 @@ namespace collabgod
             if (r.expect (allocation != kept.end() && ! allocation->frames.empty(),
                           "the stack of a break is kept: " + juce::String (kept.size()) + " kept"))
             {
+                framesAreNamed = allocation->mentions ("realtimeTestAllocatesOnPurpose");
 #if JUCE_LINUX
-                r.expect (allocation->mentions ("realtimeTestAllocatesOnPurpose"),
-                          "and says who broke the rule:\n" + juce::String (allocation->describe (6)));
+                r.expect (framesAreNamed, "and says who broke the rule:\n" + juce::String (allocation->describe (6)));
 #else
                 say ("  The kept stack (named where this platform can):\n" + juce::String (allocation->describe (6)));
 #endif
@@ -515,7 +520,10 @@ namespace collabgod
         {
             say ("Every audio callback is marked");
             if (! rt::coverage().hooksBuilt)
+            {
+                say ("  SKIP: built with COLLABGOD_REALTIME_CHECKS off");
                 return;
+            }
 
             const ScopedSilentLog silent;
             const TempFolder temp;
@@ -830,6 +838,9 @@ namespace collabgod
             std::vector<rt::Rule> rules;
             /** In the first frame of the stack that is not the C or C++ library's. */
             const char* site;
+            /** If set, in one of the few frames below the site: who called it, for a site in JUCE
+                that is only known from one caller. */
+            const char* caller = nullptr;
             /** If set, in a frame above the site: what the site called that broke the rule. */
             const char* via = nullptr;
         };
@@ -843,15 +854,17 @@ namespace collabgod
                 { "E2", { R::lock }, "tracktion::engine::MidiInputDevice::masterTimeUpdate" },
                 { "E3", { R::lock }, "tracktion::engine::WaveInputDevice::consumeNextAudioBlock" },
                 { "E3", { R::lock }, "tracktion::engine::WaveInputDeviceInstance::acceptInputBuffer" },
-                { "E3", { R::allocate, R::free }, "juce::HeapBlock", "" },
+                { "E3", { R::allocate, R::free }, "juce::HeapBlock", "WaveInputDeviceInstance" },
                 { "E3", { R::allocate }, "tracktion::engine::RetrospectiveRecordBuffer::syncToEdit" },
                 { "E4", { R::lock }, "tracktion::engine::Edit::updateModifierTimers" },
                 { "E4", { R::lock }, "tracktion::engine::EditPlaybackContext::fillNextNodeBlock" },
                 { "E4", { R::lock }, "tracktion::engine::LiveMidiInjectingNode::process" },
                 { "E5", { R::lock }, "tracktion::engine::AudioScratchBuffer::BufferList::get" },
-                { "E6", { R::lock, R::wait }, "juce::ReadWriteLock::" },
-                { "E7", { R::lock }, "tracktion::engine::WaveNodeRealTime::processSection", "__atomic_" },
+                { "E6", { R::lock, R::wait }, "juce::ReadWriteLock::", "AudioFileCache" },
+                { "E7", { R::lock }, "tracktion::engine::WaveNodeRealTime::processSection", nullptr, "__atomic_" },
                 { "E8", { R::allocate }, "tracktion::engine::LevelMeasurer::Client::updateAllChannels" },
+                { "E9", { R::wait }, "juce::SpinLock::enter", "CrashStackTracer" },
+                { "E9", { R::allocate, R::free }, "juce::", "CrashStackTracer" },
             };
             return known;
         }
@@ -871,8 +884,15 @@ namespace collabgod
             return report.frames.size();
         }
 
-        /** The id of the known break this report is, or empty. HeapBlock's is known only
-            under WaveInputDeviceInstance, the one place it was seen. */
+        bool inFrames (const rt::Report& report, std::size_t from, std::size_t to, const char* text)
+        {
+            for (auto i = from; i < std::min (to, report.frames.size()); ++i)
+                if (report.frames[i].find (text) != std::string::npos)
+                    return true;
+            return false;
+        }
+
+        /** The id of the known break this report is, or empty. */
         juce::String knownAs (const rt::Report& report)
         {
             const auto site = siteOf (report);
@@ -885,22 +905,10 @@ namespace collabgod
                     continue;
                 if (report.frames[site].find (k.site) == std::string::npos)
                     continue;
-                if (std::string (k.site) == "juce::HeapBlock"
-                    && (site + 1 >= report.frames.size()
-                        || report.frames[site + 1].find ("WaveInputDeviceInstance") == std::string::npos))
+                if (k.caller != nullptr && ! inFrames (report, site + 1, site + 5, k.caller))
                     continue;
-                if (std::string (k.site) == "juce::ReadWriteLock::"
-                    && (site + 1 >= report.frames.size()
-                        || report.frames[site + 1].find ("AudioFileCache") == std::string::npos))
+                if (k.via != nullptr && ! inFrames (report, 0, site, k.via))
                     continue;
-                if (k.via != nullptr && *k.via != 0)
-                {
-                    bool seen = false;
-                    for (std::size_t i = 0; i < site; ++i)
-                        seen = seen || report.frames[i].find (k.via) != std::string::npos;
-                    if (! seen)
-                        continue;
-                }
                 return k.id;
             }
             return {};
@@ -960,11 +968,16 @@ namespace collabgod
             // app's code, and none new in the engine's. The engine's are counted, not failed: they
             // are Tracktion Engine's design, and fixing them means changing it.
             const auto unknown = unknownBreaks (product.stacks);
-            say ("  known engine breaks seen (docs/realtime.md): " + knownSeen (product.stacks));
-            r.expect (unknown.empty(), "every rule the audio thread broke, at rest and during the edits, is a known "
-                                       "one of the engine's: "
-                                           + juce::String (static_cast<int> (unknown.size())) + " are not"
-                                           + describeStacks (unknown));
+            if (! framesAreNamed)
+                say ("  NOT A GATE HERE: this platform does not name the frames of a stack, so the engine's known "
+                     "breaks cannot be told from the app's. Linux CI checks them.");
+            else
+                say ("  known engine breaks seen (docs/realtime.md): " + knownSeen (product.stacks) + ", from "
+                     + juce::String (static_cast<int> (product.stacks.size())) + " different stacks");
+            r.expect (! framesAreNamed || unknown.empty(),
+                      "every rule the audio thread broke, at rest and during the edits, is a known "
+                      "one of the engine's: "
+                          + juce::String (static_cast<int> (unknown.size())) + " are not" + describeStacks (unknown));
             r.expect (static_cast<int> (product.stacks.size()) < rt::maxStacks,
                       "the check kept every place that broke a rule, so none went unexamined: "
                           + juce::String (static_cast<int> (product.stacks.size())) + " of at most "

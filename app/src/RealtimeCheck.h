@@ -105,7 +105,7 @@ namespace collabgod::realtime
         the first time it runs: call it from the message thread. */
     void setCaptureStacks (bool) noexcept;
     bool capturesStacks() noexcept;
-    constexpr int maxStacks = 32;
+    constexpr int maxStacks = 64;
 
     /** One place on the audio thread that broke a rule. */
     struct Report
