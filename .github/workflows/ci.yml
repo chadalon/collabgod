@@ -203,8 +203,8 @@ jobs:
 
   # Formatting and lint for the product's code (#21): Prettier, ESLint and clang-format,
   # through the command a developer runs. Seconds, and one runner is enough: the tools are
-  # pinned in tools/lint and format the same everywhere. clang-tidy needs a build, so it
-  # runs in the app-clang-15 job.
+  # pinned in tools/lint and format the same everywhere. clang-tidy needs a configured
+  # build, so it has a job of its own below.
   lint:
     name: Formatting and lint
     runs-on: ubuntu-latest
@@ -670,10 +670,7 @@ jobs:
   # The Mac we test on stops at macOS 13.7, so its compiler is Apple clang 15, which
   # lacks some C++20 features, such as parenthesised aggregate initialisation.
   # Tracktion Engine fixed its last uses of that for us (Tracktion/tracktion_engine#505).
-  #
-  # It also runs clang-tidy (#21), which needs the build's compile_commands.json: only the
-  # Makefile and Ninja generators write one, so not the Windows job. The Mac's .mm file is
-  # not compiled here, so clang-tidy does not see it.
+
   # GitHub's Mac runners all have a newer Xcode (macOS 14 runners, the last with
   # Xcode 15, were retired on 2026-11-02), so they would not notice a new use.
   # Open-source clang 15 lacks the same ones (parenthesised aggregate initialisation
@@ -705,7 +702,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git cmake make ccache zstd \
-            clang-15 clang-tidy-18 libstdc++-13-dev \
+            clang-15 libstdc++-13-dev \
             libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev \
             libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
             libxrandr-dev libxrender-dev libwebkit2gtk-4.1-dev libgtk-3-dev \
@@ -760,12 +757,6 @@ jobs:
           key: ${{ env.CCACHE_KEY }}-${{ github.run_id }}
       - name: Test the app (under xvfb-run)
         run: npm run test:app
-      # After the tests, so a test failure shows first, but also when they failed.
-      - name: Static analysis (clang-tidy 18)
-        if: always() && steps.build.outcome == 'success'
-        env:
-          CLANG_TIDY: clang-tidy-18
-        run: npm run lint:tidy
       - name: Record the compiler cache
         if: always()
         shell: bash
@@ -786,6 +777,62 @@ jobs:
             grep -h -E 'Shaders:|Self-check from the page|FAIL' build/Testing/Temporary/LastTest*.log 2>/dev/null | tee /dev/stderr || echo "(no ctest log)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # clang-tidy on the app's C++ (#21), beside the app jobs rather than after one of them.
+  # It needs no compiled code: only a configured build's compile_commands.json and the
+  # header JUCE generates, which `npm run lint:tidy` makes (the collabgod_tidy_inputs
+  # target, in app/CMakeLists.txt). So it configures, without building, in the same
+  # container and with the same clang 15 as app-clang-15, whose downloaded sources it
+  # restores but never saves. Linux only: Visual Studio's generator writes no compile
+  # database, and the Mac runners have no clang-tidy, so the Mac's .mm file and the
+  # Windows-only branches are not checked here.
+  #
+  # Nearly all its time is clang-tidy itself (about 4 minutes on 4 cores in Nov 2026): each
+  # file includes all of JUCE and Tracktion Engine. If that grows, check only the files a
+  # pull request changed, and everything on main.
+  clang-tidy:
+    name: Static analysis (clang-tidy)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    env:
+      CC: clang-15
+      CXX: clang++-15
+      CLANG_TIDY: clang-tidy-18
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      # The same packages as app-clang-15: configuring finds them, and clang-tidy reads their headers.
+      - name: Install clang 15, clang-tidy 18, the build tools and JUCE's Linux dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git cmake make zstd \
+            clang-15 clang-tidy-18 libstdc++-13-dev \
+            libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libglu1-mesa-dev mesa-common-dev ladspa-sdk
+          clang-tidy-18 --version
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Cache key
+        run: echo "SOURCES_KEY=app-sources-clang-15-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ShallowFetchCommit.cmake') }}" >> "$GITHUB_ENV"
+      - name: Restore the downloaded sources
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            build/_deps/juce-src
+            build/_deps/tracktion-src
+          key: ${{ env.SOURCES_KEY }}
+      - run: npm ci
+      - name: Generate the bridge contract's C++
+        run: npm run build -w @collabgod/bridge
+      - name: Configure only (downloads JUCE and Tracktion Engine unless cached)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: clang-tidy 18
+        run: npm run lint:tidy
 
   # One stable check name for branch protection to require, however many jobs exist above.
   passed:
@@ -809,6 +856,7 @@ jobs:
       - lint
       - app
       - app-clang-15
+      - clang-tidy
     runs-on: ubuntu-latest
     steps:
       # Each check exits on its own: under "bash -e", a failure inside "a || { b && c; }"
@@ -830,6 +878,7 @@ jobs:
           must_pass lint "${{ needs.lint.result }}"
           may_skip app "${{ needs.app.result }}" "${{ needs.changes.outputs.app }}"
           may_skip app-clang-15 "${{ needs.app-clang-15.result }}" "${{ needs.changes.outputs.app }}"
+          may_skip clang-tidy "${{ needs.clang-tidy.result }}" "${{ needs.changes.outputs.app }}"
           spikes="${{ needs.changes.outputs.spikes }}"
           may_skip session-model-spike "${{ needs.session-model-spike.result }}" "$spikes"
           may_skip relay-spike "${{ needs.relay-spike.result }}" "$spikes"

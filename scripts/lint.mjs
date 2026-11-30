@@ -3,9 +3,10 @@
 //   npm run lint                 Prettier, ESLint and clang-format: report, change nothing
 //   npm run format               the same, applying every fix the tools can make
 //   npm run lint -- --fix        the same as npm run format
-//   npm run lint:tidy            clang-tidy on the app's C++. Needs a build made with the
-//                                Makefile or Ninja generator (npm run build does that on
-//                                macOS and Linux) and clang-tidy on the PATH, or CLANG_TIDY
+//   npm run lint:tidy            clang-tidy on the app's C++. Needs a build, or only a
+//                                configured one, made with the Makefile or Ninja generator
+//                                (npm run build does that on macOS and Linux), and clang-tidy
+//                                on the PATH, or CLANG_TIDY
 //
 // The tools are pinned in tools/lint, which has its own lockfile (tools/lint/README.md says
 // why); this installs them there on first use. Spikes are not checked: they are throwaway.
@@ -127,12 +128,18 @@ async function tidy({ buildDir, jobs }) {
   const database = join(resolve(ROOT, buildDir), 'compile_commands.json');
   if (!existsSync(database)) {
     fail(
-      `No ${relative(ROOT, database)}. Build the app first with \`npm run build\` (on Windows, with the Ninja ` +
-        `generator: Visual Studio's writes no compile database). CI runs clang-tidy on every change to the app.`,
+      `No ${relative(ROOT, database)}. Build the app first with \`npm run build\`, or only configure it ` +
+        `(\`npm run build -w @collabgod/bridge\`, then \`cmake -S . -B build\`). On Windows that needs the Ninja ` +
+        `generator: Visual Studio's writes no compile database. CI runs clang-tidy on every change to the app.`,
     );
   }
   const units = tidyUnits(JSON.parse(readFileSync(database, 'utf8')));
   if (units.length === 0) fail(`${relative(ROOT, database)} builds none of ${CPP_FOLDERS.join(', ')}`);
+
+  // The generated headers the sources include. Nothing to do after a full build; after
+  // only configuring (CI's clang-tidy job), it makes them without compiling anything.
+  step('Generating the headers the app includes');
+  run('cmake', ['--build', resolve(ROOT, buildDir), '--target', 'collabgod_tidy_inputs']);
 
   const clangTidy = process.env.CLANG_TIDY || 'clang-tidy';
   const parallel = Math.min(jobs ?? cpus().length, units.length);

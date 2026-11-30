@@ -1,5 +1,5 @@
 # Static analysis for the app's C++ (app/src). `npm run lint:tidy` runs it on a build's
-# compile_commands.json; CI runs it in the app-clang-15 job. Every finding is an error.
+# compile_commands.json; CI runs it in the clang-tidy job. Every finding is an error.
 #
 # On: the checks that find bugs (bugprone, cert, clang-analyzer, concurrency, the
 # type-safety ones from the Core Guidelines), and the performance, modernize, misc and
