@@ -827,8 +827,9 @@ jobs:
             build/_deps/tracktion-src
           key: ${{ env.SOURCES_KEY }}
       - run: npm ci
-      - name: Generate the bridge contract's C++
-        run: npm run build -w @collabgod/bridge
+      # Configuring checks for both: the bridge contract's C++ and the interface's page.
+      - name: Build the two packages the app is made from
+        run: npm run build -w @collabgod/bridge -w @collabgod/interface
       - name: Configure only (downloads JUCE and Tracktion Engine unless cached)
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: clang-tidy 18

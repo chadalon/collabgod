@@ -129,7 +129,7 @@ async function tidy({ buildDir, jobs }) {
   if (!existsSync(database)) {
     fail(
       `No ${relative(ROOT, database)}. Build the app first with \`npm run build\`, or only configure it ` +
-        `(\`npm run build -w @collabgod/bridge\`, then \`cmake -S . -B build\`). On Windows that needs the Ninja ` +
+        `(\`npm run build -w @collabgod/bridge -w @collabgod/interface\`, then \`cmake -S . -B build\`). On Windows that needs the Ninja ` +
         `generator: Visual Studio's writes no compile database. CI runs clang-tidy on every change to the app.`,
     );
   }
