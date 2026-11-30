@@ -741,9 +741,21 @@ namespace collabgod
                           && f.host->status().state == AudioState::fallback,
                       "trying the chosen device again leaves the fallback playing");
 
+            // A change of audio threads meanwhile is taken: the device still listed is not tried
+            // again for it, which would cut off the fallback and refuse the change.
+            const auto cpus = juce::jmax (1, juce::SystemStats::getNumCpus());
+            auto changed = wanted;
+            changed.audioThreads = 2;
+            const auto s = f.host->choose (changed);
+            r.expect (s.chosen == changed && s.audioThreads == juce::jmin (2, cpus) && SettingsFile (temp.folder).audioChoice() == changed,
+                      "the audio threads change while an ASIO-style device is gone but listed: chosen " + juce::String (s.chosen.audioThreads)
+                          + (s.message.isNotEmpty() ? " (" + s.message + ")" : juce::String()));
+            r.expect (f.openDevice() == fallback && s.state == AudioState::fallback, "and the fallback is not cut off");
+
             f.type->plugInListed ("Simulated Output 2");
             r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::open; }, 8000),
                       "when it is back, with nobody told, it is opened again within seconds: " + f.host->status().message);
+            r.expect (f.host->status().chosen.audioThreads == 2, "with the threads chosen meanwhile");
             r.expect (pumpUntil ([&] { return f.openDevice() != nullptr && f.openDevice()->getName() == "Simulated Output 2"
                                               && f.openDevice()->blocksRendered() > 10; }, 3000),
                       "and plays");

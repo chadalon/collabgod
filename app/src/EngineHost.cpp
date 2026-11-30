@@ -422,7 +422,10 @@ namespace collabgod
         // could be. The same device chosen again while it is unplugged has nothing to open: a
         // change of the rest (the audio threads, say) is taken, and the fallback goes on playing.
         // Trying to open it would refuse the whole change.
-        const bool reopen = ! sameDevice || stalled || (status().state != AudioState::open && isConnected (next));
+        // A device that is listed but known not to open (an ASIO interface pulled out) is left to
+        // the retry in reopenChosenIfBack, which tries it without cutting off the fallback.
+        const bool knownNotToOpen = sameDevice && chosenWontOpen && ! stalled;
+        const bool reopen = ! sameDevice || stalled || (status().state != AudioState::open && isConnected (next) && ! knownNotToOpen);
 
         if (reopen)
         {
@@ -438,19 +441,32 @@ namespace collabgod
             {
                 log ("Could not open it: " + error);
                 lastMessage = error;
-                // Back to what was open before, so a bad choice does not leave the person in silence.
-                if (getDeviceManager().getCurrentAudioDevice() == nullptr)
-                    open (effectiveChoice (previous));
+
+                if (! sameDevice)
+                {
+                    // Back to what was open before, so a bad choice does not leave the person in silence.
+                    if (getDeviceManager().getCurrentAudioDevice() == nullptr)
+                        open (effectiveChoice (previous));
+                    openSomethingIfNone();
+                    deviceChanged();
+                    return status();
+                }
+
+                // The same device would not open: the rest of the change still stands, and the
+                // device is tried again later as one that will not open now.
+                chosenWontOpen = true;
                 openSomethingIfNone();
-                deviceChanged();
-                return status();
             }
         }
 
         chosen = next;
-        lastMessage = {};
-        lastReconnectAttempt = {};
-        chosenWontOpen = false;
+        // Unless the chosen device is still missing, in which case its retry must go on.
+        if (! sameDevice || status().state == AudioState::open)
+        {
+            lastMessage = {};
+            lastReconnectAttempt = {};
+            chosenWontOpen = false;
+        }
         settings.setAudioChoice (chosen);
 
         const auto threads = threadsFor (chosen);
