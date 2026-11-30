@@ -20,8 +20,10 @@
 # ifndef WIN32_LEAN_AND_MEAN
 #  define WIN32_LEAN_AND_MEAN
 # endif
-# include <dbghelp.h>
 # include <windows.h>
+
+// After windows.h, which it needs.
+# include <dbghelp.h>
 # pragma comment(lib, "dbghelp.lib")
 #else
 # include <cxxabi.h>

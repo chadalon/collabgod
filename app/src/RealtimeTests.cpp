@@ -25,18 +25,18 @@ namespace collabgod
     // Outside the anonymous namespace and never inlined, so the stack a test keeps has this name
     // in it (on Linux the app exports its names for that; see app/CMakeLists.txt).
 #if JUCE_MSVC
-    __declspec (noinline) void* realtimeTestAllocatesOnPurpose (std::size_t size);
-    __declspec (noinline) void* realtimeTestAllocatesOnPurpose (std::size_t size)
+    __declspec (noinline) char* realtimeTestAllocatesOnPurpose (std::size_t size);
+    __declspec (noinline) char* realtimeTestAllocatesOnPurpose (std::size_t size)
 #else
-    [[gnu::noinline]] void* realtimeTestAllocatesOnPurpose (std::size_t size);
-    [[gnu::noinline]] void* realtimeTestAllocatesOnPurpose (std::size_t size)
+    [[gnu::noinline]] char* realtimeTestAllocatesOnPurpose (std::size_t size);
+    [[gnu::noinline]] char* realtimeTestAllocatesOnPurpose (std::size_t size)
 #endif
     {
-        // Not a tail call, which would leave no frame of this function on the stack.
-        auto* p = static_cast<volatile char*> (std::malloc (size));
-        if (p != nullptr)
-            p[0] = 1;
-        return const_cast<char*> (p);
+        // operator new, which the check sees on every platform. Not a tail call, which would
+        // leave no frame of this function on the stack.
+        auto* p = new char[size];
+        static_cast<volatile char*> (p)[0] = 1;
+        return p;
     }
 
     namespace
@@ -439,7 +439,7 @@ namespace collabgod
             // Where: the stacks of the first breaks are kept and named.
             rt::forgetReports();
             rt::setCaptureStacks (true);
-            onAudioThread ([] { std::free (realtimeTestAllocatesOnPurpose (24)); });
+            onAudioThread ([] { delete[] realtimeTestAllocatesOnPurpose (24); });
             rt::setCaptureStacks (false);
             const auto kept = rt::reports();
             const auto allocation = std::find_if (kept.begin(), kept.end(), [] (const rt::Report& rep)
