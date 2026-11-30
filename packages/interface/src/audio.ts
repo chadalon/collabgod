@@ -201,10 +201,18 @@ export interface AudioBackend {
 }
 
 /** The panel itself. Shown and hidden by the shell; refreshes its lists whenever it is shown. */
+type Field = keyof AudioChoice;
+
 export class AudioPanel {
   private devices: AudioDevices | undefined;
   private busy = false;
+  /** A choice made while another was still being opened, applied once that one has. */
+  private queued: { field: Field; value: string } | undefined;
   private lines: { state: HTMLElement; message: HTMLElement } | undefined;
+  /** The form's dropdowns, made once and changed in place: a dropdown that is replaced closes. */
+  private readonly selects = new Map<Field, HTMLSelectElement>();
+  /** What each dropdown shows, to change only those whose options or selection changed. */
+  private readonly shown = new Map<Field, string>();
 
   constructor(
     private readonly root: HTMLElement,
@@ -220,7 +228,7 @@ export class AudioPanel {
     if (!this.hidden) await this.refresh();
   }
 
-  /** Lists the devices again and redraws. */
+  /** Lists the devices again and redraws what changed. */
   async refresh(): Promise<void> {
     try {
       this.devices = await this.backend.list();
@@ -241,13 +249,18 @@ export class AudioPanel {
     this.devices = { ...this.devices, status };
     if (this.hidden) return;
     // A device came or went only if what is open changed. Anything else (the engine settling, a
-    // message) changes only the status lines; rebuilding the form would close an open dropdown.
+    // message) changes only the status lines.
     if (outputMoved(before, status)) void this.refresh();
     else this.updateLines(status);
   }
 
-  private async change(field: keyof AudioChoice, value: string): Promise<void> {
-    if (this.devices === undefined || this.busy) return;
+  private async change(field: Field, value: string): Promise<void> {
+    if (this.devices === undefined) return;
+    if (this.busy) {
+      // Not dropped: the newest choice made while another is opening is applied after it.
+      this.queued = { field, value };
+      return;
+    }
     this.busy = true;
     try {
       const current = currentChoice(this.devices.status);
@@ -256,15 +269,21 @@ export class AudioPanel {
           ? await chooseType(this.devices, current, value, (c) => this.backend.choose(c))
           : await this.backend.choose(changeChoice(current, field, value));
       this.devices = { ...this.devices, status };
+      // The answer has the new device's rates and block sizes: show them now, not after the
+      // rescan, which on Windows covers five driver types and lands while the engine settles.
+      this.render(field);
       await this.refresh();
     } catch (e) {
       this.backend.report(`chooseAudioOutput: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       this.busy = false;
     }
+    const next = this.queued;
+    this.queued = undefined;
+    if (next !== undefined) await this.change(next.field, next.value);
   }
 
-  /** The two status lines alone, so an open dropdown stays open when only they change. */
+  /** The two status lines alone. */
   private updateLines(status: AudioStatus): void {
     if (this.lines === undefined) return;
     const { state, message } = this.lines;
@@ -275,57 +294,78 @@ export class AudioPanel {
     message.hidden = status.message === '';
   }
 
-  private render(): void {
-    if (this.devices === undefined) return;
-    const form = audioForm(this.devices);
-    const { status } = this.devices;
+  /** Makes the form, once. */
+  private build(): void {
     const doc = this.root.ownerDocument;
-
-    const row = <V extends string | number>(
-      label: string,
-      field: keyof AudioChoice,
-      options: Option<V>[],
-      selected: V,
-      disabled = false,
-    ): HTMLElement => {
+    const row = (label: string, field: Field): HTMLElement => {
       const wrapper = doc.createElement('label');
       wrapper.textContent = label;
       const select = doc.createElement('select');
-      select.disabled = disabled;
-      for (const o of options) {
-        const option = doc.createElement('option');
-        option.value = String(o.value);
-        option.textContent = o.label;
-        option.selected = o.value === selected;
-        select.append(option);
-      }
       select.addEventListener('change', () => void this.change(field, select.value));
+      // A dropdown is not changed while it has focus (it may be open); it catches up here.
+      select.addEventListener('blur', () => this.render());
+      this.selects.set(field, select);
       wrapper.append(select);
       return wrapper;
     };
 
     const heading = doc.createElement('h2');
     heading.textContent = 'Audio output';
-
     const state = doc.createElement('p');
     const message = doc.createElement('p');
     this.lines = { state, message };
-    this.updateLines(status);
-
     const hint = doc.createElement('p');
     hint.className = 'hint';
     hint.textContent = 'Changes apply at once and are remembered. Ctrl+, (Cmd+, on a Mac) closes this.';
 
     this.root.replaceChildren(
       heading,
-      row('Driver', 'type', form.types, form.type),
-      row('Output', 'device', form.devices, form.device),
-      row('Sample rate', 'sampleRate', form.sampleRates, form.sampleRate, form.rateAndSizeLocked),
-      row('Block size', 'bufferSize', form.bufferSizes, form.bufferSize, form.rateAndSizeLocked),
-      row('Audio threads', 'audioThreads', form.audioThreads, form.threads),
+      row('Driver', 'type'),
+      row('Output', 'device'),
+      row('Sample rate', 'sampleRate'),
+      row('Block size', 'bufferSize'),
+      row('Audio threads', 'audioThreads'),
       state,
       message,
       hint,
     );
+  }
+
+  /**
+   * Brings the form up to date, changing only the dropdowns whose options or selection changed.
+   * One that has focus is left alone, since replacing an open dropdown's options closes it, unless
+   * it is `changed`: the one just chosen from, whose dropdown has closed.
+   */
+  private render(changed?: Field): void {
+    if (this.devices === undefined) return;
+    if (this.selects.size === 0) this.build();
+    const form = audioForm(this.devices);
+    const doc = this.root.ownerDocument;
+
+    const update = <V extends string | number>(field: Field, options: Option<V>[], selected: V, disabled = false): void => {
+      const select = this.selects.get(field);
+      if (select === undefined) return;
+      const key = JSON.stringify([options, selected, disabled]);
+      if (this.shown.get(field) === key) return;
+      if (doc.activeElement === select && field !== changed) return;
+      this.shown.set(field, key);
+      select.disabled = disabled;
+      select.replaceChildren(
+        ...options.map((o) => {
+          const option = doc.createElement('option');
+          option.value = String(o.value);
+          option.textContent = o.label;
+          option.selected = o.value === selected;
+          return option;
+        }),
+      );
+    };
+
+    update('type', form.types, form.type);
+    update('device', form.devices, form.device);
+    update('sampleRate', form.sampleRates, form.sampleRate, form.rateAndSizeLocked);
+    update('bufferSize', form.bufferSizes, form.bufferSize, form.rateAndSizeLocked);
+    update('audioThreads', form.audioThreads, form.threads);
+    this.updateLines(this.devices.status);
   }
 }

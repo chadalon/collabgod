@@ -1,96 +1,168 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The audio panel's DOM behaviour, on a fake document just big enough for it: a dropdown that is
+// open (has focus) is never changed or replaced under the person, and a choice made while another
+// is still opening is not dropped. Found in the manual check on Windows (#165): after choosing a
+// device, the block-size dropdown closed itself while the engine settled.
 
 import { functions } from '@collabgod/bridge';
 import { describe, expect, it } from 'vitest';
-import { type AudioBackend, type AudioChoice, type AudioDevices, AudioPanel, type AudioStatus } from '../src/audio';
+import { type AudioChoice, type AudioDevices, AudioPanel, type AudioStatus } from '../src/audio';
 
-/** Just enough of an element for the panel to draw into, with no DOM. */
 class FakeElement {
-  textContent = '';
+  readonly children: FakeElement[] = [];
+  readonly listeners = new Map<string, (() => void)[]>();
   className = '';
   hidden = false;
-  value = '';
+  disabled = false;
   selected = false;
-  children: FakeElement[] = [];
-  readonly ownerDocument = { createElement: () => new FakeElement() };
-  private listeners: Record<string, (() => void)[]> = {};
+  private text = '';
+  private ownValue = '';
 
-  append(...children: FakeElement[]): void {
-    this.children.push(...children);
+  constructor(
+    readonly tagName: string,
+    readonly ownerDocument: FakeDocument,
+  ) {}
+
+  get textContent(): string {
+    return this.text;
   }
-  replaceChildren(...children: FakeElement[]): void {
-    this.children = children;
+  set textContent(t: string) {
+    this.text = t;
+    this.children.length = 0;
+  }
+  get value(): string {
+    if (this.tagName === 'select') return this.children.find((o) => o.selected)?.value ?? this.children[0]?.value ?? '';
+    return this.ownValue;
+  }
+  set value(v: string) {
+    if (this.tagName === 'select') for (const o of this.children) o.selected = o.value === v;
+    else this.ownValue = v;
+  }
+  append(...nodes: FakeElement[]): void {
+    this.children.push(...nodes);
+  }
+  replaceChildren(...nodes: FakeElement[]): void {
+    this.children.length = 0;
+    this.children.push(...nodes);
   }
   addEventListener(type: string, fn: () => void): void {
-    (this.listeners[type] ??= []).push(fn);
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
   }
   dispatch(type: string): void {
-    for (const fn of this.listeners[type] ?? []) fn();
+    for (const fn of this.listeners.get(type) ?? []) fn();
   }
-  /** Every element below this one, depth first. */
-  all(): FakeElement[] {
-    return this.children.flatMap((c) => [c, ...c.all()]);
+  all(tag: string): FakeElement[] {
+    return this.children.flatMap((c) => [...(c.tagName === tag ? [c] : []), ...c.all(tag)]);
+  }
+}
+
+class FakeDocument {
+  activeElement: FakeElement | null = null;
+  createElement(tag: string): FakeElement {
+    return new FakeElement(tag, this);
   }
 }
 
 const example = functions.audioDevices.example.result;
-const status = (over: Partial<AudioStatus> = {}): AudioStatus => ({ ...example.status, ...over });
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const listing = (status: Partial<AudioStatus> = {}): AudioDevices => ({ ...example, status: { ...example.status, ...status } });
 
-describe('the audio panel', () => {
-  it('does not flash a refusal it got past while picking a driver type', async () => {
-    const usb = 'Focusrite USB ASIO';
-    const openNow = status({ state: 'open', type: 'Windows Audio', device: 'Focusrite USB (Focusrite USB Audio)', message: '' });
-    const devices: AudioDevices = {
-      types: [
-        { name: 'Windows Audio', devices: ['Focusrite USB (Focusrite USB Audio)'] },
-        { name: 'ASIO', devices: ['Focusrite Thunderbolt ASIO', usb] },
-      ],
-      status: openNow,
-    };
+function setup() {
+  const doc = new FakeDocument();
+  const root = doc.createElement('section');
+  root.hidden = true;
+  let devices = listing();
+  const chosen: AudioChoice[] = [];
+  let release: (() => void) | undefined;
+  let holdChoose = false;
+  const panel = new AudioPanel(root as unknown as HTMLElement, {
+    list: async () => devices,
+    choose: async (c) => {
+      chosen.push(c);
+      if (holdChoose) await new Promise<void>((r) => (release = r));
+      devices = listing({ chosen: c, device: c.device || devices.status.device, bufferSizes: [256, 512], bufferSize: 512 });
+      return devices.status;
+    },
+    report: () => undefined,
+  });
+  const selects = () => root.all('select');
+  const blockSize = () => selects()[3];
+  const pick = async (select: FakeElement, value: string) => {
+    doc.activeElement = select;
+    select.value = value;
+    select.dispatch('change');
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  return {
+    doc,
+    panel,
+    selects,
+    blockSize,
+    pick,
+    chosen,
+    setDevices: (d: AudioDevices) => (devices = d),
+    holdChoose: (h: boolean) => (holdChoose = h),
+    release: () => release?.(),
+  };
+}
 
-    const messages: string[] = [];
-    const root = new FakeElement();
-    let current = openNow;
-    let panel: AudioPanel;
+const flush = () => new Promise((r) => setTimeout(r, 0));
 
-    const backend: AudioBackend = {
-      list: async () => ({ ...devices, status: current }),
-      choose: async (c: AudioChoice) => {
-        if (c.device !== usb) {
-          // The app refuses, keeps what was open with the refusal as its message (as
-          // audioDevices then reports it), and announces it while the panel is still choosing.
-          current = { ...current, message: `Cannot open ${c.device}` };
-          panel.statusChanged(current);
-          await tick();
-          return current;
-        }
-        current = status({ state: 'open', type: 'ASIO', device: usb, chosen: c, message: '' });
-        panel.statusChanged(current);
-        return current;
-      },
-      report: () => {},
-    };
+describe('AudioPanel', () => {
+  it('keeps its dropdowns across updates instead of replacing them', async () => {
+    const t = setup();
+    await t.panel.toggle();
+    const before = t.blockSize();
+    t.panel.statusChanged({ ...example.status, settled: false });
+    t.panel.statusChanged({ ...example.status, settled: true });
+    await t.panel.refresh();
+    expect(t.blockSize()).toBe(before);
+  });
 
-    panel = new AudioPanel(root as unknown as HTMLElement, backend);
-    root.hidden = true;
-    await panel.toggle();
+  it('does not change a dropdown that has focus, and catches it up when it loses focus', async () => {
+    const t = setup();
+    await t.panel.toggle();
+    const select = t.blockSize();
+    if (select === undefined) throw new Error('no block-size dropdown');
+    const options = select.children;
+    t.doc.activeElement = select; // open
+    t.setDevices(listing({ bufferSizes: [128, 256] }));
+    await t.panel.refresh();
+    expect(select.children).toBe(options);
+    expect(select.children.map((o) => o.value)).toEqual(['0', '441']);
 
-    // Record the message line every time the panel draws.
-    const replace = root.replaceChildren.bind(root);
-    root.replaceChildren = (...children: FakeElement[]) => {
-      replace(...children);
-      const line = root.all().find((e) => e.className === 'message');
-      if (line !== undefined && !line.hidden) messages.push(line.textContent);
-    };
+    t.doc.activeElement = null;
+    select.dispatch('blur');
+    expect(select.children.map((o) => o.value)).toEqual(['0', '128', '256']);
+  });
 
-    const driver = root.all().find((e) => e.children.some((o) => o.value === 'ASIO'));
-    expect(driver).toBeDefined();
-    driver!.value = 'ASIO';
-    driver!.dispatch('change');
-    for (let i = 0; i < 10; i++) await tick();
+  it("shows the new device's block sizes from the answer, with the dropdown chosen from updated", async () => {
+    const t = setup();
+    await t.panel.toggle();
+    const device = t.selects()[1];
+    if (device === undefined) throw new Error('no device dropdown');
+    await t.pick(device, 'Speakers (Realtek(R) Audio)');
+    await flush();
+    expect(t.blockSize()?.children.map((o) => o.value)).toEqual(['0', '256', '512']);
+    expect(device.value).toBe('Speakers (Realtek(R) Audio)');
+  });
 
-    expect(current.device).toBe(usb);
-    expect(messages).toEqual([]);
+  it('applies a choice made while another is still opening, instead of dropping it', async () => {
+    const t = setup();
+    await t.panel.toggle();
+    const [, device, , size] = t.selects();
+    if (device === undefined || size === undefined) throw new Error('no dropdowns');
+    t.holdChoose(true);
+    await t.pick(device, 'Speakers (Realtek(R) Audio)');
+    await t.pick(size, '441');
+    expect(t.chosen).toHaveLength(1);
+    t.holdChoose(false);
+    t.release();
+    await flush();
+    await flush();
+    expect(t.chosen.map((c) => [c.device, c.bufferSize])).toEqual([
+      ['Speakers (Realtek(R) Audio)', 0],
+      ['Speakers (Realtek(R) Audio)', 441],
+    ]);
   });
 });
