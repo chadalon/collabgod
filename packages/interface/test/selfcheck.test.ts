@@ -19,7 +19,39 @@ import { type Frame, type FrameDelivery, FrameFeed } from '../src/feed';
 import { controlPrograms } from '../src/glsl';
 import { cssRgb, type Report, runSelfCheck } from '../src/selfcheck';
 import type { ShaderProgramSource } from '../src/shaders';
+import type { BenchmarkReport } from '../src/timeline/benchmark';
+import { InlinePeakComputer, type PeakComputer } from '../src/timeline/peakWorker';
 import { FakeGl, type FakeGlOptions } from './fakegl';
+
+/** A computer that says it runs in a worker, as the page's does. */
+function workerLike(inner: PeakComputer): PeakComputer {
+  return { offThread: true, compute: (job) => inner.compute(job), dispose: () => inner.dispose() };
+}
+
+/** A runner's benchmark: far from 60 fps, which must not fail the check. */
+const slowBenchmark: BenchmarkReport = {
+  clips: 1000,
+  tracks: 16,
+  missing: 20,
+  peaksOffThread: true,
+  holds60: false,
+  phases: [
+    {
+      name: 'still',
+      frames: 20,
+      fps: 20,
+      intervalMedianMs: 50,
+      intervalP95Ms: 60,
+      intervalMaxMs: 70,
+      slowFrames: 20,
+      drawMedianMs: 30,
+      drawP95Ms: 40,
+      clipsOnScreenMin: 1000,
+      clipsOnScreenMax: 1000,
+      holds60: false,
+    },
+  ],
+};
 
 /** A fake app that pushes a frame every few milliseconds while delivery is push, and carries out probes. */
 function setup(
@@ -34,6 +66,12 @@ function setup(
     oneAudioDevice?: boolean;
     /** The app never sends audioChanged. */
     silentAudio?: boolean;
+    /** What builds peaks; a worker by default. */
+    peakComputer?: PeakComputer;
+    /** What the timeline draw check finds wrong. */
+    drawFailures?: string[];
+    /** No timeline to run the benchmark on. */
+    noTimeline?: boolean;
   } = {},
 ) {
   let seq = 0;
@@ -43,6 +81,7 @@ function setup(
   const logs: string[] = [];
   const fakeGl = options.gl === null ? undefined : new FakeGl(options.gl ?? { webkit: true });
   let released = 0;
+  let benchmarks = 0;
   const makeFrame = (): Frame => ({ seq: seq++, hostTimeMs: seq * 16.7, lastProbe, lateCallbacks: 0 });
 
   // Audio: the contract's example status, on a simulated type with one or two devices.
@@ -150,9 +189,17 @@ function setup(
       webgl: () =>
         fakeGl === undefined ? undefined : { gl: fakeGl.gl, renderer: 'Fake GPU', release: () => void (released += 1) },
       ...(options.shaderPrograms === undefined ? {} : { shaderPrograms: options.shaderPrograms }),
+      peakComputer: options.peakComputer ?? workerLike(new InlinePeakComputer()),
+      drawTimeline: () => Promise.resolve(options.drawFailures ?? []),
+      benchmark: options.noTimeline
+        ? undefined
+        : () => {
+            benchmarks += 1;
+            return Promise.resolve(slowBenchmark);
+          },
     }).finally(() => clearInterval(loop));
 
-  return { run, reports, host, logs, fakeGl, released: () => released };
+  return { run, reports, host, logs, fakeGl, released: () => released, benchmarks: () => benchmarks };
 }
 
 describe('runSelfCheck', () => {
@@ -260,5 +307,50 @@ describe('runSelfCheck', () => {
     const report = await run();
     expect(report.failures.join('\n')).toContain('shaders: a valid program did not build');
     expect(released()).toBe(1);
+  });
+
+  it('builds peaks in the worker and checks what comes back', async () => {
+    const { run } = setup();
+    const report = await run();
+    expect(report.failures).toEqual([]);
+  });
+
+  it('fails when peaks are built on the main thread, since no worker started', async () => {
+    const { run } = setup({ peakComputer: new InlinePeakComputer() });
+    const report = await run();
+    expect(report.failures).toEqual(['peak worker: no worker started, so waveform peaks are built on the main thread']);
+  });
+
+  it('fails when the worker never answers', async () => {
+    const silent: PeakComputer = {
+      offThread: true,
+      compute: () => new Promise(() => undefined),
+      dispose: () => undefined,
+    };
+    const { run } = setup({ peakComputer: silent });
+    const report = await run();
+    expect(report.failures).toEqual(['peak worker: peak worker: no answer after 300 ms']);
+  });
+
+  it('fails with what the timeline draw check found', async () => {
+    const { run } = setup({ drawFailures: ['timeline check: no waveform in the clip'] });
+    const report = await run();
+    expect(report.failures).toEqual(['timeline check: no waveform in the clip']);
+  });
+
+  it('runs the benchmark and logs it, but never fails on its numbers', async () => {
+    const { run, logs, benchmarks } = setup();
+    const report = await run();
+    expect(report.passed).toBe(true);
+    expect(benchmarks()).toBe(1);
+    expect(
+      logs.find((l) => l.startsWith('Informational, never a gate: Timeline benchmark: did NOT hold')),
+    ).toBeDefined();
+  });
+
+  it('fails when there is no timeline to benchmark', async () => {
+    const { run } = setup({ noTimeline: true });
+    const report = await run();
+    expect(report.failures).toEqual(['timeline benchmark: there is no timeline to run it on']);
   });
 });

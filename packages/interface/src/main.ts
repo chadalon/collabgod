@@ -1,22 +1,52 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The interface's entry point, bundled into dist/app.js by build.mjs and served to the
-// app's web view. The design system (#33) and the timeline (#31) build on this shell.
+// app's web view. The design system (#33) builds on this shell.
 
 import { findJuce } from '@collabgod/bridge';
+import peakWorkerSource from 'virtual:peak-worker';
 import { Shell } from './shell';
 import { Surface } from './surface';
+import { benchmarkSession } from './timeline/benchmark';
+import { GeneratedSamples } from './timeline/generated';
+import { generatedSource, noLocalSamples } from './timeline/peakCache';
+import { startPeakComputer } from './timeline/peakWorker';
+import { Timeline } from './timeline/timeline';
 
 const canvas = document.getElementById('surface') as HTMLCanvasElement;
 const panel = document.getElementById('diagnostics') as HTMLElement;
 const audioPanel = document.getElementById('audio') as HTMLElement;
+const snapButton = document.getElementById('snap-button') as HTMLButtonElement | null;
 const surface = new Surface(canvas);
 const juce = findJuce(window as { __JUCE__?: unknown });
 
+if (surface.gl === null) {
+  const notice = document.getElementById('no-webgl');
+  if (notice !== null) notice.hidden = false;
+}
+
 if (juce === undefined) {
-  surface.draw({ status: 'This page runs inside the CollabGod app', hostTimeMs: undefined });
+  // Opened outside the app, in a browser: an empty timeline that says so, or with
+  // #benchmark in the address, the benchmark's session to look at. Nothing is measured.
+  if (surface.gl !== null) {
+    const samples = new GeneratedSamples();
+    const timeline = new Timeline(surface.gl, {
+      peaks: generatedSource(samples, startPeakComputer(peakWorkerSource, console.warn), noLocalSamples),
+      report: (_, text) => console.warn(text),
+    });
+    const benchmark = location.hash === '#benchmark';
+    if (benchmark) timeline.setSession(benchmarkSession(samples));
+    timeline.setStatus(benchmark ? 'Benchmark session, in a browser' : 'This page runs inside the CollabGod app');
+    timeline.attach(canvas);
+    surface.setPainter(timeline);
+    const frame = (): void => {
+      surface.draw();
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
 } else {
-  const shell = new Shell(juce.backend, surface, panel, audioPanel);
+  const shell = new Shell(juce.backend, surface, panel, audioPanel, { peakWorkerSource, snapButton });
   document.getElementById('audio-button')?.addEventListener('click', () => shell.toggleAudio());
   window.addEventListener('error', (e) => shell.report('error', `${e.message} (${e.filename}:${e.lineno})`));
   window.addEventListener('unhandledrejection', (e) => shell.report('error', `Unhandled: ${String(e.reason)}`));

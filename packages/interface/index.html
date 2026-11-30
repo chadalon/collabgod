@@ -47,16 +47,39 @@
         white-space: pre-wrap;
         user-select: text;
       }
-      /* The audio settings (#27), until the design system (#33) restyles them. */
-      #audio-button {
+      /* The toolbar, over the ruler's right end, until the design system (#33) restyles it. */
+      #toolbar {
         position: fixed;
-        top: 12px;
-        right: 12px;
-        font: inherit;
+        top: 3px;
+        right: 8px;
+        display: flex;
+        gap: 6px;
       }
+      #toolbar button {
+        font: inherit;
+        font-size: 12px;
+        padding: 1px 8px;
+        color: rgb(216 221 232);
+        background: rgb(30 35 46);
+        border: 1px solid rgb(48 55 70);
+        border-radius: 4px;
+      }
+      #toolbar button[aria-pressed='true'] {
+        background: rgb(42 66 112);
+        border-color: rgb(79 140 255);
+      }
+      #no-webgl {
+        position: fixed;
+        top: 40%;
+        width: 100%;
+        margin: 0;
+        text-align: center;
+        color: rgb(240 120 110);
+      }
+      /* The audio settings (#27), until the design system (#33) restyles them. */
       #audio {
         position: fixed;
-        top: 44px;
+        top: 32px;
         right: 12px;
         width: 340px;
         padding: 12px 14px;
@@ -93,7 +116,11 @@
   <body>
     <canvas id="surface"></canvas>
     <pre id="diagnostics" hidden></pre>
-    <button id="audio-button" type="button" title="Audio settings (Ctrl+, or Cmd+,)">Audio</button>
+    <p id="no-webgl" hidden>This web view has no WebGL2, so the timeline cannot be drawn.</p>
+    <div id="toolbar">
+      <button id="snap-button" type="button" aria-pressed="true" title="Snap to the grid on screen">Snap</button>
+      <button id="audio-button" type="button" title="Audio settings (Ctrl+, or Cmd+,)">Audio</button>
+    </div>
     <section id="audio" hidden></section>
     <script type="module" src="app.js"></script>
   </body>

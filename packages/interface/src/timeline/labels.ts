@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Text on the timeline. WebGL draws no text, so each distinct label (a clip's name, a
+// track's, a bar number) is drawn once with Canvas 2D into one texture, at the display's
+// pixel ratio, and the label program (`shaders.ts`) places it texel for texel. A
+// thousand clips of twenty samples need twenty names in the texture, not a thousand.
+//
+// When the texture fills up, it is cleared and filled again with what is on screen:
+// `generation` counts the clears so the timeline knows to ask again.
+
+import { type FontName, fonts } from './palette';
+
+export interface AtlasRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Packs rectangles into rows, left to right, top to bottom. Never moves what it has placed. */
+export class ShelfPacker {
+  private shelfY = 0;
+  private shelfHeight = 0;
+  private x = 0;
+
+  constructor(
+    readonly width: number,
+    readonly height: number,
+    private readonly padding = 1,
+  ) {}
+
+  /** A place for a `width` by `height` rectangle, or undefined if there is no room left. */
+  place(width: number, height: number): AtlasRect | undefined {
+    const w = Math.ceil(width) + this.padding;
+    const h = Math.ceil(height) + this.padding;
+    if (w > this.width || h > this.height) return undefined;
+    if (this.x + w > this.width) {
+      this.shelfY += this.shelfHeight;
+      this.shelfHeight = 0;
+      this.x = 0;
+    }
+    if (this.shelfY + h > this.height) return undefined;
+    const rect = { x: this.x, y: this.shelfY, width: Math.ceil(width), height: Math.ceil(height) };
+    this.x += w;
+    this.shelfHeight = Math.max(this.shelfHeight, h);
+    return rect;
+  }
+
+  reset(): void {
+    this.shelfY = 0;
+    this.shelfHeight = 0;
+    this.x = 0;
+  }
+}
+
+/** The longest label drawn, in CSS pixels; longer text is cut, and the label fades out at its clip's end anyway. */
+export const MAX_LABEL_WIDTH = 320;
+
+/** Draws labels into a canvas for the GPU to read. Needs a DOM; tests use `ShelfPacker` directly. */
+export class LabelAtlas {
+  readonly canvas: HTMLCanvasElement;
+  private readonly context: CanvasRenderingContext2D;
+  private readonly packer: ShelfPacker;
+  private readonly entries = new Map<string, AtlasRect>();
+  private dirty: AtlasRect[] = [];
+  private ratio = 1;
+  /** Counts clears. Rectangles from an earlier generation are stale. */
+  generation = 0;
+  /** A label did not fit since the last clear; clear and fill again on the next layout. */
+  full = false;
+
+  constructor(readonly size = 2048) {
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = size;
+    this.canvas.height = size;
+    const context = this.canvas.getContext('2d', { willReadFrequently: true });
+    if (context === null) throw new Error('No 2D canvas context for text');
+    this.context = context;
+    this.packer = new ShelfPacker(size, size);
+  }
+
+  get pixelRatio(): number {
+    return this.ratio;
+  }
+
+  /** Clears everything, for a new pixel ratio or when full. */
+  clear(pixelRatio = this.ratio): void {
+    this.ratio = pixelRatio;
+    this.entries.clear();
+    this.packer.reset();
+    this.context.clearRect(0, 0, this.size, this.size);
+    // A new generation is uploaded whole, so no region is pending.
+    this.dirty = [];
+    this.generation += 1;
+    this.full = false;
+  }
+
+  /** Where `text` in `font` is in the texture, drawing it first if it is new. Undefined if it does not fit. */
+  get(text: string, font: FontName): AtlasRect | undefined {
+    const key = `${font}\u0000${text}`;
+    const known = this.entries.get(key);
+    if (known !== undefined) return known;
+
+    const g = this.context;
+    const r = this.ratio;
+    g.font = scaledFont(fonts[font], r);
+    const metrics = g.measureText(text);
+    const ascent = Math.ceil(metrics.fontBoundingBoxAscent || metrics.actualBoundingBoxAscent || 10 * r);
+    const descent = Math.ceil(metrics.fontBoundingBoxDescent || metrics.actualBoundingBoxDescent || 3 * r);
+    const width = Math.min(Math.ceil(metrics.width) + 2, Math.ceil(MAX_LABEL_WIDTH * r));
+    const rect = this.packer.place(Math.max(1, width), ascent + descent);
+    if (rect === undefined) {
+      this.full = true;
+      return undefined;
+    }
+    g.save();
+    g.beginPath();
+    g.rect(rect.x, rect.y, rect.width, rect.height);
+    g.clip();
+    g.fillStyle = '#ffffff';
+    g.textBaseline = 'alphabetic';
+    g.textAlign = 'left';
+    g.fillText(text, rect.x + 1, rect.y + ascent);
+    g.restore();
+    this.entries.set(key, rect);
+    this.dirty.push(rect);
+    return rect;
+  }
+
+  /** The regions drawn since the last call, to upload to the GPU. After a clear, upload the whole canvas instead. */
+  takeDirty(): { readonly rect: AtlasRect; readonly pixels: ImageData }[] {
+    const regions = this.dirty.map((rect) => ({
+      rect,
+      pixels: this.context.getImageData(rect.x, rect.y, rect.width, rect.height),
+    }));
+    this.dirty = [];
+    return regions;
+  }
+}
+
+/** A CSS font with its pixel size multiplied, so text is drawn at device pixels. */
+export function scaledFont(font: string, ratio: number): string {
+  return font.replace(/(\d+(?:\.\d+)?)px/, (_, size: string) => `${(Number(size) * ratio).toFixed(2)}px`);
+}

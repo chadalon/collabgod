@@ -1,34 +1,50 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The canvas the interface draws on, filling the window. It is resized and redrawn
+// The canvas the interface draws on, filling the window, with a WebGL2 context: the
+// only API the interface draws with (webview-ui finding 3). It is resized and redrawn
 // the moment its size changes, inside the ResizeObserver callback, not on the next
-// animation frame, so a resize never shows a stale or stretched picture
-// (webview-ui finding 11).
+// animation frame, so a resize never shows a stale or stretched picture (webview-ui
+// finding 11).
 //
-// For now it draws a placeholder: the name, a status line, and a line that moves with
-// the app's clock, so frames can be seen arriving. The timeline replaces it (#31),
-// drawn with WebGL2.
+// What is drawn is the painter's business: the timeline (`timeline/timeline.ts`). If
+// the context is lost, the painter is told, and given the new one when it comes back.
 
-import { backgroundColour } from '@collabgod/bridge';
+import type { Size } from './timeline/layout';
 
-export interface Scene {
-  status: string;
-  /** The app's clock now, if connected. */
-  hostTimeMs: number | undefined;
+export interface Painter {
+  /** Draws a frame at this size. Called on every animation frame and at once on a resize. */
+  draw(size: Size): void;
+  /** The context is gone; everything made with it is too. */
+  contextLost(): void;
+  /** A new context, to build everything again with. */
+  contextRestored(gl: WebGL2RenderingContext): void;
 }
 
 export class Surface {
-  private readonly context: CanvasRenderingContext2D;
+  /** Null if this web view has no WebGL2. */
+  readonly gl: WebGL2RenderingContext | null;
   private readonly observer: ResizeObserver;
-  private width = 0;
-  private height = 0;
-  private dpr = 1;
-  private scene: Scene = { status: '', hostTimeMs: undefined };
+  private painter: Painter | undefined;
+  private current: Size = { width: 0, height: 0, dpr: 1 };
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
-    const context = canvas.getContext('2d', { alpha: false });
-    if (context === null) throw new Error('No 2D canvas context');
-    this.context = context;
+  constructor(readonly canvas: HTMLCanvasElement) {
+    this.gl = canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      premultipliedAlpha: true,
+      powerPreference: 'high-performance',
+    });
+
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault(); // so the browser restores it
+      this.painter?.contextLost();
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      if (this.gl !== null) this.painter?.contextRestored(this.gl);
+      this.draw();
+    });
 
     this.observer = new ResizeObserver((entries) => {
       const entry = entries[entries.length - 1];
@@ -37,7 +53,7 @@ export class Surface {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       const box = entry.devicePixelContentBoxSize?.[0];
       this.resize(entry.contentRect.width, entry.contentRect.height, box?.inlineSize, box?.blockSize);
-      this.draw(this.scene);
+      this.draw();
     });
     try {
       this.observer.observe(canvas, { box: 'device-pixel-content-box' });
@@ -47,37 +63,27 @@ export class Surface {
     this.resize(canvas.clientWidth, canvas.clientHeight);
   }
 
-  private resize(cssWidth: number, cssHeight: number, deviceWidth?: number, deviceHeight?: number): void {
-    this.dpr = window.devicePixelRatio || 1;
-    this.width = cssWidth;
-    this.height = cssHeight;
-    const w = deviceWidth ?? Math.round(cssWidth * this.dpr);
-    const h = deviceHeight ?? Math.round(cssHeight * this.dpr);
-    if (this.canvas.width !== w) this.canvas.width = w;
-    if (this.canvas.height !== h) this.canvas.height = h;
+  /** The canvas's size now, in CSS pixels, and the pixel ratio. */
+  get size(): Size {
+    return this.current;
   }
 
-  draw(scene: Scene): void {
-    this.scene = scene;
-    const { context: g, width, height, dpr } = this;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = backgroundColour;
-    g.fillRect(0, 0, width, height);
+  setPainter(painter: Painter): void {
+    this.painter = painter;
+    this.draw();
+  }
 
-    g.fillStyle = '#d8dde8';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.font = '600 28px system-ui, -apple-system, "Segoe UI", sans-serif';
-    g.fillText('CollabGod', width / 2, height / 2 - 14);
-    g.fillStyle = '#7d8597';
-    g.font = '13px system-ui, -apple-system, "Segoe UI", sans-serif';
-    g.fillText(scene.status, width / 2, height / 2 + 18);
+  draw(): void {
+    if (this.current.width > 0 && this.current.height > 0) this.painter?.draw(this.current);
+  }
 
-    if (scene.hostTimeMs !== undefined) {
-      // One sweep every two seconds of the app's clock.
-      const x = ((scene.hostTimeMs % 2000) / 2000) * width;
-      g.fillStyle = '#4f8cff';
-      g.fillRect(x - 1, height - 3, 2, 3);
-    }
+  private resize(cssWidth: number, cssHeight: number, deviceWidth?: number, deviceHeight?: number): void {
+    const dpr = window.devicePixelRatio || 1;
+    const w = deviceWidth ?? Math.round(cssWidth * dpr);
+    const h = deviceHeight ?? Math.round(cssHeight * dpr);
+    if (this.canvas.width !== w) this.canvas.width = w;
+    if (this.canvas.height !== h) this.canvas.height = h;
+    // The ratio the canvas really has, so a pixel drawn is a pixel shown.
+    this.current = { width: cssWidth, height: cssHeight, dpr: cssWidth > 0 ? w / cssWidth : dpr };
   }
 }
