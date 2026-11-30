@@ -12,6 +12,8 @@
 #include "EngineHost.h"
 #include "Log.h"
 #include "ProjectFileTests.h"
+#include "RealtimeCheck.h"
+#include "RealtimeTests.h"
 #include "SimulatedAudio.h"
 #include "SmokeTest.h"
 #include "WebUi.h"
@@ -49,6 +51,12 @@ namespace collabgod
                    "  --audio-test                 Run the audio output tests on simulated sound cards, without a "
                    "window\n"
                    "  --project-file-test          Run the atomic save tests, crashes included, without a window\n"
+                   "  --realtime-test              Run the audio thread's rule tests (docs/realtime.md) on simulated "
+                   "sound cards,\n"
+                   "                               without a window\n"
+                   "  --realtime-stacks            Log where on the audio thread a real-time rule was broken, not "
+                   "only how often\n"
+                   "                               (slow: for finding the cause; docs/realtime.md)\n"
                    "  --smoke-test                 Check the linked engine without a window or audio device\n"
                    "  --version                    Print the version and quit\n";
         }
@@ -177,6 +185,12 @@ namespace collabgod
                 return;
             }
 
+            if (args.contains ("--realtime-test"))
+            {
+                quitWith (runRealtimeTests());
+                return;
+            }
+
             if (args.contains ("--project-file-test"))
             {
                 quitWith (runProjectFileTests());
@@ -193,6 +207,14 @@ namespace collabgod
             startLog();
             log (versionLine() + " on " + juce::SystemStats::getOperatingSystemName());
             log ("Log file: " + logFile().getFullPathName());
+
+            if (args.contains ("--realtime-stacks"))
+            {
+                realtime::setCaptureStacks (true);
+                log ("--realtime-stacks: the log says where the audio thread breaks a real-time rule. The check "
+                     "sees "
+                     + juce::String (realtime::coverage().describe()));
+            }
 
             HostSettings hostSettings;
             UiSettings uiSettings;

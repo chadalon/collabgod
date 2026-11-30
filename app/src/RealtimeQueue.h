@@ -28,7 +28,7 @@ namespace collabgod
         The constructor allocates, so make the queue before the audio thread uses it, on the
         message thread, with room for the worst burst it has to absorb.
     */
-    template <typename Message>
+    template<typename Message>
     class RealtimeQueue
     {
         static_assert (std::is_trivially_copyable_v<Message>,
@@ -84,7 +84,7 @@ namespace collabgod
         }
 
         /** Pops everything queued now, oldest first. Consumer thread only. Returns how many. */
-        template <typename Fn>
+        template<typename Fn>
         std::size_t popAll (Fn&& fn) noexcept (noexcept (fn (std::declval<Message&>())))
         {
             std::size_t n = 0;
@@ -126,10 +126,10 @@ namespace collabgod
         // and their low bits are used, so wrapping is harmless.
         char padBefore[separation] {};
         std::atomic<std::size_t> writeIndex { 0 }; // written by the producer
-        std::size_t cachedReadIndex = 0;           // the producer's last look at readIndex
+        std::size_t cachedReadIndex = 0; // the producer's last look at readIndex
         char padBetween[separation] {};
         std::atomic<std::size_t> readIndex { 0 }; // written by the consumer
-        std::size_t cachedWriteIndex = 0;         // the consumer's last look at writeIndex
+        std::size_t cachedWriteIndex = 0; // the consumer's last look at writeIndex
         char padAfter[separation] {};
     };
 }

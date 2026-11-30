@@ -152,6 +152,13 @@ namespace collabgod
         /** Blocks the audio callback was called for. */
         juce::int64 blocksRendered() const noexcept { return blocks.load(); }
 
+        /** Keeps a copy of the next `maxSamples` samples written to the outputs, for a test to
+            look at the signal itself. Allocates: call it while nothing renders. */
+        void startRecording (int maxSamples);
+        /** What was recorded since startRecording. Only while nothing renders. */
+        const juce::AudioBuffer<float>& getRecording() const noexcept { return recording; }
+        int getNumRecorded() const noexcept { return recorded; }
+
     private:
         friend class SimulatedAudioDeviceType;
         class RealTimeClock;
@@ -175,6 +182,8 @@ namespace collabgod
         juce::AudioIODeviceCallback* callback = nullptr;
 
         juce::AudioBuffer<float> buffer;
+        juce::AudioBuffer<float> recording; // under callbackLock
+        int recorded = 0;
         std::atomic<float> peak { 0.0f };
         std::atomic<juce::int64> blocks { 0 };
         std::atomic<bool> frozen { false };
