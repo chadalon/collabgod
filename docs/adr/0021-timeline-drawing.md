@@ -1,4 +1,4 @@
-# ADR-0020: The timeline draws instanced clips, waveform peaks from one texture built in a worker, and text from a texture
+# ADR-0021: The timeline draws instanced clips, waveform peaks from one texture built in a worker, and text from a texture
 
 - **Status:** Accepted
 - **Date:** 2026-11-30 (accepted 2026-12-01)
