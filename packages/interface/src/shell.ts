@@ -222,7 +222,8 @@ export class Shell {
     return (
       `Timeline: ${s.clips} clips on ${s.tracks} tracks, ${s.missing} missing here, ${s.loading} waiting for peaks; ` +
       `page work ${s.drawMs.toFixed(1)} ms a frame; peaks ${(s.peakBytes / 1024).toFixed(0)} kB, ` +
-      `built ${this.peakComputer.offThread ? 'in a worker' : 'on the main thread'}`
+      `built ${this.peakComputer.offThread ? 'in a worker' : 'on the main thread'}` +
+      `; drawn by ${t.gpu ?? 'nothing'}`
     );
   }
 
@@ -273,6 +274,7 @@ export class Shell {
       tracks: s?.tracks ?? 0,
       missing: s?.missing ?? 0,
       peaksOffThread: this.peakComputer.offThread,
+      gpu: this.timeline?.gpu ?? 'no GPU: the timeline is not drawn',
       phases: run.phases,
       holds60: run.phases.length > 0 && run.phases.every((p) => p.holds60),
     };

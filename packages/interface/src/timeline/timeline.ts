@@ -253,6 +253,11 @@ export class Timeline implements Painter {
     this.atlas.clear(this.atlas.pixelRatio);
   }
 
+  /** The GPU drawing the timeline, as the web view names it; undefined while it cannot draw. */
+  get gpu(): string | undefined {
+    return this.renderer?.gpu;
+  }
+
   /** The renderer, for the self-check's pixel test. */
   get rendererForCheck(): TimelineRenderer | undefined {
     return this.renderer;

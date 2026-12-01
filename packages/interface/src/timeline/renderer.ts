@@ -105,9 +105,16 @@ export class TimelineRenderer {
 
   private readonly labelTexture: WebGLTexture;
   private labelGeneration = -1;
+  /**
+   * The GPU drawing, as the web view names it. WebView2 gives the real name, and shows a
+   * fallback to software; WebKit masks it as "Apple GPU" (webview-ui finding 4).
+   */
+  readonly gpu: string;
 
   /** Builds every program and buffer. Throws, with the reason, if WebGL2 refuses one. */
   constructor(private readonly gl: WebGL2RenderingContext) {
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    this.gpu = String(gl.getParameter(info === null ? gl.RENDERER : info.UNMASKED_RENDERER_WEBGL));
     const build = (source: ShaderProgramSource): WebGLProgram => {
       const result = buildProgram(gl, source);
       if (!result.ok) throw new Error(result.error);

@@ -34,6 +34,7 @@ const slowBenchmark: BenchmarkReport = {
   tracks: 16,
   missing: 20,
   peaksOffThread: true,
+  gpu: 'ANGLE (Microsoft Basic Render Driver)',
   holds60: false,
   phases: [
     {

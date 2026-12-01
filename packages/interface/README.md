@@ -70,7 +70,7 @@ Open the diagnostics (**Ctrl+Shift+D**, **Cmd+Shift+D** on a Mac) and press **B*
 | `tracks` | Track height growing to four times and back |
 | `relayout` | Every clip on screen, all laid out and uploaded again every frame: the worst case for edits |
 
-The panel shows the result, and the app's log has it with its numbers as JSON. A phase holds 60 fps if it averages at least 57 frames a second and fewer than 1% of its frames take over 25 ms, the webview-ui spike's rule. Every timing is rounded to whole milliseconds before it is compared, because WebKit gives them that way (webview-ui finding 14). Each phase reports how many clips were on screen. The session stays on screen afterwards, to pan around in; **Esc** goes back.
+The panel shows the result, with the GPU that drew it, and the app's log has it with its numbers as JSON. A phase holds 60 fps if it averages at least 57 frames a second and fewer than 1% of its frames take over 25 ms, the webview-ui spike's rule. Every timing is rounded to whole milliseconds before it is compared, because WebKit gives them that way (webview-ui finding 14). Each phase reports how many clips were on screen. The session stays on screen afterwards, to pan around in; **Esc** goes back.
 
 The check is judged on the maintainers' machines, in WebView2 and WKWebView. `--bridge-check` runs a second a phase and logs it, but never fails on it: CI runners draw in software (#20).
 
@@ -85,7 +85,7 @@ In a browser, the built page with `#benchmark` at the end of its address shows t
 - how long a command takes to show in a frame,
 - the engine commands sent, and in how many batches,
 - the audio output: device, rate, block size, audio threads, whether the engine has settled, late audio callbacks (timed by the app itself, since CoreAudio counts none) and the dropouts the driver reports, if it counts them,
-- the timeline: clips, tracks, missing samples, clips waiting for peaks, the page's work per frame, and whether peaks are built in a worker,
+- the timeline: clips, tracks, missing samples, clips waiting for peaks, the page's work per frame, whether peaks are built in a worker, and the GPU drawing it (WKWebView names every GPU "Apple GPU"),
 - the last timeline benchmark (**B** runs it).
 
 ## Audio settings

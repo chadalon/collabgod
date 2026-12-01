@@ -181,11 +181,13 @@ describe('a run', () => {
       tracks: 16,
       missing: 20,
       peaksOffThread: true,
+      gpu: 'ANGLE (Fake GPU)',
       phases: run.phases,
       holds60: false,
     });
     expect(report).toContain('did NOT hold 60 fps');
     expect(report).toContain('misses');
+    expect(report).toContain('Drawn by ANGLE (Fake GPU)');
   });
 
   it('waits for the peaks before it starts timing, but not for ever', () => {

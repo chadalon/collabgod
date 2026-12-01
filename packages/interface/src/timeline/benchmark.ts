@@ -179,6 +179,8 @@ export interface BenchmarkReport {
   readonly missing: number;
   /** Whether waveform peaks were built off the main thread. */
   readonly peaksOffThread: boolean;
+  /** The GPU that drew it, as the web view names it: WebKit says only "Apple GPU". */
+  readonly gpu: string;
   readonly phases: readonly PhaseResult[];
   /** Every phase held 60 fps. */
   readonly holds60: boolean;
@@ -226,6 +228,7 @@ export function formatReport(report: BenchmarkReport): string {
   const lines = [
     `Timeline benchmark: ${report.holds60 ? 'held 60 fps in every phase' : 'did NOT hold 60 fps in every phase'}`,
     `${report.clips} clips on ${report.tracks} tracks, ${report.missing} missing; peaks built ${report.peaksOffThread ? 'in a worker' : 'on the main thread'}`,
+    `Drawn by ${report.gpu}`,
   ];
   for (const p of report.phases) {
     lines.push(
