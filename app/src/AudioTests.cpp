@@ -725,9 +725,11 @@ namespace collabgod
             TempFolder temp;
             Fixture f (temp.folder);
             f.host->choose ({ SimulatedAudioDeviceType::typeName, "Simulated Output 2", 0.0, 0, 0 });
+            // The host reads the driver's count on a 20 ms timer, which a busy machine can delay
+            // well past a fixed wait (#168), so each check waits until the count shows, or 5 s.
             if (auto* device = f.openDevice())
                 device->setDropouts (3);
-            pumpFor (60);
+            pumpUntil ([&] { return f.host->status().deviceDropouts == 3; });
             r.expect (f.host->status().deviceDropouts == 3,
                       "the driver's dropouts are shown: " + juce::String (f.host->status().deviceDropouts));
 
@@ -737,7 +739,7 @@ namespace collabgod
                 device->setDropouts (0);
                 pumpFor (60);
                 device->setDropouts (2);
-                pumpFor (60);
+                pumpUntil ([&] { return f.host->status().deviceDropouts == 5; });
             }
             r.expect (f.host->status().deviceDropouts == 5, "a count that starts again is added, not lost: "
                                                                 + juce::String (f.host->status().deviceDropouts));
