@@ -12,6 +12,7 @@
 namespace collabgod
 {
     class EngineHost;
+    class EngineProjection;
     struct AudioStatus;
 
     struct HostSettings
@@ -47,12 +48,27 @@ namespace collabgod
         void log (const bridge::LogParams&) override;
         void reportDiagnostics (const bridge::Diagnostics&) override;
         void selfCheckDone (const bridge::SelfCheckReport&) override;
+        bridge::EngineReadback engineReadback() override;
         void probe (const bridge::ProbeCommand&) override;
+        void trackAdd (const bridge::TrackAddCommand&) override;
+        void trackMove (const bridge::TrackMoveCommand&) override;
+        void trackRemove (const bridge::TrackRemoveCommand&) override;
+        void clipAdd (const bridge::ClipAddCommand&) override;
+        void clipSet (const bridge::ClipSetCommand&) override;
+        void clipRemove (const bridge::ClipRemoveCommand&) override;
+        void engineReset (const bridge::EngineResetCommand&) override;
+        void beginCommandBatch() override;
+        void endCommandBatch() override;
 
         /** The audio engine whose output the page lists and chooses, or nullptr: without one
             (the contract tests) the page is told there is no audio output. It must outlive
             this host, or be set back to nullptr first. */
         void setEngine (EngineHost*);
+
+        /** Where the engine commands go, or nullptr: without one (the contract tests) they are
+            counted and do nothing, and the readback is empty. It must outlive this host, or be
+            set back to nullptr first. */
+        void setProjection (EngineProjection* p) { projection = p; }
 
         /** Called with the audio status whenever it changes, once the page has said hello. */
         std::function<void (const bridge::AudioStatus&)> onAudioChanged;
@@ -95,6 +111,7 @@ namespace collabgod
         std::optional<bridge::Diagnostics> diagnostics;
         std::map<juce::String, int> calls;
         EngineHost* engine = nullptr;
+        EngineProjection* projection = nullptr;
 
         JUCE_DECLARE_NON_COPYABLE (BridgeHost)
     };

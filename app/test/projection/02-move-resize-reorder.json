@@ -1,0 +1,178 @@
+{
+  "description": "Clips set whole: a shortened clip keeps its offset into the file (engine-projection finding 3), a clip moves to another track, and tracks move",
+  "commands": [
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t1",
+        "after": ""
+      }
+    },
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t2",
+        "after": "t1"
+      }
+    },
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t3",
+        "after": "t2"
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c1",
+        "trackId": "t1",
+        "start": 0.5,
+        "length": 1,
+        "offset": 0.25,
+        "gainDb": -6,
+        "fadeIn": 0.01,
+        "fadeOut": 0.05,
+        "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "file": "${samples}/a.wav"
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c2",
+        "trackId": "t1",
+        "start": 2,
+        "length": 0.5,
+        "offset": 0,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "file": "${samples}/b.wav"
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c3",
+        "trackId": "t2",
+        "start": 1,
+        "length": 0.75,
+        "offset": 0.1,
+        "gainDb": 3,
+        "fadeIn": 0,
+        "fadeOut": 0.25,
+        "sampleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "file": "${samples}/c.wav"
+      }
+    },
+    {
+      "type": "clipSet",
+      "args": {
+        "id": "c1",
+        "trackId": "t1",
+        "start": 1.5,
+        "length": 0.5,
+        "offset": 0.25,
+        "gainDb": -6,
+        "fadeIn": 0.01,
+        "fadeOut": 0.05
+      }
+    },
+    {
+      "type": "clipSet",
+      "args": {
+        "id": "c2",
+        "trackId": "t2",
+        "start": 0.25,
+        "length": 0.5,
+        "offset": 0,
+        "gainDb": -12,
+        "fadeIn": 0.1,
+        "fadeOut": 0.1
+      }
+    },
+    {
+      "type": "clipSet",
+      "args": {
+        "id": "c3",
+        "trackId": "t2",
+        "start": 1,
+        "length": 0.25,
+        "offset": 0.5,
+        "gainDb": 3,
+        "fadeIn": 0,
+        "fadeOut": 0.05
+      }
+    },
+    {
+      "type": "trackMove",
+      "args": {
+        "id": "t1",
+        "after": "t3"
+      }
+    },
+    {
+      "type": "trackMove",
+      "args": {
+        "id": "t3",
+        "after": ""
+      }
+    }
+  ],
+  "readback": {
+    "tracks": [
+      {
+        "id": "t3",
+        "clips": []
+      },
+      {
+        "id": "t2",
+        "clips": [
+          {
+            "id": "c2",
+            "trackId": "t2",
+            "start": 0.25,
+            "length": 0.5,
+            "offset": 0,
+            "gainDb": -12,
+            "fadeIn": 0.1,
+            "fadeOut": 0.1,
+            "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "file": "${samples}/b.wav"
+          },
+          {
+            "id": "c3",
+            "trackId": "t2",
+            "start": 1,
+            "length": 0.25,
+            "offset": 0.5,
+            "gainDb": 3,
+            "fadeIn": 0,
+            "fadeOut": 0.05,
+            "sampleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "file": "${samples}/c.wav"
+          }
+        ]
+      },
+      {
+        "id": "t1",
+        "clips": [
+          {
+            "id": "c1",
+            "trackId": "t1",
+            "start": 1.5,
+            "length": 0.5,
+            "offset": 0.25,
+            "gainDb": -6,
+            "fadeIn": 0.01,
+            "fadeOut": 0.05,
+            "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "file": "${samples}/a.wav"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,1121 @@
+// CollabGod. Copyright (C) 2026 chadalon and contributors.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// `CollabGod --projection-test` and `--engine-bench` (#29). The engine projection carried
+// out on Tracktion, on simulated sound cards, never the machine's own. Most tests use a
+// sound card the test drives block by block, so the playhead moves only when a test says,
+// and what played can be recorded and measured sample by sample.
+
+#include "EngineProjectionTests.h"
+
+#include "BridgeHost.h"
+#include "EngineHost.h"
+#include "EngineProjection.h"
+#include "Log.h"
+#include "SimulatedAudio.h"
+
+#include <algorithm>
+#include <iostream>
+#include <thread>
+
+namespace te = tracktion;
+
+namespace collabgod
+{
+    namespace
+    {
+        struct Results
+        {
+            int passed = 0;
+            int failed = 0;
+
+            bool expect (bool condition, const juce::String& what)
+            {
+                if (condition)
+                    ++passed;
+                else
+                {
+                    ++failed;
+                    std::cout << "FAIL " << what << std::endl;
+                }
+                return condition;
+            }
+        };
+
+        void say (const juce::String& line)
+        {
+            std::cout << line << std::endl;
+        }
+
+        struct TempFolder
+        {
+            TempFolder() : folder (juce::File::createTempFile ("collabgod-projection-test"))
+            {
+                folder.createDirectory();
+            }
+            ~TempFolder() { folder.deleteRecursively(); }
+            TempFolder (const TempFolder&) = delete;
+            TempFolder& operator= (const TempFolder&) = delete;
+            TempFolder (TempFolder&&) = delete;
+            TempFolder& operator= (TempFolder&&) = delete;
+            juce::File folder;
+        };
+
+        bool pumpUntil (const std::function<bool()>& done, int timeoutMs = 5000)
+        {
+            const auto end = juce::Time::getMillisecondCounter() + static_cast<juce::uint32> (timeoutMs);
+            while (! done())
+            {
+                if (juce::Time::getMillisecondCounter() > end)
+                    return false;
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            }
+            return true;
+        }
+
+        void pumpFor (int ms)
+        {
+            pumpUntil ([] { return false; }, ms);
+        }
+
+        constexpr double sampleRate = 44100.0;
+        constexpr int block = 441; // the simulated device's default: 10 ms
+
+        /** A stereo 24-bit file of `seconds` made of `sample (index)`, in the given format. */
+        juce::File writeAudio (const juce::File& file, double seconds, const std::function<float (int)>& sample,
+                               juce::AudioFormat& format, int bits = 24)
+        {
+            const auto n = static_cast<int> (seconds * sampleRate);
+            juce::AudioBuffer<float> buffer (2, n);
+            for (int i = 0; i < n; ++i)
+            {
+                const auto v = sample (i);
+                buffer.setSample (0, i, v);
+                buffer.setSample (1, i, v);
+            }
+
+            file.deleteFile();
+            std::unique_ptr<juce::OutputStream> out = std::make_unique<juce::FileOutputStream> (file);
+            const auto writer = format.createWriterFor (out, juce::AudioFormatWriterOptions()
+                                                                 .withSampleRate (sampleRate)
+                                                                 .withNumChannels (2)
+                                                                 .withBitsPerSample (bits)
+                                                                 .withQualityOptionIndex (5));
+            if (writer != nullptr)
+                writer->writeFromAudioSampleBuffer (buffer, 0, n);
+            return file;
+        }
+
+        juce::File writeWav (const juce::File& file, double seconds, const std::function<float (int)>& sample)
+        {
+            juce::WavAudioFormat wav;
+            return writeAudio (file, seconds, sample, wav);
+        }
+
+        juce::File writeTone (const juce::File& file, double hz, double seconds = 2.0, float level = 0.25f)
+        {
+            return writeWav (file, seconds,
+                             [hz, level] (int i)
+                             {
+                                 return level
+                                        * static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * hz
+                                                                        * static_cast<double> (i) / sampleRate));
+                             });
+        }
+
+        //==============================================================================
+        /** An engine on a simulated sound card, its projection, and the bridge's side, as the app has them. */
+        struct Fixture
+        {
+            explicit Fixture (const juce::File& folder,
+                              SimulatedAudioDeviceType::Clock clock = SimulatedAudioDeviceType::Clock::manual)
+            {
+                auto t = std::make_unique<SimulatedAudioDeviceType> (clock);
+                type = t.get();
+                EngineHost::Options options;
+                options.settingsFolder = folder.getChildFile ("settings");
+                options.systemDevices = false;
+                options.extraTypes.push_back (std::move (t));
+                options.watchForStalls = clock == SimulatedAudioDeviceType::Clock::realTime;
+                host = std::make_unique<EngineHost> (std::move (options));
+                projection = std::make_unique<EngineProjection> (*host);
+                bridge = std::make_unique<BridgeHost> (HostSettings {});
+                bridge->setProjection (projection.get());
+            }
+
+            ~Fixture()
+            {
+                host->getEdit().getTransport().stop (false, false);
+                bridge.reset();
+                projection.reset();
+                host.reset();
+            }
+
+            Fixture (const Fixture&) = delete;
+            Fixture& operator= (const Fixture&) = delete;
+            Fixture (Fixture&&) = delete;
+            Fixture& operator= (Fixture&&) = delete;
+
+            SimulatedAudioDevice* device() const
+            {
+                if (auto* d = host->getDeviceManager().getCurrentAudioDevice())
+                    return type->findOpenDevice (d->getName());
+                return nullptr;
+            }
+
+            /** Renders blocks on a thread of its own, as a driver would, then lets the message
+                thread run its timers: the projection ends fades on one. */
+            void render (int blocks) const
+            {
+                if (auto* d = device())
+                {
+                    std::thread audio ([d, blocks] { d->render (blocks); });
+                    audio.join();
+                }
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+            }
+
+            /** Renders in steps of a few blocks, letting timers run between, as real time would. */
+            void play (int blocks) const
+            {
+                for (int done = 0; done < blocks; done += 4)
+                {
+                    render (std::min (4, blocks - done));
+                    pumpFor (2);
+                }
+            }
+
+            /** Records the next `blocks` blocks, playing them as `play` does. */
+            juce::AudioBuffer<float> record (int blocks) const
+            {
+                auto* d = device();
+                if (d == nullptr)
+                    return {};
+                d->startRecording (blocks * block);
+                play (blocks);
+                return d->getRecording();
+            }
+
+            bool start (double fromSeconds)
+            {
+                pumpUntil ([this] { return host->isSettled(); }, 8000);
+                auto& transport = host->getEdit().getTransport();
+                transport.setPosition (te::TimePosition::fromSeconds (fromSeconds));
+                transport.play (false);
+                pumpUntil ([&] { return transport.isPlaying(); }, 3000);
+                // Past the first graph and the first file reads.
+                render (2);
+                return transport.isPlaying();
+            }
+
+            void stop() const { host->getEdit().getTransport().stop (false, false); }
+
+            /** Runs commands as one batch through the bridge's side, as the page's batch arrives. */
+            juce::var batch (const juce::var& commands) const
+            {
+                auto* params = new juce::DynamicObject();
+                params->setProperty ("commands", commands);
+                return bridge::dispatch (*bridge, bridge::commandBatchFunction, { juce::var (params) });
+            }
+
+            /** Runs C++ calls on the projection as one batch. */
+            void batch (const std::function<void (EngineProjection&)>& fn) const
+            {
+                projection->beginBatch();
+                try
+                {
+                    fn (*projection);
+                }
+                catch (const EngineProjection::Refusal& e)
+                {
+                    projection->endBatch();
+                    throw;
+                }
+                projection->endBatch();
+            }
+
+            SimulatedAudioDeviceType* type = nullptr; // owned by the device manager
+            std::unique_ptr<EngineHost> host;
+            std::unique_ptr<EngineProjection> projection;
+            std::unique_ptr<BridgeHost> bridge;
+        };
+
+        //==============================================================================
+        // Comparing a readback with what an example expects.
+
+        bool sameTime (double a, double b)
+        {
+            return std::abs (a - b) <= 1e-6;
+        }
+
+        /** The first way the readback differs from `expected` (an example's readback), or empty. */
+        juce::String difference (const bridge::EngineReadback& actual, const juce::var& expected)
+        {
+            const auto* tracks = expected["tracks"].getArray();
+            if (tracks == nullptr)
+                return "the example has no tracks";
+
+            juce::StringArray actualIds, expectedIds;
+            for (const auto& t : actual.tracks)
+                actualIds.add (t.id);
+            for (const auto& t : *tracks)
+                expectedIds.add (t["id"].toString());
+            if (actualIds != expectedIds)
+                return "tracks [" + actualIds.joinIntoString (", ") + "], expected ["
+                       + expectedIds.joinIntoString (", ") + "]";
+
+            for (std::size_t i = 0; i < actual.tracks.size(); ++i)
+            {
+                const auto& track = actual.tracks[i];
+                const auto* clips = (*tracks)[static_cast<int> (i)]["clips"].getArray();
+                if (clips == nullptr || static_cast<int> (track.clips.size()) != clips->size())
+                    return "track " + track.id + " has " + juce::String (track.clips.size()) + " clips, expected "
+                           + juce::String (clips == nullptr ? 0 : clips->size());
+
+                for (std::size_t j = 0; j < track.clips.size(); ++j)
+                {
+                    const auto& c = track.clips[j];
+                    const auto& e = (*clips)[static_cast<int> (j)];
+                    const auto expectedFile = juce::File (e["file"].toString()).getFullPathName();
+                    const bool same = c.id == e["id"].toString() && c.trackId == e["trackId"].toString()
+                                      && sameTime (c.start, e["start"]) && sameTime (c.length, e["length"])
+                                      && sameTime (c.offset, e["offset"])
+                                      && std::abs (c.gainDb - static_cast<double> (e["gainDb"])) <= 1e-4
+                                      && sameTime (c.fadeIn, e["fadeIn"]) && sameTime (c.fadeOut, e["fadeOut"])
+                                      && c.sampleHash == e["sampleHash"].toString() && c.file == expectedFile;
+                    if (! same)
+                        return "clip " + c.id + " reads back as " + juce::String (c.start) + " s + "
+                               + juce::String (c.length) + " s, offset " + juce::String (c.offset) + ", "
+                               + juce::String (c.gainDb) + " dB, fades " + juce::String (c.fadeIn) + "/"
+                               + juce::String (c.fadeOut) + ", " + c.file + "; expected "
+                               + juce::JSON::toString (e, true);
+                    if (! c.playable)
+                        return "clip " + c.id + " is not playable: " + c.file;
+                }
+            }
+            return {};
+        }
+
+        bool equal (const bridge::EngineReadback& a, const bridge::EngineReadback& b)
+        {
+            return a.tracks == b.tracks;
+        }
+
+        //==============================================================================
+        void testExamples (Results& r)
+        {
+            say ("The examples shared with the page's tests, on Tracktion");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            const auto samples = temp.folder.getChildFile ("samples");
+            samples.createDirectory();
+            writeTone (samples.getChildFile ("a.wav"), 220.0);
+            writeTone (samples.getChildFile ("b.wav"), 330.0);
+            writeTone (samples.getChildFile ("c.wav"), 440.0);
+
+            const juce::File folder (COLLABGOD_PROJECTION_EXAMPLES_DIR);
+            auto files = folder.findChildFiles (juce::File::findFiles, false, "*.json");
+            files.sort();
+            r.expect (files.size() >= 7, "the examples are in " + folder.getFullPathName());
+
+            // `${samples}/` stands for the samples folder, in this platform's form, written as JSON.
+            const auto prefix = (samples.getFullPathName() + juce::File::getSeparatorString()).replace ("\\", "\\\\");
+
+            const auto clear = [&]
+            {
+                f.batch (juce::JSON::parse (R"([{"type":"engineReset","args":{"reason":"next example"}}])"));
+                f.projection->finishFades();
+            };
+
+            for (const auto& file : files)
+            {
+                const auto example = juce::JSON::parse (file.loadFileAsString().replace ("${samples}/", prefix));
+                const auto name = file.getFileName();
+                clear();
+
+                if (example.hasProperty ("commands"))
+                {
+                    const auto answer = f.batch (example["commands"]);
+                    const bool refused = example.hasProperty ("failedAt");
+                    r.expect (static_cast<bool> (answer["ok"]) != refused,
+                              name + ": the batch is " + (refused ? "refused" : "carried out") + ": "
+                                  + juce::JSON::toString (answer, true));
+                    const auto diff = difference (f.bridge->engineReadback(), example["readback"]);
+                    r.expect (diff.isEmpty(), name + ": " + diff);
+                }
+
+                if (example.hasProperty ("refusals"))
+                {
+                    f.batch (example["setup"]);
+                    for (const auto& refusal : *example["refusals"].getArray())
+                    {
+                        const auto answer = f.batch (refusal["commands"]);
+                        const auto what = refusal["what"].toString();
+                        r.expect (! static_cast<bool> (answer["ok"]),
+                                  name + ": " + what + " is refused: " + juce::JSON::toString (answer, true));
+                        const auto diff = difference (f.bridge->engineReadback(), example["readback"]);
+                        r.expect (diff.isEmpty(), name + ": " + what + " changes nothing: " + diff);
+                    }
+                }
+
+                if (example.hasProperty ("batches"))
+                {
+                    int refused = 0;
+                    for (const auto& batch : *example["batches"].getArray())
+                        if (! static_cast<bool> (f.batch (batch)["ok"]))
+                            ++refused;
+                    r.expect (refused == 0, name + ": every batch is carried out; refused " + juce::String (refused));
+                    const auto incremental = f.bridge->engineReadback();
+                    auto diff = difference (incremental, example["readback"]);
+                    r.expect (diff.isEmpty(), name + ", batch by batch: " + diff);
+
+                    // The other way to the same engine: empty it and send the session again.
+                    r.expect (static_cast<bool> (f.batch (example["rebuild"])["ok"]),
+                              name + ": the rebuild is carried out");
+                    const auto rebuilt = f.bridge->engineReadback();
+                    diff = difference (rebuilt, example["readback"]);
+                    r.expect (diff.isEmpty(), name + ", rebuilt from nothing: " + diff);
+                    r.expect (equal (incremental, rebuilt), name + ": both ways read back exactly the same");
+                    say ("  " + name + ": " + juce::String (example["batches"].size()) + " batches, then rebuilt: "
+                         + juce::String (incremental.tracks.size()) + " tracks read back the same both ways");
+                }
+            }
+
+            // Every clip plays with proxies off: Tracktion's WaveNodeRealTime (finding 4).
+            clear();
+            f.batch (juce::JSON::parse (folder.getChildFile ("01-add-tracks-and-clips.json")
+                                            .loadFileAsString()
+                                            .replace ("${samples}/", prefix))["commands"]);
+            bool proxiesOff = true;
+            int counted = 0;
+            for (auto* track : te::getAudioTracks (f.host->getEdit()))
+                for (auto* clip : track->getClips())
+                    if (auto* audio = dynamic_cast<te::AudioClipBase*> (clip))
+                    {
+                        ++counted;
+                        proxiesOff = proxiesOff && ! audio->canUseProxy();
+                    }
+            r.expect (counted == 3 && proxiesOff, "every clip has proxies off, so it plays with WaveNodeRealTime");
+        }
+
+        //==============================================================================
+        float rms (const juce::AudioBuffer<float>& b, int from, int to)
+        {
+            from = juce::jlimit (0, b.getNumSamples(), from);
+            to = juce::jlimit (from, b.getNumSamples(), to);
+            return to > from ? b.getRMSLevel (0, from, to - from) : 0.0f;
+        }
+
+        float largestStep (const juce::AudioBuffer<float>& b, int from, int to)
+        {
+            float step = 0.0f;
+            for (int ch = 0; ch < b.getNumChannels(); ++ch)
+                for (int i = std::max (1, from); i < std::min (to, b.getNumSamples()); ++i)
+                    step = std::max (step, std::abs (b.getSample (ch, i) - b.getSample (ch, i - 1)));
+            return step;
+        }
+
+        double playhead (const Fixture& f)
+        {
+            auto* context = f.host->getEdit().getCurrentPlaybackContext();
+            return context != nullptr ? context->getPosition().inSeconds() : 0.0;
+        }
+
+        juce::var commands (const juce::String& json)
+        {
+            return juce::JSON::parse (json);
+        }
+
+        juce::String fileJson (const juce::File& file)
+        {
+            return juce::JSON::toString (file.getFullPathName());
+        }
+
+        //==============================================================================
+        void testBothWaysSoundTheSame (Results& r)
+        {
+            say ("Sent batch by batch, or rebuilt from nothing: the same sound");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            const auto samples = temp.folder.getChildFile ("samples");
+            samples.createDirectory();
+            writeTone (samples.getChildFile ("a.wav"), 220.0);
+            writeTone (samples.getChildFile ("b.wav"), 330.0);
+            writeTone (samples.getChildFile ("c.wav"), 440.0);
+            const auto prefix = (samples.getFullPathName() + juce::File::getSeparatorString()).replace ("\\", "\\\\");
+            const auto example = juce::JSON::parse (juce::File (COLLABGOD_PROJECTION_EXAMPLES_DIR)
+                                                        .getChildFile ("07-random-edits.json")
+                                                        .loadFileAsString()
+                                                        .replace ("${samples}/", prefix));
+            if (! r.expect (example["batches"].isArray(), "07-random-edits.json is there"))
+                return;
+
+            for (const auto& batch : *example["batches"].getArray())
+                f.batch (batch);
+
+            // Rendered offline, which waits for every file read: played live, a read the file
+            // cache cannot answer at once leaves the clip silent for that block instead
+            // (finding 4), so two live runs differ wherever the cache was slow.
+            const auto render = [&] (const juce::String& name)
+            {
+                const auto file = temp.folder.getChildFile (name + ".wav");
+                te::Renderer::renderToFile (f.host->getEdit(), file, false);
+                juce::AudioFormatManager formats;
+                formats.registerBasicFormats();
+                juce::AudioBuffer<float> heard;
+                if (const std::unique_ptr<juce::AudioFormatReader> reader { formats.createReaderFor (file) })
+                {
+                    heard.setSize (static_cast<int> (reader->numChannels), static_cast<int> (reader->lengthInSamples));
+                    reader->read (&heard, 0, heard.getNumSamples(), 0, true, true);
+                }
+                return heard;
+            };
+            const auto incremental = render ("incremental");
+
+            f.batch (example["rebuild"]);
+            f.projection->finishFades();
+            const auto rebuilt = render ("rebuilt");
+
+            float most = 0.0f, loudest = 0.0f;
+            for (int i = 0; i < std::min (incremental.getNumSamples(), rebuilt.getNumSamples()); ++i)
+            {
+                most = std::max (most, std::abs (incremental.getSample (0, i) - rebuilt.getSample (0, i)));
+                loudest = std::max (loudest, std::abs (incremental.getSample (0, i)));
+            }
+            r.expect (incremental.getNumSamples() > 0 && incremental.getNumSamples() == rebuilt.getNumSamples(),
+                      "both render the same length");
+            say ("  rendered offline, " + juce::String (incremental.getNumSamples() / sampleRate, 1)
+                 + " s each, loudest sample " + juce::String (loudest, 3) + ", largest difference "
+                 + juce::String (most, 7));
+            r.expect (loudest > 0.01f, "the session makes sound");
+            r.expect (most < 1e-4f,
+                      "the two engines play the same samples: largest difference " + juce::String (most, 7));
+        }
+
+        //==============================================================================
+        void testEditsWhilePlaying (Results& r)
+        {
+            say ("Edits while playing are heard where they now are, and only there");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            const auto tone = fileJson (writeTone (temp.folder.getChildFile ("tone.wav"), 440.0));
+            const auto hash = juce::String::repeatedString ("a", 64);
+
+            f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}},
+                {"type":"clipAdd","args":{"id":"moved","trackId":"t1","start":2,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                               + hash + R"(","file":)" + tone + R"(}},
+                {"type":"clipAdd","args":{"id":"removed","trackId":"t1","start":3,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                               + hash + R"(","file":)" + tone + R"(}}])"));
+
+            if (! r.expect (f.start (1.0), "plays"))
+                return;
+            f.play (5);
+
+            // Half a second or more before the playhead gets there: a move to another track and
+            // a later time, a removal, and a new clip on a new track.
+            const auto answer = f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t2","after":"t1"}},
+                {"type":"clipSet","args":{"id":"moved","trackId":"t2","start":4,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0}},
+                {"type":"clipRemove","args":{"id":"removed"}},
+                {"type":"clipAdd","args":{"id":"added","trackId":"t2","start":2.5,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                                                   + hash + R"(","file":)" + tone + R"(}}])"));
+            r.expect (static_cast<bool> (answer["ok"]), "the batch is carried out");
+
+            const auto t0 = playhead (f);
+            const auto heard = f.record (400);
+            const auto at = [&] (double seconds) { return static_cast<int> ((seconds - t0) * sampleRate); };
+            const auto level = [&] (double from, double to) { return rms (heard, at (from + 0.02), at (to - 0.02)); };
+
+            const auto where = level (2.0, 2.5), added = level (2.5, 3.0), removed = level (3.0, 3.5),
+                       moved = level (4.0, 4.5);
+            say ("  RMS where the moved clip was " + juce::String (where, 5) + ", the added clip "
+                 + juce::String (added, 4) + ", where the removed clip was " + juce::String (removed, 5)
+                 + ", where the moved clip is now " + juce::String (moved, 4));
+            r.expect (moved > 0.05f && added > 0.05f, "the moved and added clips are heard where they are now");
+            r.expect (where < 1e-4f && removed < 1e-4f, "nothing is heard where the moved and removed clips were");
+            r.expect (f.projection->stats().fades == 0, "edits ahead of the playhead need no fades");
+            f.stop();
+        }
+
+        //==============================================================================
+        /** One edit to a clip the playhead is inside, and what the output did across it. */
+        struct Cut
+        {
+            float jump = 0.0f; ///< how far the output moved from before the edit to after it
+            float step = 0.0f; ///< the largest change between two samples after the edit
+            float natural = 0.0f; ///< the largest before it: the signal's own
+            float after = 0.0f; ///< the level at the end
+            juce::int64 fades = 0;
+            bool readsBack = false; ///< once the fades were done, the readback had the values sent
+            bool done = false; ///< no fades left at the end
+            bool stopped = false; ///< the transport stopped by itself on the way (#101)
+        };
+
+        Cut cutWhilePlaying (Fixture& f, const juce::File& ramp, const juce::String& edit,
+                             const std::function<bool (const bridge::EngineReadback&)>& expected)
+        {
+            const auto hash = juce::String::repeatedString ("b", 64);
+            f.stop();
+            f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}}])"));
+            f.projection->finishFades();
+            f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}},
+                {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                               + hash + R"(","file":)" + fileJson (ramp) + R"(}}])"));
+
+            Cut cut;
+            if (! f.start (1.0))
+                return cut;
+            f.play (8);
+            const auto fadesBefore = f.projection->stats().fades;
+
+            auto* d = f.device();
+            d->startRecording (80 * block);
+            f.render (10);
+            const int editAt = 10 * block;
+            f.batch (commands (edit));
+            f.play (70);
+            const auto heard = d->getRecording();
+            cut.stopped = ! f.host->getEdit().getTransport().isPlaying();
+
+            const auto level = [&] (int at)
+            { return heard.getSample (0, juce::jlimit (0, heard.getNumSamples() - 1, at)); };
+            cut.natural = largestStep (heard, 1, editAt);
+            cut.step = largestStep (heard, editAt, heard.getNumSamples());
+            cut.jump = std::abs (level (editAt - 1) - level (heard.getNumSamples() - 1));
+            cut.after = std::abs (level (heard.getNumSamples() - 1));
+            cut.fades = f.projection->stats().fades - fadesBefore;
+            f.play (30);
+            cut.done = f.projection->fading() == 0;
+            cut.readsBack = expected (f.bridge->engineReadback());
+            f.stop();
+            return cut;
+        }
+
+        /** Tracktion stops the transport by itself around its first MIDI device scan, a few seconds
+            after the engine starts (#101, docs/realtime.md). A case it lands in says nothing about
+            fades, so it is run again. */
+        Cut cutWhilePlayingUnstopped (Fixture& f, const juce::File& ramp, const juce::String& edit,
+                                      const std::function<bool (const bridge::EngineReadback&)>& expected)
+        {
+            auto cut = cutWhilePlaying (f, ramp, edit, expected);
+            for (int tries = 1; cut.stopped && tries < 3; ++tries)
+            {
+                say ("  (the transport stopped by itself, #101; again)");
+                cut = cutWhilePlaying (f, ramp, edit, expected);
+            }
+            return cut;
+        }
+
+        void testFadesOnEdits (Results& r)
+        {
+            say ("An edit to a clip while it sounds fades it out and in, never cuts it (engine-projection finding 8)");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+
+            // A slow ramp, so its own steps are tiny and any cut shows as a step of its own.
+            constexpr double seconds = 4.0;
+            const auto ramp = writeWav (temp.folder.getChildFile ("ramp.wav"), seconds, [] (int i)
+                                        { return 0.2f + 0.6f * static_cast<float> (i) / (4.0f * 44100.0f); });
+
+            const auto clip = [] (const bridge::EngineReadback& rb) -> const bridge::EngineClipState*
+            {
+                for (const auto& t : rb.tracks)
+                    for (const auto& c : t.clips)
+                        if (c.id == "c")
+                            return &c;
+                return nullptr;
+            };
+            const auto noClip = [&] (const bridge::EngineReadback& rb) { return clip (rb) == nullptr; };
+
+            struct Case
+            {
+                juce::String name, edit;
+                std::function<bool (const bridge::EngineReadback&)> expected;
+                bool silentAfter = false;
+            };
+
+            const std::vector<Case> cases {
+                { "trimmed from the left by 1.5 s, so other audio is under the playhead",
+                  R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":2.5,"offset":1.5,"gainDb":0,"fadeIn":0,"fadeOut":0}}])",
+                  [&] (const bridge::EngineReadback& rb)
+                  {
+                      const auto* c = clip (rb);
+                      return c != nullptr && sameTime (c->start, 0.0) && sameTime (c->length, 2.5)
+                             && sameTime (c->offset, 1.5) && sameTime (c->fadeIn, 0.0);
+                  } },
+                { "moved a second earlier",
+                  R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":3,"offset":1,"gainDb":0,"fadeIn":0,"fadeOut":0}}])",
+                  [&] (const bridge::EngineReadback& rb)
+                  {
+                      const auto* c = clip (rb);
+                      return c != nullptr && sameTime (c->length, 3.0) && sameTime (c->offset, 1.0);
+                  } },
+                { "turned down 12 dB",
+                  R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":-12,"fadeIn":0,"fadeOut":0}}])",
+                  [&] (const bridge::EngineReadback& rb)
+                  {
+                      const auto* c = clip (rb);
+                      return c != nullptr && sameTime (c->start, 0.0) && std::abs (c->gainDb + 12.0) < 1e-4;
+                  } },
+                { "trimmed from the right to before the playhead",
+                  R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0}}])",
+                  [&] (const bridge::EngineReadback& rb)
+                  {
+                      const auto* c = clip (rb);
+                      return c != nullptr && sameTime (c->length, 0.5);
+                  },
+                  true },
+                { "removed", R"([{"type":"clipRemove","args":{"id":"c"}}])", noClip, true },
+                { "removed with its track", R"([{"type":"trackRemove","args":{"id":"t1"}}])", noClip, true },
+                { "moved to a new track",
+                  R"([{"type":"trackAdd","args":{"id":"t2","after":""}},{"type":"clipSet","args":{"id":"c","trackId":"t2","start":0.25,"length":4,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0}}])",
+                  [&] (const bridge::EngineReadback& rb)
+                  {
+                      const auto* c = clip (rb);
+                      return c != nullptr && c->trackId == "t2" && sameTime (c->start, 0.25);
+                  } },
+            };
+
+            for (const auto& c : cases)
+            {
+                const auto cut = cutWhilePlayingUnstopped (f, ramp, c.edit, c.expected);
+                say ("  " + c.name + ": the output moved by " + juce::String (cut.jump, 4)
+                     + "; largest step after the edit " + juce::String (cut.step, 5) + " (the ramp's own "
+                     + juce::String (cut.natural, 5) + "); " + juce::String (cut.fades) + " fades");
+                r.expect (cut.jump > 0.02f, c.name + ": the edit changed what plays by enough to hear a cut");
+                r.expect (cut.step < cut.jump / 10.0f,
+                          c.name + ": no cut, the largest step is under a tenth of the change: "
+                              + juce::String (cut.step, 5));
+                r.expect (cut.fades > 0, c.name + ": it was faded");
+                if (c.silentAfter)
+                    r.expect (cut.after < 1e-4f, c.name + ": silent once faded out");
+                r.expect (cut.done, c.name + ": the fades end once the playhead is past them");
+                r.expect (cut.readsBack, c.name + ": the readback has the values sent, during the fade and after");
+            }
+
+            // A clip added under the playhead fades in.
+            {
+                const auto hash = juce::String::repeatedString ("b", 64);
+                const auto cut = cutWhilePlayingUnstopped (
+                    f, ramp,
+                    R"([{"type":"clipAdd","args":{"id":"d","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                        + hash + R"(","file":)" + fileJson (ramp) + R"(}}])",
+                    [] (const bridge::EngineReadback& rb)
+                    { return ! rb.tracks.empty() && rb.tracks[0].clips.size() == 2; });
+                say ("  added under the playhead: the output moved by " + juce::String (cut.jump, 4) + "; largest step "
+                     + juce::String (cut.step, 5));
+                r.expect (cut.jump > 0.02f && cut.step < cut.jump / 10.0f, "a clip added under the playhead fades in");
+                r.expect (cut.readsBack && cut.done, "and reads back whole once it has");
+            }
+
+            // Rebuilt from nothing while it plays: the same sound, no step at all.
+            {
+                const auto hash = juce::String::repeatedString ("b", 64);
+                const auto cut = cutWhilePlayingUnstopped (
+                    f, ramp,
+                    R"([{"type":"engineReset","args":{"reason":"test"}},{"type":"trackAdd","args":{"id":"t1","after":""}},
+                        {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                        + hash + R"(","file":)" + fileJson (ramp) + R"(}}])",
+                    [&] (const bridge::EngineReadback& rb)
+                    { return clip (rb) != nullptr && sameTime (clip (rb)->start, 0.0); });
+                say ("  rebuilt from nothing while playing: largest step " + juce::String (cut.step, 5)
+                     + " (the ramp's own " + juce::String (cut.natural, 5) + ")");
+                r.expect (cut.step < 0.01f, "rebuilding the engine while it plays makes no step");
+            }
+
+            // An edit to a clip the playhead is not near is made at once, with no fade.
+            {
+                const auto hash = juce::String::repeatedString ("b", 64);
+                f.stop();
+                f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}}])"));
+                f.projection->finishFades();
+                f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}},
+                    {"type":"clipAdd","args":{"id":"far","trackId":"t1","start":3,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                                   + hash + R"(","file":)" + fileJson (ramp) + R"(}}])"));
+                f.start (0.5);
+                const auto before = f.projection->stats().fades;
+                f.batch (commands (
+                    R"([{"type":"clipSet","args":{"id":"far","trackId":"t1","start":3.5,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0}}])"));
+                r.expect (f.projection->stats().fades == before && f.projection->fading() == 0,
+                          "an edit far from the playhead is not faded");
+                f.stop();
+            }
+        }
+
+        //==============================================================================
+        void testHeadroom (Results& r)
+        {
+            say ("The mix has headroom (engine-projection finding 11)");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            const auto full =
+                fileJson (writeWav (temp.folder.getChildFile ("full.wav"), 2.0, [] (int) { return 1.0f; }));
+            const auto hash = juce::String::repeatedString ("c", 64);
+            f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}},
+                {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                               + hash + R"(","file":)" + full + R"(}}])"));
+
+            const auto master = f.host->getEdit().getMasterVolumePlugin();
+            r.expect (master != nullptr && std::abs (master->getVolumeDb() - EngineProjection::headroomDb) < 0.01f,
+                      "the master volume parameter is at the headroom");
+
+            f.start (0.5);
+            f.play (30);
+            const auto heard = f.record (20);
+            float peak = 0.0f;
+            for (int ch = 0; ch < heard.getNumChannels(); ++ch)
+                peak = std::max (peak, heard.getMagnitude (ch, 0, heard.getNumSamples()));
+            const auto db = juce::Decibels::gainToDecibels (peak);
+            say ("  a full-scale clip on a track at 0 dB peaks at " + juce::String (db, 2) + " dBFS");
+            r.expect (std::abs (db - EngineProjection::headroomDb) < 0.1f,
+                      "a full-scale clip comes out at the headroom");
+            f.stop();
+        }
+
+        //==============================================================================
+        void testFilesThatCannotBeRead (Results& r)
+        {
+            say ("A clip whose file cannot be read is silent and reads back as not playable; the rest plays");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            const auto tone = fileJson (writeTone (temp.folder.getChildFile ("tone.wav"), 330.0));
+            const auto gone = fileJson (temp.folder.getChildFile ("not-here.wav"));
+            const auto hash = juce::String::repeatedString ("d", 64);
+
+            const auto answer = f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}},
+                {"type":"clipAdd","args":{"id":"here","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                                                   + hash + R"(","file":)" + tone + R"(}},
+                {"type":"clipAdd","args":{"id":"gone","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                                                   + hash + R"(","file":)" + gone + R"(}}])"));
+            r.expect (static_cast<bool> (answer["ok"]), "a file that cannot be read does not refuse the batch");
+
+            const auto rb = f.bridge->engineReadback();
+            bool herePlayable = false, goneUnplayable = false;
+            for (const auto& t : rb.tracks)
+                for (const auto& c : t.clips)
+                {
+                    herePlayable = herePlayable || (c.id == "here" && c.playable);
+                    goneUnplayable = goneUnplayable || (c.id == "gone" && ! c.playable);
+                }
+            r.expect (herePlayable && goneUnplayable, "the readback says which clip can play");
+
+            f.start (0.5);
+            const auto heard = f.record (20);
+            r.expect (rms (heard, 0, heard.getNumSamples()) > 0.02f, "the clip whose file is here plays");
+            f.stop();
+
+            const auto relative = f.batch (commands (
+                R"([{"type":"clipAdd","args":{"id":"rel","trackId":"t1","start":0,"length":1,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                + hash + R"(","file":"samples/kick.wav"}}])"));
+            r.expect (! static_cast<bool> (relative["ok"]) && relative["error"].toString().contains ("absolute"),
+                      "a path that is not absolute is refused: " + relative["error"].toString());
+            r.expect (f.projection->stats().refused == 1 && f.projection->stats().lastRefusal.contains ("absolute"),
+                      "and counted, with why");
+        }
+    }
+
+    int runProjectionTests()
+    {
+        Results r;
+        testExamples (r);
+        testBothWaysSoundTheSame (r);
+        testEditsWhilePlaying (r);
+        testFadesOnEdits (r);
+        testHeadroom (r);
+        testFilesThatCannotBeRead (r);
+
+        std::cout << (r.failed == 0 ? "PASS" : "FAILED") << ": " << r.passed << " passed, " << r.failed << " failed"
+                  << std::endl;
+        return r.failed == 0 ? 0 : 1;
+    }
+
+    //==============================================================================
+    namespace
+    {
+        juce::String ms (double v)
+        {
+            return juce::String (v, v < 10.0 ? 2 : 1);
+        }
+
+        double median (std::vector<double> v)
+        {
+            if (v.empty())
+                return 0.0;
+            std::sort (v.begin(), v.end());
+            return v[v.size() / 2];
+        }
+
+        double largest (const std::vector<double>& v)
+        {
+            return v.empty() ? 0.0 : *std::max_element (v.begin(), v.end());
+        }
+
+        /** A clip as a command, at random on one of `tracks` tracks within `seconds`. */
+        juce::var randomClip (juce::Random& random, int index, int tracks, double seconds,
+                              const juce::Array<juce::File>& files)
+        {
+            auto* args = new juce::DynamicObject();
+            args->setProperty ("id", "c" + juce::String (index));
+            args->setProperty ("trackId", "t" + juce::String (random.nextInt (tracks)));
+            args->setProperty ("start", random.nextDouble() * seconds);
+            args->setProperty ("length", 0.2 + random.nextDouble() * 1.3);
+            args->setProperty ("offset", 0.0);
+            args->setProperty ("gainDb", -12.0);
+            args->setProperty ("fadeIn", 0.0);
+            args->setProperty ("fadeOut", 0.0);
+            args->setProperty ("sampleHash", juce::String::repeatedString ("e", 64));
+            args->setProperty ("file", files[random.nextInt (files.size())].getFullPathName());
+            auto* command = new juce::DynamicObject();
+            command->setProperty ("type", "clipAdd");
+            command->setProperty ("args", juce::var (args));
+            return juce::var (command);
+        }
+
+        juce::var trackAddCommand (int index)
+        {
+            auto* args = new juce::DynamicObject();
+            args->setProperty ("id", "t" + juce::String (index));
+            args->setProperty ("after", index == 0 ? juce::String() : "t" + juce::String (index - 1));
+            auto* command = new juce::DynamicObject();
+            command->setProperty ("type", "trackAdd");
+            command->setProperty ("args", juce::var (args));
+            return juce::var (command);
+        }
+
+        /** What an edit costs as the session grows, playing in real time (finding 6). */
+        void benchRebuilds (const juce::File& folder)
+        {
+            say ("## Graph rebuilds while playing\n");
+            say ("A simulated sound card in real time (44.1 kHz, 441 samples), one audio thread, proxies off. Each "
+                 "session is built in one batch on 50 tracks; then 20 moves of one clip each, each its own batch, away "
+                 "from the playhead.\n");
+            say ("| Clips | Build in one batch: apply, then rebuild | One move: apply | One move: rebuild (max) | "
+                 "Readback | "
+                 "Late callbacks |");
+            say ("| --- | --- | --- | --- | --- | --- |");
+
+            Fixture f (folder, SimulatedAudioDeviceType::Clock::realTime);
+            juce::Array<juce::File> files;
+            for (int i = 0; i < 8; ++i)
+                files.add (
+                    writeTone (folder.getChildFile ("tone-" + juce::String (i) + ".wav"), 110.0 * (1 + i), 1.5, 0.1f));
+
+            pumpUntil ([&] { return f.host->isSettled(); }, 8000);
+            auto& transport = f.host->getEdit().getTransport();
+            transport.setLoopRange ({ te::TimePosition(), te::TimePosition::fromSeconds (8.0) });
+            transport.looping = true;
+            transport.play (false);
+            pumpUntil ([&] { return transport.isPlaying(); }, 3000);
+
+            for (const int clips : { 100, 1000, 5000 })
+            {
+                f.batch (commands (R"([{"type":"engineReset","args":{"reason":"bench"}}])"));
+                f.projection->finishFades();
+                pumpFor (200);
+
+                juce::Random random (29);
+                juce::Array<juce::var> build;
+                for (int t = 0; t < 50; ++t)
+                    build.add (trackAddCommand (t));
+                for (int c = 0; c < clips; ++c)
+                    build.add (randomClip (random, c, 50, 120.0, files));
+                const auto late0 = f.host->lateCallbacks();
+                f.batch (juce::var (build));
+                const auto [buildApply, buildRebuild] = f.projection->lastBatchMs();
+                pumpFor (300);
+
+                std::vector<double> apply, rebuild;
+                for (int m = 0; m < 20; ++m)
+                {
+                    const auto id = random.nextInt (clips);
+                    const auto json = R"([{"type":"clipSet","args":{"id":"c)" + juce::String (id) + R"(","trackId":"t)"
+                                      + juce::String (random.nextInt (50)) + R"(","start":)"
+                                      + juce::String (20.0 + random.nextDouble() * 100.0)
+                                      + R"(,"length":0.5,"offset":0,"gainDb":-12,"fadeIn":0,"fadeOut":0}}])";
+                    f.batch (commands (json));
+                    const auto [a, b] = f.projection->lastBatchMs();
+                    apply.push_back (a);
+                    rebuild.push_back (b);
+                    pumpFor (50);
+                }
+
+                const auto readStart = juce::Time::getMillisecondCounterHiRes();
+                const auto readback = f.bridge->engineReadback();
+                const auto readMs = juce::Time::getMillisecondCounterHiRes() - readStart;
+                juce::ignoreUnused (readback);
+
+                say ("| " + juce::String (clips) + " | " + ms (buildApply) + " ms, then " + ms (buildRebuild) + " ms | "
+                     + ms (median (apply)) + " ms | " + ms (median (rebuild)) + " ms (" + ms (largest (rebuild))
+                     + ") | " + ms (readMs) + " ms | " + juce::String (f.host->lateCallbacks() - late0) + " |");
+            }
+            transport.stop (false, false);
+            say ("");
+        }
+
+        /** What clips cost to play from compressed files and stretched, with proxies off (finding 4). */
+        void benchFormats (const juce::File& folder)
+        {
+            say ("## Clips from compressed files and stretched, proxies off\n");
+            say ("64 clips on 8 tracks, back to back, so every block plays 8 at once. The test drives the simulated "
+                 "sound card a block at a time, at about real time, and times each block on the audio thread: the "
+                 "whole engine, of which the clips are most. A "
+                 "silent block is one where every clip's read missed the file cache (WaveNodeRealTime plays silence "
+                 "rather than wait); the first second, while the cache fills, is counted apart.\n");
+            say ("| Clips | Heard at | Per block: median (max) | Silent blocks, first second | Silent blocks after |");
+            say ("| --- | --- | --- | --- | --- |");
+
+            const auto tone = [] (int i)
+            {
+                return 0.2f
+                       * static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * 220.0 * i / sampleRate));
+            };
+            juce::WavAudioFormat wav;
+            juce::FlacAudioFormat flac;
+            juce::OggVorbisAudioFormat ogg;
+            const auto wavFile = writeAudio (folder.getChildFile ("tone.wav"), 1.0, tone, wav);
+            const auto flacFile = writeAudio (folder.getChildFile ("tone.flac"), 1.0, tone, flac);
+            const auto oggFile = writeAudio (folder.getChildFile ("tone.ogg"), 1.0, tone, ogg, 16);
+
+            struct Config
+            {
+                juce::String name;
+                juce::File file;
+                std::function<void (te::WaveAudioClip&)> setup;
+            };
+            const std::vector<Config> configs {
+                { "WAV, 24-bit", wavFile, nullptr },
+                { "FLAC", flacFile, nullptr },
+                { "Ogg Vorbis", oggFile, nullptr },
+                { "WAV, sped up 1.25 times (resampled)", wavFile,
+                  [] (te::WaveAudioClip& c) { c.setSpeedRatio (1.25); } },
+                { "WAV, pitched up 2 semitones (SoundTouch time stretch)", wavFile,
+                  [] (te::WaveAudioClip& c)
+                  {
+                      c.setTimeStretchMode (te::TimeStretcher::soundtouchBetter);
+                      c.setPitchChange (2.0f);
+                  } },
+            };
+
+            int stopsSeen = 0;
+            for (const auto& config : configs)
+            {
+                const TempFolder settings;
+                Fixture f (settings.folder);
+                juce::Array<juce::var> build;
+                for (int t = 0; t < 8; ++t)
+                    build.add (trackAddCommand (t));
+                for (int c = 0; c < 64; ++c)
+                {
+                    auto* args = new juce::DynamicObject();
+                    args->setProperty ("id", "c" + juce::String (c));
+                    args->setProperty ("trackId", "t" + juce::String (c % 8));
+                    const int row = c / 8; // rows of 8 clips, one row after another
+                    args->setProperty ("start", 0.8 * row);
+                    args->setProperty ("length", 0.8);
+                    args->setProperty ("offset", 0.0);
+                    args->setProperty ("gainDb", -12.0);
+                    args->setProperty ("fadeIn", 0.0);
+                    args->setProperty ("fadeOut", 0.0);
+                    args->setProperty ("sampleHash", juce::String::repeatedString ("f", 64));
+                    args->setProperty ("file", config.file.getFullPathName());
+                    auto* command = new juce::DynamicObject();
+                    command->setProperty ("type", "clipAdd");
+                    command->setProperty ("args", juce::var (args));
+                    build.add (juce::var (command));
+                }
+                f.batch (juce::var (build));
+                if (config.setup != nullptr)
+                {
+                    for (auto* track : te::getAudioTracks (f.host->getEdit()))
+                        for (auto* clip : track->getClips())
+                            if (auto* wave = dynamic_cast<te::WaveAudioClip*> (clip))
+                                config.setup (*wave);
+                    f.host->getEdit().dispatchPendingUpdatesSynchronously();
+                }
+
+                f.start (0.0);
+                auto* d = f.device();
+                if (d == nullptr)
+                    continue;
+
+                std::vector<double> perBlock;
+                std::vector<bool> stopped;
+                int silentFirst = 0, silentAfter = 0, stops = 0;
+                constexpr int blocks = 380; // 3.8 s
+                auto& transport = f.host->getEdit().getTransport();
+                d->startRecording (blocks * block);
+                for (int b = 0; b < blocks; ++b)
+                {
+                    double took = 0.0;
+                    std::thread audio (
+                        [d, &took]
+                        {
+                            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                            d->render (1);
+                            took = juce::Time::getMillisecondCounterHiRes() - t0;
+                        });
+                    audio.join();
+                    perBlock.push_back (took);
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+                    // Tracktion stops the transport around its first MIDI device scan (#101): play on,
+                    // and leave those blocks out.
+                    stopped.push_back (! transport.isPlaying());
+                    if (stopped.back())
+                    {
+                        ++stops;
+                        transport.play (false);
+                    }
+                    juce::Thread::sleep (8);
+                }
+                const auto& heard = d->getRecording();
+                for (int b = 0; b < blocks; ++b)
+                {
+                    const bool nearStop = stopped[static_cast<std::size_t> (b)]
+                                          || (b > 0 && stopped[static_cast<std::size_t> (b - 1)])
+                                          || (b + 1 < blocks && stopped[static_cast<std::size_t> (b) + 1]);
+                    if (! nearStop && heard.getMagnitude (0, b * block, block) < 1e-4f)
+                        ++(b < 100 ? silentFirst : silentAfter);
+                }
+                if (stops > 0)
+                    stopsSeen += stops;
+
+                // The tone's pitch, from upward zero crossings in the second second: 220 Hz as
+                // written, 275 sped up 1.25 times, 247 pitched up 2 semitones.
+                int crossings = 0;
+                for (int i = 100 * block + 1; i < 200 * block; ++i)
+                    if (heard.getSample (0, i - 1) < 0.0f && heard.getSample (0, i) >= 0.0f)
+                        ++crossings;
+                f.stop();
+
+                say ("| " + config.name + " | " + juce::String (crossings) + " Hz | " + ms (median (perBlock)) + " ms ("
+                     + ms (largest (perBlock)) + ") | " + juce::String (silentFirst) + " of 100 | "
+                     + juce::String (silentAfter) + " of " + juce::String (blocks - 100) + " |");
+            }
+            say ("\nA block is 10 ms. The transport stopped by itself " + juce::String (stopsSeen)
+                 + " times in all (#101); the blocks around each stop are left out.");
+        }
+    }
+
+    int runEngineBench()
+    {
+        const TempFolder temp;
+        const ScopedSilentLog silent;
+        say ("# Engine projection bench\n");
+        say (juce::SystemStats::getOperatingSystemName() + ", " + juce::SystemStats::getCpuModel() + ", "
+             + juce::String (juce::SystemStats::getNumCpus()) + " CPUs\n");
+        benchRebuilds (temp.folder);
+        benchFormats (temp.folder);
+        return 0;
+    }
+}

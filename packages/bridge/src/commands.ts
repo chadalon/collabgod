@@ -37,6 +37,7 @@ export interface CommandQueueOptions {
 
 export class CommandQueue {
   private queued: Command[] = [];
+  private readonly producers: (() => void)[] = [];
   private frameHandle: unknown = undefined;
   private timerHandle: unknown = undefined;
   private readonly scheduler: FrameScheduler;
@@ -59,7 +60,29 @@ export class CommandQueue {
   /** Queues a command for the next batch. Its arguments are checked against the contract now. */
   push<C extends CommandName>(type: C, args: ArgsOf<C>): void {
     const checked = decode(definitions[type].args, args, `${type}.args`);
-    this.queued.push({ type, args: checked });
+    // One object of the union for this C; TypeScript cannot see that through the generic.
+    this.queued.push({ type, args: checked } as Command);
+    this.request();
+  }
+
+  /** Queues a command already in its batch form, `{ type, args }`. Checked like `push`. */
+  pushCommand(command: Command): void {
+    const checked = decode(definitions[command.type].args, command.args, `${command.type}.args`);
+    this.queued.push({ type: command.type, args: checked } as Command);
+    this.request();
+  }
+
+  /**
+   * Adds a producer: called at the start of every flush, before the batch is taken, to
+   * queue commands it held back until then. The engine projection is one: many model
+   * changes in a frame become one diff, worked out as the frame's batch goes.
+   */
+  addProducer(produce: () => void): void {
+    this.producers.push(produce);
+  }
+
+  /** Asks for a flush on the next animation frame, or after the fallback, as `push` does. */
+  request(): void {
     if (this.frameHandle === undefined) {
       this.frameHandle = this.scheduler.requestFrame(() => this.flush());
       this.timerHandle = this.scheduler.setTimeout(() => this.flush(), this.fallbackMs);
@@ -77,6 +100,12 @@ export class CommandQueue {
    * it starts drawing, before the pull, so the frame it pulls already includes them.
    */
   flush(): void {
+    if (this.frameHandle !== undefined) this.scheduler.cancelFrame(this.frameHandle);
+    if (this.timerHandle !== undefined) this.scheduler.clearTimeout(this.timerHandle);
+    this.frameHandle = undefined;
+    this.timerHandle = undefined;
+    for (const produce of this.producers) produce();
+    // A producer pushing requests another frame; this flush takes what it pushed.
     if (this.frameHandle !== undefined) this.scheduler.cancelFrame(this.frameHandle);
     if (this.timerHandle !== undefined) this.scheduler.clearTimeout(this.timerHandle);
     this.frameHandle = undefined;

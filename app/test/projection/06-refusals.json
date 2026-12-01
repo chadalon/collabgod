@@ -1,0 +1,276 @@
+{
+  "description": "Each of these is refused and changes nothing; every one is its own batch after the setup",
+  "setup": [
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t1",
+        "after": ""
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c1",
+        "trackId": "t1",
+        "start": 0.5,
+        "length": 1,
+        "offset": 0.25,
+        "gainDb": -6,
+        "fadeIn": 0.01,
+        "fadeOut": 0.05,
+        "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "file": "${samples}/a.wav"
+      }
+    }
+  ],
+  "refusals": [
+    {
+      "what": "a track id that exists",
+      "commands": [
+        {
+          "type": "trackAdd",
+          "args": {
+            "id": "t1",
+            "after": ""
+          }
+        }
+      ]
+    },
+    {
+      "what": "after a track that does not exist",
+      "commands": [
+        {
+          "type": "trackAdd",
+          "args": {
+            "id": "t2",
+            "after": "nowhere"
+          }
+        }
+      ]
+    },
+    {
+      "what": "moving a track after itself",
+      "commands": [
+        {
+          "type": "trackMove",
+          "args": {
+            "id": "t1",
+            "after": "t1"
+          }
+        }
+      ]
+    },
+    {
+      "what": "moving a track that does not exist",
+      "commands": [
+        {
+          "type": "trackMove",
+          "args": {
+            "id": "t9",
+            "after": ""
+          }
+        }
+      ]
+    },
+    {
+      "what": "removing a track that does not exist",
+      "commands": [
+        {
+          "type": "trackRemove",
+          "args": {
+            "id": "t9"
+          }
+        }
+      ]
+    },
+    {
+      "what": "a clip id that exists",
+      "commands": [
+        {
+          "type": "clipAdd",
+          "args": {
+            "id": "c1",
+            "trackId": "t1",
+            "start": 0.5,
+            "length": 1,
+            "offset": 0.25,
+            "gainDb": -6,
+            "fadeIn": 0.01,
+            "fadeOut": 0.05,
+            "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "file": "${samples}/a.wav"
+          }
+        }
+      ]
+    },
+    {
+      "what": "a negative start",
+      "commands": [
+        {
+          "type": "clipAdd",
+          "args": {
+            "id": "c2",
+            "trackId": "t1",
+            "start": -1,
+            "length": 0.5,
+            "offset": 0,
+            "gainDb": 0,
+            "fadeIn": 0,
+            "fadeOut": 0,
+            "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "file": "${samples}/b.wav"
+          }
+        }
+      ]
+    },
+    {
+      "what": "a length of zero",
+      "commands": [
+        {
+          "type": "clipAdd",
+          "args": {
+            "id": "c2",
+            "trackId": "t1",
+            "start": 2,
+            "length": 0,
+            "offset": 0,
+            "gainDb": 0,
+            "fadeIn": 0,
+            "fadeOut": 0,
+            "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "file": "${samples}/b.wav"
+          }
+        }
+      ]
+    },
+    {
+      "what": "a negative offset",
+      "commands": [
+        {
+          "type": "clipAdd",
+          "args": {
+            "id": "c2",
+            "trackId": "t1",
+            "start": 2,
+            "length": 0.5,
+            "offset": -0.1,
+            "gainDb": 0,
+            "fadeIn": 0,
+            "fadeOut": 0,
+            "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "file": "${samples}/b.wav"
+          }
+        }
+      ]
+    },
+    {
+      "what": "a gain above 24 dB",
+      "commands": [
+        {
+          "type": "clipAdd",
+          "args": {
+            "id": "c2",
+            "trackId": "t1",
+            "start": 2,
+            "length": 0.5,
+            "offset": 0,
+            "gainDb": 24.5,
+            "fadeIn": 0,
+            "fadeOut": 0,
+            "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "file": "${samples}/b.wav"
+          }
+        }
+      ]
+    },
+    {
+      "what": "fades longer than the clip",
+      "commands": [
+        {
+          "type": "clipAdd",
+          "args": {
+            "id": "c2",
+            "trackId": "t1",
+            "start": 2,
+            "length": 0.5,
+            "offset": 0,
+            "gainDb": 0,
+            "fadeIn": 0.3,
+            "fadeOut": 0.3,
+            "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "file": "${samples}/b.wav"
+          }
+        }
+      ]
+    },
+    {
+      "what": "setting a clip that does not exist",
+      "commands": [
+        {
+          "type": "clipSet",
+          "args": {
+            "id": "c9",
+            "trackId": "t1",
+            "start": 2,
+            "length": 0.5,
+            "offset": 0,
+            "gainDb": 0,
+            "fadeIn": 0,
+            "fadeOut": 0
+          }
+        }
+      ]
+    },
+    {
+      "what": "setting a clip onto a track that does not exist",
+      "commands": [
+        {
+          "type": "clipSet",
+          "args": {
+            "id": "c1",
+            "trackId": "t9",
+            "start": 0.5,
+            "length": 1,
+            "offset": 0.25,
+            "gainDb": -6,
+            "fadeIn": 0.01,
+            "fadeOut": 0.05
+          }
+        }
+      ]
+    },
+    {
+      "what": "removing a clip that does not exist",
+      "commands": [
+        {
+          "type": "clipRemove",
+          "args": {
+            "id": "c9"
+          }
+        }
+      ]
+    }
+  ],
+  "readback": {
+    "tracks": [
+      {
+        "id": "t1",
+        "clips": [
+          {
+            "id": "c1",
+            "trackId": "t1",
+            "start": 0.5,
+            "length": 1,
+            "offset": 0.25,
+            "gainDb": -6,
+            "fadeIn": 0.01,
+            "fadeOut": 0.05,
+            "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "file": "${samples}/a.wav"
+          }
+        ]
+      }
+    ]
+  }
+}

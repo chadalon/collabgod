@@ -16,7 +16,7 @@ Every value is checked against the contract where it arrives, on both sides: the
 
 ## The messages
 
-The contract file is the reference: each message has a doc comment and an example. Contract version 2:
+The contract file is the reference: each message has a doc comment and an example. Contract version 3:
 
 | Message | Kind | Takes | Gives |
 | --- | --- | --- | --- |
@@ -28,10 +28,16 @@ The contract file is the reference: each message has a doc comment and an exampl
 | `chooseAudioOutput` | function | `AudioChoice` | `AudioStatus` after opening it; the app remembers it. If it will not open, what was open stays open and `message` says why ([ADR-0018](../../docs/adr/0018-audio-output.md)) |
 | `log` | function | `LogParams` | nothing; written to the app's log |
 | `reportDiagnostics` | function | `Diagnostics` | nothing; the app keeps the latest and logs it |
+| `engineReadback` | function | nothing | `EngineReadback`: the tracks and clips Tracktion's edit holds, read from its own objects, and the engine side's counts and timings (#29) |
 | `selfCheckDone` | function | `SelfCheckReport` | nothing; ends `--bridge-check` |
 | `frame` | event | | `Frame`, on every display refresh while delivery is push. Carries the late audio callback count |
 | `audioChanged` | event | | `AudioStatus`, when the output changes: chosen, unplugged, back, or the engine settled |
 | `probe` | command | `ProbeCommand` | nothing; the next frame's `lastProbe` shows it was carried out |
+| `trackAdd`, `trackMove`, `trackRemove` | command | the track's id, and the track it goes after | nothing; a track refused (an id taken, a track that is not there) throws and ends the batch |
+| `clipAdd`, `clipSet`, `clipRemove` | command | a clip's values in seconds and decibels, and for `clipAdd` its sample's hash and file on this machine | nothing; `clipSet` writes every value at once |
+| `engineReset` | command | why | nothing; removes everything the page made, so the page can send it all again |
+
+The engine commands are how the page keeps the engine a projection of the session ([ADR-0022](../../docs/adr/0022-engine-projection.md)); the page's side is `packages/interface/src/engine`. The app carries them out in `app/src/EngineProjection.cpp` and decides nothing. The app's `Handlers` has `beginCommandBatch` and `endCommandBatch` around every batch, even one a command threw out of, because Tracktion rebuilds its playback graph once per batch.
 
 ## Changing the contract
 

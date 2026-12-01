@@ -19,7 +19,7 @@
 
 import { type Infer, type ObjectSchema, t } from './schema';
 
-export const contractVersion = 2;
+export const contractVersion = 3;
 
 /**
  * Behind the page, in the web view and the window, so nothing flashes white before the
@@ -190,6 +190,122 @@ export const ProbeCommand = t.object(
   'Does nothing but record its id: a command to the engine and back, measured',
 );
 
+// ---------------------------------------------------------------------------- the engine projection
+//
+// The page projects the session onto an engine document and sends the difference as
+// these commands (#29, ADR-0022). The app carries them out on Tracktion's edit and
+// decides nothing. Times are seconds on the edit's timeline; ids are the model's.
+// `file` is a path on this machine: it goes from the page to the app on the same
+// machine and nowhere else, never into the session or over the network (AGENTS.md).
+
+export const TrackAddCommand = t.object(
+  'TrackAddCommand',
+  {
+    id: t.string("The model's track id. Refused if the engine already has it"),
+    after: t.string('The track it goes straight after; empty for first'),
+  },
+  'A new, empty track',
+);
+
+export const TrackMoveCommand = t.object(
+  'TrackMoveCommand',
+  {
+    id: t.string('The track to move'),
+    after: t.string('The track it goes straight after; empty for first. Not the track itself'),
+  },
+  'Puts a track somewhere else in the order',
+);
+
+export const TrackRemoveCommand = t.object(
+  'TrackRemoveCommand',
+  { id: t.string('The track to remove, with every clip on it') },
+  'Removes a track and its clips',
+);
+
+const clipFields = {
+  id: t.string("The model's clip id"),
+  trackId: t.string('The track it is on'),
+  start: t.number('Where it starts, in seconds, 0 or more'),
+  length: t.number('How long it is, in seconds, more than 0'),
+  offset: t.number('Seconds into its file where it starts playing, 0 or more'),
+  gainDb: t.number('Clip gain in decibels, -96 to 24'),
+  fadeIn: t.number('Seconds; with fadeOut, no more than length'),
+  fadeOut: t.number('Seconds'),
+} as const;
+
+export const ClipAddCommand = t.object(
+  'ClipAddCommand',
+  {
+    ...clipFields,
+    sampleHash: t.string("The sample's file hash, kept only so the readback can report it"),
+    file: t.string(
+      "The sample's file on this machine, absolute, in the platform's own form. A file that cannot be read gives a silent clip that the readback marks as not playable",
+    ),
+  },
+  'A new audio clip. Its position is written whole, never through Tracktion setStart or setLength (engine-projection finding 3)',
+);
+
+export const ClipSetCommand = t.object(
+  'ClipSetCommand',
+  clipFields,
+  'Gives a clip all these values at once. Its sample and file never change: a clip with another file is removed and added',
+);
+
+export const ClipRemoveCommand = t.object(
+  'ClipRemoveCommand',
+  { id: t.string('The clip to remove') },
+  'Removes a clip',
+);
+
+export const EngineResetCommand = t.object(
+  'EngineResetCommand',
+  { reason: t.string('Why, for the log') },
+  'Removes every track and clip the page made, so the page can send everything again: rebuilding the engine from the model',
+);
+
+export const EngineClipState = t.object(
+  'EngineClipState',
+  {
+    ...clipFields,
+    sampleHash: t.string(),
+    file: t.string('As the operating system writes it'),
+    playable: t.boolean('Its file could be read. A clip that cannot is silent, and the page lists it as missing'),
+  },
+  'A clip as the engine holds it',
+);
+
+export const EngineTrackState = t.object(
+  'EngineTrackState',
+  { id: t.string(), clips: t.array(EngineClipState, 'Sorted by id') },
+  'A track as the engine holds it',
+);
+
+export const EngineStats = t.object(
+  'EngineStats',
+  {
+    batches: t.integer('Batches of engine commands carried out since the app started'),
+    commands: t.integer('Engine commands in them'),
+    refused: t.integer('Commands the engine refused, each of which ended its batch'),
+    lastRefusal: t.string('Why the last one was refused; empty if none was'),
+    apply: t.doc(Timings, "Changing Tracktion's edit, per batch, recently"),
+    rebuild: t.doc(Timings, 'Tracktion rebuilding its whole playback graph after a batch, recently'),
+    fades: t.integer(
+      'Fades made instead of cuts, when an edit changed a clip while it sounded: one for each clip faded out, one for each faded in (engine-projection finding 8)',
+    ),
+    fading: t.integer('Clips fading out or in now'),
+  },
+  'What the engine side of the projection has done',
+);
+
+export const EngineReadback = t.object(
+  'EngineReadback',
+  {
+    tracks: t.array(EngineTrackState, "In the edit's order"),
+    stats: EngineStats,
+  },
+  "What Tracktion's edit holds, read from Tracktion's own objects, in the page's terms",
+);
+
 // ---------------------------------------------------------------------------- messages
 
 /** What a function takes or returns: an object, or nothing. */
@@ -339,6 +455,47 @@ export const functions = {
     result: null,
     example: { params: exampleDiagnostics, result: undefined },
   }),
+  engineReadback: fn({
+    doc: "Reads back what Tracktion's edit holds. The page compares it with what it sent, on a timer and after a refused batch, and sends whatever makes them match (engine-projection finding 2). A clip fading in after an edit reports the values it is fading to",
+    params: null,
+    result: EngineReadback,
+    example: {
+      params: undefined,
+      result: {
+        tracks: [
+          {
+            id: 't1',
+            clips: [
+              {
+                id: 'c1',
+                trackId: 't1',
+                start: 1,
+                length: 0.5,
+                offset: 0.25,
+                gainDb: -3,
+                fadeIn: 0.01,
+                fadeOut: 0.05,
+                sampleHash: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+                file: 'C:\\Samples\\kick.wav',
+                playable: true,
+              },
+            ],
+          },
+          { id: 't2', clips: [] },
+        ],
+        stats: {
+          batches: 12,
+          commands: 30,
+          refused: 0,
+          lastRefusal: '',
+          apply: { samples: 12, medianMs: 0.1, p95Ms: 0.4, maxMs: 0.6 },
+          rebuild: { samples: 12, medianMs: 2.5, p95Ms: 4, maxMs: 5.5 },
+          fades: 3,
+          fading: 0,
+        },
+      },
+    },
+  }),
   selfCheckDone: fn({
     doc: 'The self-check has finished. The app writes the report to its log and, in --bridge-check, closes its window and exits with 0 only if it passed',
     params: SelfCheckReport,
@@ -372,6 +529,52 @@ export const commands = {
     doc: 'Recorded at once; the next frame shows its id. Lets the page measure a command on its way to the engine',
     args: ProbeCommand,
     example: { id: 17 },
+  }),
+  trackAdd: command({
+    doc: 'Adds an empty track after another, or first',
+    args: TrackAddCommand,
+    example: { id: 't1', after: '' },
+  }),
+  trackMove: command({
+    doc: 'Moves a track to straight after another, or first',
+    args: TrackMoveCommand,
+    example: { id: 't1', after: 't2' },
+  }),
+  trackRemove: command({
+    doc: 'Removes a track and its clips. A clip sounding now fades out first',
+    args: TrackRemoveCommand,
+    example: { id: 't1' },
+  }),
+  clipAdd: command({
+    doc: 'Adds an audio clip. One added under the playhead while playing fades in',
+    args: ClipAddCommand,
+    example: {
+      id: 'c1',
+      trackId: 't1',
+      start: 1,
+      length: 0.5,
+      offset: 0.25,
+      gainDb: -3,
+      fadeIn: 0.01,
+      fadeOut: 0.05,
+      sampleHash: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+      file: 'C:\\Samples\\kick.wav',
+    },
+  }),
+  clipSet: command({
+    doc: 'Gives a clip new values, all at once. A clip sounding now crosses over to them with a short fade',
+    args: ClipSetCommand,
+    example: { id: 'c1', trackId: 't2', start: 2, length: 0.25, offset: 0.5, gainDb: 0, fadeIn: 0, fadeOut: 0 },
+  }),
+  clipRemove: command({
+    doc: 'Removes a clip. One sounding now fades out first',
+    args: ClipRemoveCommand,
+    example: { id: 'c1' },
+  }),
+  engineReset: command({
+    doc: 'Removes everything the page made, so the page can send the whole projection again',
+    args: EngineResetCommand,
+    example: { reason: 'rebuild from the model' },
   }),
 } as const;
 
