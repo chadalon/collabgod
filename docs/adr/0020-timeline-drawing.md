@@ -38,3 +38,15 @@ Waveforms need peaks: the lowest and highest sample over each stretch of audio. 
 ## How we will know
 
 Chad runs the benchmark (**B** in the diagnostics) on the Windows desktop in WebView2 and on the Intel Mac in WKWebView. Every phase should hold 60 fps, and the report says how many clips were on screen. #32 confirms the `PeakSource` interface fits the app's files. If text looks wrong in one web view, for example blurred at a fractional pixel ratio, revisit decision 4.
+
+Chad ran the full benchmark on both machines on 2026-12-01. Every phase held 60 fps on both. Timings are in whole milliseconds; page work is the page's own time per frame, from laying out to the last WebGL call.
+
+| Phase | Clips on screen | Windows desktop, WebView2: fps, frame p95 / max, over 25 ms, page work p50 / p95 | Intel Mac, WKWebView: fps, frame p95 / max, over 25 ms, page work p50 / p95 |
+| --- | --- | --- | --- |
+| `still` | 1,000 | 60.0, 17 / 17 ms, 0 of 240, 0 / 0 ms | 60.0, 18 / 21 ms, 0 of 239, 6 / 10 ms |
+| `pan` | 916 to 1,000 | 60.0, 17 / 17 ms, 0 of 360, 0 / 0 ms | 59.9, 18 / 33 ms, 2 of 359, 7 / 11 ms |
+| `zoom` | 28 to 1,000 | 60.0, 17 / 17 ms, 0 of 360, 0 / 0 ms | 59.9, 19 / 24 ms, 0 of 359, 7 / 11 ms |
+| `tracks` | 315 to 1,000 | 60.0, 17 / 17 ms, 0 of 239, 0 / 0 ms | 60.0, 18 / 21 ms, 0 of 239, 6 / 9 ms |
+| `relayout` | 1,000 | 60.0, 17 / 17 ms, 0 of 240, 0 / 1 ms | 60.0, 18 / 18 ms, 0 of 239, 8 / 9 ms |
+
+The Mac's page work, 6 to 11 ms of a 16.7 ms frame, is much more than the spike's 0.4 ms for 10,000 clips without waveforms or text, and about the same in every phase, including the one that lays every clip out again. So it is probably not the page's own JavaScript but WebGL calls waiting on the GPU, which has a per-pixel waveform shader to run at a pixel ratio of 2. Not yet measured. If it grows with the window's size, the clip shader is the place to save time.
