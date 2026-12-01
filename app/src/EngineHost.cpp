@@ -289,6 +289,9 @@ namespace collabgod
         edit->getTransport().stop (false, false);
         edit.reset();
 
+        // End before start, or a block could run end without start: a leave without an enter,
+        // which stops a Debug build (RealtimeCheck.cpp). This way round a block may run start
+        // alone, leaving the driver thread marked, which is harmless once nothing reports.
         dm.removeAudioCallback (&timing->end);
         dm.removeAudioCallback (&timing->start);
         engine.reset();
