@@ -58,6 +58,12 @@ target_sources(collabgod PRIVATE
     src/ProjectFile.h
     src/ProjectFileTests.cpp
     src/ProjectFileTests.h
+    src/RealtimeCheck.cpp
+    src/RealtimeCheck.h
+    src/RealtimeHooks.cpp
+    src/RealtimeQueue.h
+    src/RealtimeTests.cpp
+    src/RealtimeTests.h
     src/SimulatedAudio.cpp
     src/SimulatedAudio.h
     src/SmokeTest.cpp
@@ -114,6 +120,21 @@ endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(collabgod PRIVATE atomic)
+endif()
+
+# The audio thread's rule check (#28, docs/realtime.md): the app replaces the functions that
+# allocate, lock, wait and open files with ones that count it when the audio thread calls them
+# (src/RealtimeHooks.cpp). On by default, in every build type, so the tests CI runs on the
+# Release build use it and the app's log reports a broken rule on a real machine. Turn it off
+# for a build with AddressSanitizer or anything else that replaces malloc itself.
+option(COLLABGOD_REALTIME_CHECKS "Count allocation, locking and waiting on the audio thread (docs/realtime.md)" ON)
+target_compile_definitions(collabgod PRIVATE COLLABGOD_REALTIME_CHECKS=$<BOOL:${COLLABGOD_REALTIME_CHECKS}>)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # dlsym, for the replaced functions to call the C library's; and the app's own function
+    # names in the dynamic symbol table (-rdynamic), so a reported stack says who broke a rule.
+    target_link_libraries(collabgod PRIVATE ${CMAKE_DL_LIBS})
+    set_target_properties(collabgod PROPERTIES ENABLE_EXPORTS ON)
 endif()
 
 if(WIN32)
@@ -188,6 +209,12 @@ set_tests_properties(app_bridge_contract PROPERTIES TIMEOUT 60)
 # block size, audio threads, and devices unplugged and plugged in again, also while playing.
 add_test(NAME app_audio COMMAND collabgod --audio-test)
 set_tests_properties(app_audio PROPERTIES TIMEOUT 180)
+
+# The audio thread's rules (#28, docs/realtime.md): the lock-free queue, the rule check seeing
+# each kind of break, every audio callback marked, late callbacks reported, live volume and pan
+# smoothed, and the engine playing at rest and through a storm of edits without breaking a rule.
+add_test(NAME app_realtime COMMAND collabgod --realtime-test)
+set_tests_properties(app_realtime PROPERTIES TIMEOUT 180)
 
 # Atomic saves (#25): writing, replacing, failing without touching the old file, and a
 # second copy of the app killed again and again while it saves. No window.

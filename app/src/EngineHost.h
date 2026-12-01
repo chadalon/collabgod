@@ -6,6 +6,7 @@
 #include <JuceHeader.h>
 
 #include "AudioSettings.h"
+#include "RealtimeCheck.h"
 
 #include <atomic>
 #include <functional>
@@ -72,7 +73,9 @@ namespace collabgod
         - Exclusive mode on Windows is never the default, and opens at a block size of at
           least 10 ms unless one was chosen (engine-projection finding 12).
         - The number of audio threads is its setting (engine-projection findings 5 and 13).
-        - Counts late audio callbacks itself (engine-projection finding 13).
+        - Counts late audio callbacks itself (engine-projection finding 13), and logs how late.
+        - Marks every audio callback as the audio thread for the real-time rule check, and logs
+          the rules it broke (#28, docs/realtime.md).
         - Says when the engine has settled after the device starts, and holds back anything
           that would start playback until then (engine-toolchain and webview-ui finding 8).
 
@@ -178,6 +181,8 @@ namespace collabgod
         /** Whether this is the device deviceChanged last saw, at the same type, name, rate and size. */
         bool isLastSeen (juce::AudioIODevice*) const;
         void notifyIfChanged();
+        /** Logs late callbacks and broken real-time rules, at most once per interval each. */
+        void reportAudioThread (double now);
         int threadsFor (const AudioChoice&) const;
         juce::String deviceListKey();
 
@@ -229,6 +234,19 @@ namespace collabgod
         std::vector<std::function<void()>> waiting;
 
         std::optional<AudioStatus> lastNotified;
+
+        // The audio thread's own reports (#28): late callbacks and broken real-time rules.
+        static constexpr double lateLogIntervalMs = 5000.0, realtimeSummaryIntervalMs = 300000.0,
+                                realtimeStacksIntervalMs = 10000.0;
+        juce::int64 lateSinceLog = 0;
+        struct
+        {
+            double tookMs = 0.0, blockMs = 0.0;
+        } worstLate;
+        double lastLateLog = -lateLogIntervalMs, lastRealtimeLog = 0.0, lastStacksCheck = -realtimeStacksIntervalMs;
+        realtime::Counts realtimeLogged = realtime::counts();
+        std::array<bool, realtime::numRules> realtimeRuleLogged {};
+        std::size_t realtimeStacksLogged = 0;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EngineHost)
     };

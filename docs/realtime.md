@@ -1,0 +1,123 @@
+# The audio thread
+
+The audio thread fills the sound card's buffer, a few milliseconds of sound at a time, and it has to finish before the card needs the next one. If it waits for anything, even once, the person hears a click or a gap, and it is very hard to find out afterwards why. This document is the rules for code that runs there, how to talk to it from other threads, what the engine itself does there, and the check that catches a broken rule in tests (#28).
+
+The requirements behind it: the audio thread never waits on the network, the disk or the interface (NFR-3), and a remote edit never causes a dropout (NFR-4).
+
+## What runs on the audio thread
+
+- **The device's callback.** JUCE's `AudioDeviceManager` calls the app's callbacks from the driver's thread once per block: `EngineHost`'s timer at the start and end of the block (`app/src/EngineHost.cpp`, `CallbackTimer`), and Tracktion Engine's `DeviceManager` between them. Tracktion's callback runs the playback graph: every clip, plugin, level meter and the mix.
+- **Tracktion's worker threads**, when the engine uses more than one audio thread (the setting from #27, one by default until #113). The device's callback hands parts of the graph to them and waits for them to finish. They are audio threads too, and the same rules apply.
+- **Plugins**, which the graph calls. A plugin's own code breaks these rules more often than anyone would like. That is the plugin's business, but see "Values that move live" below.
+
+Anything called from these, however deep, is on the audio thread. A function that is sometimes called there is held to these rules everywhere.
+
+## The rules
+
+On the audio thread, never:
+
+- **Allocate or free memory.** No `new`, `delete`, `malloc` or `free`, and nothing that does them for you: growing a `std::vector`, `juce::Array`, `juce::MidiBuffer` or a map beyond what was reserved, making or copying a `juce::String`, `juce::var`, `juce::ValueTree` or `std::function` that captures more than a pointer or two, `std::make_shared`, throwing an exception.
+- **Lock.** No `std::mutex`, `juce::CriticalSection`, `juce::ReadWriteLock`, `juce::SpinLock::enter` or `std::shared_mutex`, even one that is "only ever held for a moment": the thread holding it can be put to sleep by the operating system while the audio thread waits for it. Trying a lock and doing without it if it is taken (`juce::ScopedTryLock`, `try_lock`) is allowed.
+- **Wait.** No sleeping, yielding, condition variables, `juce::WaitableEvent`, semaphores, joining a thread, or spinning until another thread does something.
+- **Touch the disk, the network, the interface or the log.** No file reads or writes, sockets, `log()`, `DBG`, the web view or anything in `packages/bridge`.
+- **Post messages.** No `juce::AsyncUpdater::triggerAsyncUpdate`, `juce::MessageManager::callAsync`, `ChangeBroadcaster::sendChangeMessage` or `juce::Timer`: each of these allocates or locks in JUCE's message queue on some platform. The message thread asks instead (below).
+- **Read or change the model.** The session model, the project and Tracktion's `Edit`, `ValueTree`s and `CachedValue`s belong to the message thread. The audio thread gets what it needs through a queue or an atomic.
+- **Do work that grows with the session** without a limit the block can afford. A loop over every clip in a 5,000-clip session, every block, is a dropout waiting for a big enough session.
+
+What is fine:
+
+- Atomics that are lock-free on every machine we build for: `std::atomic` of `bool`, integers, `float`, `double` and pointers. A `static_assert (std::atomic<T>::is_always_lock_free)` says so. An atomic of a struct larger than 8 bytes is often not, and quietly takes a lock (E7 below).
+- `RealtimeQueue` (`app/src/RealtimeQueue.h`), below.
+- Buffers allocated before the audio thread starts, sized for the largest block the device will ask for (`audioDeviceAboutToStart` or `prepareToPlay` is where they are made).
+- Arithmetic, `juce::FloatVectorOperations`, `juce::SmoothedValue`, `std::array`, and anything else that only touches memory it already has.
+
+## Talking to the audio thread
+
+**A value that only needs its latest state** (a volume, a playing flag, a position): one atomic. The message thread stores, the audio thread loads.
+
+**Messages** (a command, an event, a report): a `RealtimeQueue<Message>`, one for each direction. It has a fixed number of slots, one thread pushes and one pops, and neither ever waits: a full queue refuses the message and an empty one returns nothing. Messages are plain data: numbers, ids, pointers. The constructor allocates, so the queue is made on the message thread before the audio thread uses it, with room for the worst burst.
+
+- **From the audio thread** (a late callback, a meter reading, a "this happened"): the audio thread pushes, and the message thread pops on a timer it already has (`EngineHost::poll` runs every 20 ms). The audio thread never wakes the message thread up; it cannot without posting a message. If the queue is full the audio thread drops the message and counts it, so the message thread can say that some were lost. `EngineHost`'s late-callback reports work this way: the audio thread pushes how long each late block took, and `poll` logs them.
+- **To the audio thread** (a command from the interface, the projection's edits that are not Tracktion's): the message thread pushes, and the audio thread pops everything waiting at the start of its block. If the queue is full the message thread keeps the message and tries again next tick.
+
+**An object the audio thread uses** (a table, a curve, a plugin's state, anything that allocates to build): build it on the message thread and push a pointer to it. The audio thread pops it, starts using it, and pushes the one it was using onto a second queue, back to the message thread, which deletes it. The audio thread never deletes anything. Make the queue back as large as the queue in, so there is always room to return the old one. `testHandOver` in `app/src/RealtimeTests.cpp` is the pattern.
+
+## Values that move live
+
+Any value a person or another member moves while the music plays (volume, pan, a send, later plugin parameters) is smoothed on the audio thread: the audio thread moves towards the new value over a few milliseconds instead of jumping to it. A jump is a click; the engine-toolchain spike's tone generator applied its level in steps and clicked (`engine-toolchain` finding 9). This is the audio thread's job, not the sender's, because only the audio thread knows where in the block a change lands, and a remote member's changes arrive in bursts.
+
+- **Volume and pan** go through Tracktion's `VolumeAndPanPlugin`, which smooths both over 15 ms with `juce::SmoothedValue` (`smoothingRampTimeSeconds`), whatever the block size. `testLiveValuesAreSmoothed` measures it on the app's own engine: a change from 0 to -40 dB took 12 ms from 10% to 90%, and no step between two samples was more than 0.2% of the whole change. Keep it there: do not set `smoothingRampTimeSeconds` to 0, which Tracktion's own tests do.
+- **Our own processing**, when there is some, uses `juce::SmoothedValue` (or the same idea) with a ramp of at least 10 ms for levels. Set the target from the audio thread, from a value it read from an atomic or a queue.
+- **Engine values are set through automatable parameters**, never by assigning Tracktion's cached values, which changes the saved state but not what plays (`engine-toolchain` finding 5, #29).
+- **Plugin parameters** (PLG-5) are smoothed by the plugin, if at all: the host passes the value on and a plugin decides how to apply it. Most commercial synths and effects smooth their main controls; some do not. When the app moves a plugin's parameter for another member it sends values as they arrive, never fewer, so a plugin that smooths has what it needs. Whether that is enough for the plugins we use is a check for the plugin work, on the maintainers' machines.
+- **Clips that an edit cuts while they sound** are the same problem in another form, and #29 gives them a short fade (`engine-projection` finding 8).
+
+## The engine's own code
+
+Most of what runs on the audio thread is Tracktion Engine's and JUCE's, not ours, and they do not keep every rule. The app cannot change their code without patching it, so the rule for these is: know each one, choose settings that avoid the worst, and measure the rest as late callbacks on real machines. These were found by the check below and by the Phase 0 spikes, on the pinned Tracktion Engine and JUCE (`cmake/Dependencies.cmake`). A Tracktion Engine update can add or remove some; the check says which.
+
+### Found in the spikes
+
+- **Tracktion's default clip node waits on its file cache.** `WaveNode` reads through Tracktion's audio file cache and waits up to 3 ms for it on every read (`isOfflineRender ? 5000 : 3` in `WaveNode::processSection`), spinning and yielding, and every edit sets the cache's own threads working (`engine-projection` finding 4). On the cloud machine this was what caused late blocks during edits. The check sees it as hundreds of waits in `AudioFileCache::CachedFile::LockedReaderFinder` during an edit storm. **The product plays clips with proxies off** (`setUsesProxy (false)`), which makes Tracktion use `WaveNodeRealTime`, whose reads give up at once and leave the clip silent for the block instead (#29).
+- **Tracktion's thread pool makes the audio thread wait for its workers.** With more than one audio thread, the device's callback waits for the workers to finish their part of the graph. On a 4-core Mac this caused dropouts during edits and one audio thread did not (`engine-projection` findings 5 and 13). **The product uses one audio thread by default** (#27); #113 is finding out why.
+- **A change in the MIDI device list stops the transport** (`engine-toolchain` finding 10). Not a wait, but it stops what is playing; #101 and #125 own it. The edit storm in the test stops once a run on every platform even with no MIDI device and no change in the list, around Tracktion's first MIDI scan, and plays again (#101).
+
+### Found by the check
+
+In the product's configuration (one audio thread, proxies off), playing 40 clips on 6 tracks on a simulated sound card. "Per block" is every block, playing or not; the edit storm adds no new kinds. Each has an id the test uses (`knownEngineBreaks` in `app/src/RealtimeTests.cpp`).
+
+| Id | What | Where | When | What holds the other side |
+| --- | --- | --- | --- | --- |
+| E1 | Read lock on the list of playback contexts | `DeviceManager::audioDeviceIOCallbackInternal` (`contextLock`, a `std::shared_mutex`) | Per block | The message thread, while an edit's playback context is added or removed and while devices close |
+| E2 | Read lock on the MIDI inputs, then each input's own lock | `DeviceManager::broadcastStreamTimeToMidiDevices`, `MidiInputDevice::masterTimeUpdate` | Per block | The message thread, during a MIDI device scan that changes the list |
+| E3 | Locks, and a few allocations, for the audio inputs | `WaveInputDevice::consumeNextAudioBlock` (`instanceLock`), `WaveInputDeviceInstance::acceptInputBuffer`, its retrospective record buffer | Per block for the locks; allocations once, when an edit's inputs are first fed | The message thread, when an edit's input instances change. v1 records nothing and opens no inputs (#27), but Tracktion still runs every input it lists |
+| E4 | Per-edit bookkeeping locks | `Edit::updateModifierTimers`, `EditPlaybackContext::fillNextNodeBlock`, `LiveMidiInjectingNode::process` (`liveMidiLock`) | Per block, per edit or per track | The message thread, when modifiers or live MIDI are added, and the playback context |
+| E5 | Read lock on Tracktion's pool of scratch buffers | `AudioScratchBuffer::BufferList::get`, from the resampling reader | Per clip read | Any thread that needs a scratch buffer when the pool has none free, which grows the pool under a write lock |
+| E6 | JUCE's `ReadWriteLock` around each file cache read | `ReadWriteLock::tryEnterRead` and `exitRead`, under `AudioFileCache::CachedFile::read` | Per clip read. `exitRead` signals a `WaitableEvent`, which locks a mutex; `tryEnterRead` takes a `SpinLock`, which yields when another thread has it (seen in about half the runs) | The file cache's own thread, while it maps files in and out |
+| E7 | A lock inside an atomic | `WaveNodeRealTime::processSection`, storing an atomic too wide for the processor to store in one instruction, which `libatomic` does under a lock | Per clip read, on Linux. On Windows and macOS the compiler's own wide atomics may or may not be lock-free | Any other thread touching the same atomic, for a few nanoseconds |
+| E8 | Allocation in level meters | `LevelMeasurer::Client::updateAllChannels`, growing a vector when a meter sees a new channel count | About one per edit that adds a track, during the storm (46 in 230 edits) | Nobody: the allocation itself is the problem |
+| E9 | Tracktion's crash tracer | `CrashStackTracer`, which every function marked `CRASH_TRACER` makes on entry and destroys on exit: it adds itself to one list for the whole process, under a `juce::SpinLock`, and the list grows past 100 entries | Per block, in `EditPlaybackContext::nextBlockStarted` and others. The spin lock yields when another thread holds it, which one run in seven saw | Every thread in Tracktion Engine: about 500 functions are marked, most of them on the message thread |
+
+About 60 locks per block in all, at rest, in a 6-track session. Nearly all are uncontended nearly always, which is why the Windows desktop showed no dropouts during edits (`engine-projection` finding 12), but each is a place the audio thread can wait for the message thread when that thread is busy with exactly the thing a remote edit makes it do: rebuilding the playback graph. The test of whether that matters is the late-callback count on the maintainers' machines (#29), not this list.
+
+What the product does about them:
+
+- **Nothing in the app's own code may join this list.** A break whose stack is not one of these fails `app_realtime`.
+- **E3** goes away if Tracktion is told there are no audio inputs while v1 records nothing; that belongs with the audio device work (#27), and is a small change worth making before Phase 2.
+- **E8** happens once per new track, during an edit; the projection (#29) adds tracks in batches, which keeps it to one per batch.
+- **E1, E2, E4, E5, E6 and E9** are Tracktion Engine's design. They are worth reporting upstream with these stacks if late callbacks on the Mac point at them.
+- **Outside the audio callback**, JUCE's `AudioDeviceManager` holds its own lock (`audioCallbackLock`) around every callback. The message thread takes it only when callbacks are added or removed, which is during device changes. It is outside the part the check watches.
+
+## The check
+
+The app counts what the audio thread does that it must not (`app/src/RealtimeCheck.h`). `EngineHost` marks the audio thread from the start of each block to its end (`CallbackTimer`), and the app replaces the functions that break the rules with ones that look at that mark first and count the break if it is there (`app/src/RealtimeHooks.cpp`). Why it works this way rather than as a sanitizer is ADR-0020. The counting itself is an atomic increment, so the check is on in every build, the Release builds CI tests included, and costs nothing that matters off the audio thread.
+
+| | Linux (glibc) | Windows, macOS |
+| --- | --- | --- |
+| Allocation and freeing | `malloc`, `calloc`, `realloc`, `free` and the aligned C forms, so C++ allocation too | `operator new` and `operator delete`, not their aligned forms. `malloc` called directly is not seen |
+| Locks | pthread mutexes, read-write locks and spin locks, timed or not; not `trylock` | Not seen |
+| Waits | Condition variables, semaphores, `sched_yield`, `nanosleep`, `usleep`, `sleep`, `pthread_join` | Not seen |
+| Opening files | `open`, `openat`, `fopen` | Not seen |
+
+So the full check runs on Linux, which is CI's (`app-clang-15`) and not a platform the app ships on. Most of what runs on the audio thread is the same code on every platform; the drivers are not. Telling the engine's known breaks from the app's needs the names of the functions on the stack, which the Linux build exports (`ENABLE_EXPORTS` in `app/CMakeLists.txt`); macOS names them too, and on both the test fails if the names stop coming back, so the gate cannot quietly switch itself off. Where the frames have no names (a Windows Release build without symbols) the test runs and prints its counts, but the engine run is not a gate there. What it cannot see anywhere: Tracktion's worker threads (they are not marked; with one audio thread there are none), atomics that spin, system calls made directly, and reading or writing a file that is already open.
+
+**In the tests.** `CollabGod --realtime-test` (ctest's `app_realtime`) checks the queue, that the check sees each kind of break and only on the audio thread, that every audio callback is marked, that late callbacks reach the log through a queue, that volume and pan are smoothed, and then plays a session through the engine at rest and through a storm of edits while it plays: moves, resizes, moves between tracks, removals, additions, tracks added and removed, volume and pan, about 50 a second for 4 seconds. Every break it sees must be one of E1 to E9. It also plays two configurations the product does not use (proxies on, and two audio threads) and prints what they break beyond the known ones, so this document can be kept true when Tracktion Engine moves.
+
+**A test of your own.** Mark the code with `realtime::ScopedAudioThread`, or run it in an audio callback, and compare `realtime::counts()` before and after. `realtime::setCaptureStacks (true)` keeps the stacks of the first 64 different breaks; `realtime::reports()` names them.
+
+**On a real machine.** The app's log says when the audio thread breaks a rule for the first time, then sums up what it broke at most every 5 minutes. On Linux the engine breaks some every block (E1, E4, E9), so a more frequent line would bury the rest of the log. `CollabGod --realtime-stacks` adds where: the stack of each new place, named on Linux and macOS, and as module and offset on Windows when there are no symbols. Taking a stack is slow, so this is for finding a cause, not for playing.
+
+**When it fails.** The failure prints the stack. Some of the engine's breaks happen only when two threads meet (E6's wait and E9 are seen in some runs and not others), so a new one can show up in one run in several; it is still real. If it is the app's code, fix it with the patterns above. If it is new in Tracktion Engine or JUCE (after a pin moves, say), find out what it is and what holds the other side, then add it to the table here and to `knownEngineBreaks` in the same pull request. A known one can also come back looking new when the compiler inlines differently, so that the first named frame on the stack is its caller (E3 on macOS was found this way): that needs only the caller added to `knownEngineBreaks`.
+
+**Turning it off.** Configure with `-DCOLLABGOD_REALTIME_CHECKS=OFF` for a build with AddressSanitizer or anything else that replaces `malloc` itself; the tests that need the check then say they were skipped.
+
+**A stronger check.** Clang 20 has a real-time sanitizer (`-fsanitize=realtime`), which intercepts more of the C library than this does, on Linux and macOS. It needs a Clang the Mac's Xcode does not have, and a second full build in CI. It is worth trying if this check misses something that matters.
+
+## Reviewing code for the audio thread
+
+- Which thread does each new function run on? Say so in its comment if it is the audio thread.
+- Does it allocate, lock, wait, log or post a message, directly or in something it calls?
+- Is every buffer and queue it uses made before the audio thread starts, and big enough?
+- Does anything a person moves live jump instead of ramp?
+- Is the work per block bounded, whatever the size of the session?
+- Does `npm test` still pass `app_realtime`, and if a known break was added, does this document say why?

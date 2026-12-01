@@ -271,12 +271,27 @@ namespace collabgod
         callback->audioDeviceIOCallbackWithContext (inputPointers, numInputs, buffer.getArrayOfWritePointers(), 2,
                                                     blockSize, juce::AudioIODeviceCallbackContext {});
 
+        if (const auto room = juce::jmin (blockSize, recording.getNumSamples() - recorded); room > 0)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+                recording.copyFrom (ch, recorded, buffer, ch, 0, room);
+            recorded += room;
+        }
+
         const auto loudest = juce::jmax (buffer.getMagnitude (0, 0, blockSize), buffer.getMagnitude (1, 0, blockSize));
         if (loudest > peak.load())
             peak.store (loudest);
 
         blocks.fetch_add (1);
         return true;
+    }
+
+    void SimulatedAudioDevice::startRecording (int maxSamples)
+    {
+        const juce::ScopedLock sl (callbackLock);
+        recording.setSize (2, juce::jmax (0, maxSamples));
+        recording.clear();
+        recorded = 0;
     }
 
     int SimulatedAudioDevice::render (int numBlocks)

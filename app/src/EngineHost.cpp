@@ -3,6 +3,8 @@
 
 #include "EngineHost.h"
 #include "Log.h"
+#include "RealtimeCheck.h"
+#include "RealtimeQueue.h"
 
 namespace te = tracktion;
 
@@ -136,6 +138,10 @@ namespace collabgod
             void audioDeviceIOCallbackWithContext (const float* const*, int, float* const* outputs, int numOutputs,
                                                    int numSamples, const juce::AudioIODeviceCallbackContext&) override
             {
+                // From here to the end of End, this thread is the audio thread, and the rule check
+                // counts what it must not do (docs/realtime.md): Tracktion's callback runs between.
+                realtime::enterAudioThread();
+
                 // The first callback writes the device's buffers; the others are added to them.
                 for (int i = 0; i < numOutputs; ++i)
                     if (outputs[i] != nullptr)
@@ -171,13 +177,20 @@ namespace collabgod
 
                 if (rate > 0.0 && timer.samplesThisBlock > 0)
                 {
-                    const auto blockTicks = static_cast<double> (timer.samplesThisBlock) / rate
-                                            * static_cast<double> (juce::Time::getHighResolutionTicksPerSecond());
+                    const auto ticksPerSecond = static_cast<double> (juce::Time::getHighResolutionTicksPerSecond());
+                    const auto blockTicks = static_cast<double> (timer.samplesThisBlock) / rate * ticksPerSecond;
                     if (static_cast<double> (took) > blockTicks)
+                    {
                         timer.late.fetch_add (1, std::memory_order_relaxed);
+                        // How late, for the log: the message thread reads it in poll().
+                        if (! timer.lateBlocks.push ({ 1000.0 * static_cast<double> (took) / ticksPerSecond,
+                                                       1000.0 * blockTicks / ticksPerSecond }))
+                            timer.lateUnreported.fetch_add (1, std::memory_order_relaxed);
+                    }
                 }
 
                 timer.callbacks.fetch_add (1, std::memory_order_relaxed);
+                realtime::leaveAudioThread();
             }
 
             void audioDeviceAboutToStart (juce::AudioIODevice*) override {}
@@ -191,6 +204,16 @@ namespace collabgod
         Start start;
         End end;
         std::atomic<juce::int64> late { 0 }, callbacks { 0 };
+
+        /** Each late callback, from the audio thread to the message thread: room for a few
+            seconds of them between polls. */
+        struct LateBlock
+        {
+            double tookMs = 0.0, blockMs = 0.0;
+        };
+        RealtimeQueue<LateBlock> lateBlocks { 1024 };
+        /** Late callbacks the queue had no room for. */
+        std::atomic<juce::int64> lateUnreported { 0 };
 
     private:
         // Written and read on the audio thread only, between start and end of one callback.
@@ -266,6 +289,9 @@ namespace collabgod
         edit->getTransport().stop (false, false);
         edit.reset();
 
+        // End before start, or a block could run end without start: a leave without an enter,
+        // which stops a Debug build (RealtimeCheck.cpp). This way round a block may run start
+        // alone, leaving the driver thread marked, which is harmless once nothing reports.
         dm.removeAudioCallback (&timing->end);
         dm.removeAudioCallback (&timing->start);
         engine.reset();
@@ -890,6 +916,7 @@ namespace collabgod
     void EngineHost::poll()
     {
         updateDropouts();
+        reportAudioThread (nowMs());
 
         // The device may have changed since the last change message: JUCE replaces it at once
         // when a driver says its list changed, and the message comes later. Settling must not
@@ -940,6 +967,61 @@ namespace collabgod
         }
 
         notifyIfChanged();
+    }
+
+    void EngineHost::reportAudioThread (double now)
+    {
+        // Late callbacks, with how late: at most one line every lateLogIntervalMs.
+        timing->lateBlocks.popAll (
+            [this] (const CallbackTimer::LateBlock& b)
+            {
+                ++lateSinceLog;
+                if (b.tookMs - b.blockMs > worstLate.tookMs - worstLate.blockMs)
+                    worstLate = { b.tookMs, b.blockMs };
+            });
+        lateSinceLog += timing->lateUnreported.exchange (0, std::memory_order_relaxed);
+
+        if (lateSinceLog > 0 && now - lastLateLog >= lateLogIntervalMs)
+        {
+            log (juce::String (lateSinceLog) + " late audio " + (lateSinceLog == 1 ? "callback" : "callbacks")
+                 + " since the last report; the worst took " + juce::String (worstLate.tookMs, 1) + " ms of a "
+                 + juce::String (worstLate.blockMs, 1) + " ms block");
+            lastLateLog = now;
+            lateSinceLog = 0;
+            worstLate = {};
+        }
+
+        // The audio thread breaking the real-time rules (docs/realtime.md). The engine breaks
+        // some every block where the check sees locks (Linux), so a line every few seconds would
+        // bury everything else: a rule broken for the first time is logged at once, and after
+        // that a summary at most every few minutes.
+        const auto broken = realtime::counts();
+        const auto since = broken - realtimeLogged;
+        bool firstTime = false;
+        for (std::size_t i = 0; i < since.byRule.size(); ++i)
+            if (since.byRule[i] > 0 && ! realtimeRuleLogged[i])
+                firstTime = true;
+
+        if (firstTime || (since.total() > 0 && now - lastRealtimeLog >= realtimeSummaryIntervalMs))
+        {
+            log (juce::String (firstTime ? "The audio thread broke a real-time rule for the first time"
+                                         : "The audio thread broke the real-time rules")
+                 + " (docs/realtime.md); since the last report: " + juce::String (since.describe()));
+            for (std::size_t i = 0; i < since.byRule.size(); ++i)
+                realtimeRuleLogged[i] = realtimeRuleLogged[i] || since.byRule[i] > 0;
+            realtimeLogged = broken;
+            lastRealtimeLog = now;
+        }
+
+        // With --realtime-stacks, each new place as it is found.
+        if (realtime::capturesStacks() && now - lastStacksCheck >= realtimeStacksIntervalMs)
+        {
+            lastStacksCheck = now;
+            const auto reports = realtime::reports();
+            for (auto i = realtimeStacksLogged; i < reports.size(); ++i)
+                log (juce::String (reports[i].describe()));
+            realtimeStacksLogged = reports.size();
+        }
     }
 
     bool EngineHost::isLastSeen (juce::AudioIODevice* device) const
