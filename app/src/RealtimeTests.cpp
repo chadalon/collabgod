@@ -870,17 +870,18 @@ namespace collabgod
                 { "E1", { R::lock }, "tracktion::engine::DeviceManager::audioDeviceIOCallbackInternal" },
                 { "E2", { R::lock }, "tracktion::engine::DeviceManager::broadcastStreamTimeToMidiDevices" },
                 { "E2", { R::lock }, "tracktion::engine::MidiInputDevice::masterTimeUpdate" },
-                { "E3", { R::lock }, "tracktion::engine::WaveInputDevice::consumeNextAudioBlock" },
-                { "E3",
-                  { R::lock, R::allocate, R::free },
-                  "tracktion::engine::WaveInputDeviceInstance::acceptInputBuffer" },
-                { "E3", { R::allocate, R::free }, "juce::HeapBlock", "WaveInputDeviceInstance" },
-                { "E3", { R::allocate }, "tracktion::engine::RetrospectiveRecordBuffer::syncToEdit" },
                 { "E4", { R::lock }, "tracktion::engine::Edit::updateModifierTimers" },
                 { "E4", { R::lock }, "tracktion::engine::EditPlaybackContext::fillNextNodeBlock" },
                 { "E4", { R::lock }, "tracktion::engine::LiveMidiInjectingNode::process" },
+                // fillNextNodeBlock's last lock. clang inlines it there; GCC keeps it a function and
+                // inlines fillNextNodeBlock into its caller instead (#174).
+                { "E4", { R::lock }, "tracktion::engine::MidiNoteDispatcher::dispatchPendingMessagesForDevices" },
                 { "E5", { R::lock }, "tracktion::engine::AudioScratchBuffer::BufferList::get" },
+                // GCC inlines BufferList::get into the constructor that calls it (#174).
+                { "E5", { R::lock }, "tracktion::engine::AudioScratchBuffer::AudioScratchBuffer" },
                 { "E6", { R::lock, R::wait }, "juce::ReadWriteLock::", "AudioFileCache" },
+                // exitRead's signal, which GCC keeps a function of its own (#174).
+                { "E6", { R::lock }, "juce::WaitableEvent::signal", "AudioFileCache" },
                 { "E7", { R::lock }, "tracktion::engine::WaveNodeRealTime::processSection", nullptr, "__atomic_" },
                 { "E8", { R::allocate }, "tracktion::engine::LevelMeasurer::Client::updateAllChannels" },
                 { "E9", { R::wait }, "juce::SpinLock::enter", "CrashStackTracer" },
@@ -889,15 +890,23 @@ namespace collabgod
             return known;
         }
 
-        /** The first frame that is not the C or C++ library's own, or an unnamed address. */
+        /** A frame with no function name: a bare address, or "module+0xoffset" (RealtimeCheck's
+            nameOf). The app's own frames come back like this too, where a function is not among
+            its exported names: GCC makes a local copy of a constructor or of std::vector's growth
+            where clang calls or inlines the named one (#174). */
+        bool isUnnamed (const std::string& frame)
+        {
+            return frame.starts_with ("0x") || (frame.find ("+0x") != std::string::npos && ! frame.ends_with (")"));
+        }
+
+        /** The first frame that is not the C or C++ library's own, or unnamed. */
         std::size_t siteOf (const rt::Report& report)
         {
             for (std::size_t i = 0; i < report.frames.size(); ++i)
             {
                 const auto& f = report.frames[i];
                 const bool library = f.starts_with ("std::") || f.starts_with ("void std::") || f.starts_with ("__")
-                                     || f.starts_with ("0x") || f.starts_with ("lib")
-                                     || f.find (" (lib") != std::string::npos;
+                                     || isUnnamed (f) || f.starts_with ("lib") || f.find (" (lib") != std::string::npos;
                 if (! library)
                     return i;
             }
