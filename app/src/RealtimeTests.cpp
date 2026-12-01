@@ -990,15 +990,22 @@ namespace collabgod
 
             // What docs/realtime.md says the product must not use, measured so the record stays true
             // as Tracktion Engine moves. Printed, not a pass or fail: the counts depend on timing.
+            // Where frames have no names every stack looks unknown, so only the counts are printed.
+            const auto sayExtra = [] (const EngineRun& run)
+            {
+                if (! framesAreNamed)
+                    return;
+                if (const auto extra = unknownBreaks (run.stacks); ! extra.empty())
+                    say ("  beyond the known ones:" + describeStacks (extra, 4));
+            };
+
             const auto withProxies = runEngine (temp.folder, 1, true, 3.0);
             sayRun ("one audio thread, Tracktion's default clips (proxies on)", withProxies);
-            if (const auto extra = unknownBreaks (withProxies.stacks); ! extra.empty())
-                say ("  beyond the known ones:" + describeStacks (extra, 4));
+            sayExtra (withProxies);
 
             const auto pool = runEngine (temp.folder, 2, false, 3.0);
             sayRun ("two audio threads (Tracktion's thread pool), proxies off", pool);
-            if (const auto extra = unknownBreaks (pool.stacks); ! extra.empty())
-                say ("  beyond the known ones:" + describeStacks (extra, 4));
+            sayExtra (pool);
         }
 
         //==============================================================================
