@@ -1,6 +1,6 @@
 # ADR-0020: Checking the audio thread's rules by replacing the functions that break them
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-30
 - **Deciders:** Chad
 
@@ -23,7 +23,8 @@ The app marks the audio thread for the length of every audio callback, and repla
 
 ## Consequences
 
-- Every allocation in the app pays one check of a thread-local value, and on Linux every lock too. That is far below the cost of the allocation or lock itself; the audio thread pays it only when it breaks a rule anyway.
+- **The builds people download include the check.** The Windows and macOS app replaces C++'s `operator new` and `delete` for every user, not only in tests. That is acceptable because the cost is one check of a thread-local value per allocation, far below the cost of the allocation itself, and because it is what lets the log report a broken rule on the machines where clicks are actually heard. The audio thread pays more only when it breaks a rule anyway.
+- **On Linux the whole process goes through the hooks.** Every allocation and every lock in every thread, JUCE's, Tracktion Engine's and the system libraries' included, passes through the app's replacements before reaching the C library. Replacing C library functions has risks of its own: getting the wrong version of a function glibc keeps in two (the condition variables are pinned to their current version for this reason), or clashing with another tool that replaces the same functions. This is why turning the check off has to stay a single build option (`COLLABGOD_REALTIME_CHECKS`), and why Linux is CI's platform, not a shipped one.
 - The app's log on a real machine says when the audio thread broke a rule, and `--realtime-stacks` says where, so a click on the Mac can be traced to the plugin or the engine code that caused it.
 - The full check exists only on Linux, which the app does not ship on. Windows and macOS see C++ allocation only. Telling the engine's breaks from the app's needs the names of the frames on the stack, which Linux and macOS have and a Windows Release build does not, so on Windows the test prints its counts without judging them. The code on the audio thread is nearly all the same on every platform; the drivers are not.
 - AddressSanitizer and anything else that replaces `malloc` needs the check turned off.
@@ -33,3 +34,4 @@ The app marks the audio thread for the length of every audio callback, and repla
 
 - `app_realtime` catches a break in the app's own code before a person hears it: the first one it finds confirms it, and a click traced on a maintainer's machine to code it should have seen overturns it.
 - The late-callback counts on the Windows desktop and the 4-core Mac during edits (#29) say whether the engine's known breaks (E1 to E9) matter in practice. If they do, the next step is upstream reports or patches, not more checking.
+- **Revisit if the product uses more than one audio thread.** The check marks only the device's callback thread. Tracktion Engine's worker threads are not marked, which is harmless while the product uses one audio thread (#27), but if #113 moves it to the thread pool the check stops seeing the part of the audio work the workers do, and nothing fails to say so. Before that switch, mark the worker threads or revisit this decision.
