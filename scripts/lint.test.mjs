@@ -2,21 +2,30 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clangFormatArgs, cppSources, parseLintOptions, tidyUnits } from './lint.mjs';
+import { clangFormatArgs, cppSources, parseLintOptions, pruneTidyCache, tidyCacheKey, tidyUnits } from './lint.mjs';
 
 test('lint options: defaults, every flag, and what is refused', () => {
-  assert.deepEqual(parseLintOptions([]), { fix: false, tidy: false, buildDir: 'build', jobs: null, help: false });
+  assert.deepEqual(parseLintOptions([]), {
+    fix: false,
+    tidy: false,
+    buildDir: 'build',
+    jobs: null,
+    cache: true,
+    help: false,
+  });
   assert.equal(parseLintOptions(['--fix']).fix, true);
   assert.deepEqual(parseLintOptions(['--tidy', '--build-dir', 'build-debug', '--jobs', '2']), {
     fix: false,
     tidy: true,
     buildDir: 'build-debug',
     jobs: 2,
+    cache: true,
     help: false,
   });
+  assert.equal(parseLintOptions(['--tidy', '--no-cache']).cache, false);
   assert.equal(parseLintOptions(['-h']).help, true);
   assert.throws(() => parseLintOptions(['--fix', '--tidy']), /reports only/);
   assert.throws(() => parseLintOptions(['--jobs', '0']), /whole number/);
@@ -72,5 +81,55 @@ test("clang-tidy checks the folders' .cpp files that the compile database builds
     assert.deepEqual(tidyUnits(database, root, ['app/src']), ['app/src/Main.cpp', 'app/src/nested/Deep.cpp']);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("clang-tidy's cache key changes with everything that can change its result", () => {
+  const base = {
+    version: 'LLVM version 18.1.3',
+    config: "Checks: 'bugprone-*'",
+    command: 'clang++ -DA=1 -c app/src/Main.cpp',
+    unit: 'app/src/Main.cpp',
+    preprocessed: Buffer.from('int main() { return 0; } // NOLINT'),
+  };
+  const key = tidyCacheKey(base);
+  assert.match(key, /^[0-9a-f]{64}$/);
+  assert.equal(tidyCacheKey({ ...base }), key, 'the same inputs give the same key');
+  const changed = {
+    version: 'LLVM version 19.1.0',
+    config: "Checks: 'bugprone-*,cert-*'",
+    command: 'clang++ -DA=2 -c app/src/Main.cpp',
+    unit: 'app/src/Other.cpp',
+    preprocessed: Buffer.from('int main() { return 0; }'), // the NOLINT comment removed
+  };
+  for (const [part, value] of Object.entries(changed)) {
+    assert.notEqual(tidyCacheKey({ ...base, [part]: value }), key, `${part} is in the key`);
+  }
+  // Parts are length-prefixed, so moving text from one into the next is a different key.
+  assert.notEqual(
+    tidyCacheKey({ ...base, version: 'ab', config: 'c' }),
+    tidyCacheKey({ ...base, version: 'a', config: 'bc' }),
+  );
+});
+
+test("clang-tidy's cache deletes the entries not used for the given days, and only those", () => {
+  const folder = mkdtempSync(join(tmpdir(), 'collabgod-tidy-cache-'));
+  try {
+    const now = Date.now();
+    const day = 24 * 60 * 60 * 1000;
+    for (const [name, age] of [
+      ['fresh', 1],
+      ['old', 20],
+    ]) {
+      writeFileSync(join(folder, name), '');
+      const time = new Date(now - age * day);
+      utimesSync(join(folder, name), time, time);
+    }
+    assert.equal(pruneTidyCache(folder, 14, now), 1);
+    assert.equal(existsSync(join(folder, 'fresh')), true);
+    assert.equal(existsSync(join(folder, 'old')), false);
+    assert.equal(pruneTidyCache(join(folder, 'missing'), 14, now), 0);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });

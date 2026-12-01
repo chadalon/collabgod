@@ -194,7 +194,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     env:
-      SAVE_CACHES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+      SAVE_CACHES: ${{ (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') || github.head_ref == 'claude/serene-ride-hfezke' }} # TEMPORARY (#168): measure warm caches; remove before merging
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -208,6 +208,11 @@ jobs:
         run: |
           echo "SOURCES_KEY=app-sources-${{ matrix.os }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/WebView2.cmake', 'cmake/ShallowFetchCommit.cmake') }}" >> "$GITHUB_ENV"
           echo "CCACHE_KEY=app-ccache-${{ matrix.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}" >> "$GITHUB_ENV"
+          {
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_MAXSIZE=500M"
+          } >> "$GITHUB_ENV"
       - name: Restore the downloaded sources
         id: sources
         uses: actions/cache/restore@v5
@@ -226,14 +231,37 @@ jobs:
         run: |
           brew install ccache
           ccache --version | head -1
-          {
-            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
-            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
-            echo "CCACHE_MAXSIZE=500M"
-            for lang in C CXX OBJC OBJCXX; do echo "CMAKE_${lang}_COMPILER_LAUNCHER=ccache"; done
-          } >> "$GITHUB_ENV"
-      - name: Restore the compiler cache (macOS)
-        if: runner.os == 'macOS'
+          for lang in C CXX OBJC OBJCXX; do echo "CMAKE_${lang}_COMPILER_LAUNCHER=ccache"; done >> "$GITHUB_ENV"
+      # The Visual Studio generator ignores compiler launchers, so Windows builds with Ninja
+      # (#168), which needs the compiler's environment that a Developer Command Prompt sets.
+      - name: Set up the compiler's environment for Ninja (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          # Only what vcvars64 changes, since some variables (NODE_OPTIONS) may not be set this way.
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$' -and [Environment]::GetEnvironmentVariable($matches[1]) -ne $matches[2]) {
+              "$($matches[1])=$($matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+          "CMAKE_GENERATOR=Ninja" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Install ccache (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          CCACHE_VERSION: 4.12.1
+          CCACHE_SHA256: 98aea520d66905b8ba7a8e648a4cc0ca941d5e119d441f1e879a4a9045bf18f6
+        run: |
+          name="ccache-$CCACHE_VERSION-windows-x86_64"
+          curl -sSfL -o "$RUNNER_TEMP/ccache.zip" "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/$name.zip"
+          echo "$CCACHE_SHA256  $RUNNER_TEMP/ccache.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/ccache.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/$name/ccache.exe" --version | head -1
+          for lang in C CXX; do echo "CMAKE_${lang}_COMPILER_LAUNCHER=ccache"; done >> "$GITHUB_ENV"
+      - name: Restore the compiler cache
         id: ccache
         uses: actions/cache/restore@v5
         with:
@@ -245,7 +273,8 @@ jobs:
       - name: Build everything (downloads JUCE, Tracktion Engine and, on Windows, the WebView2 SDK, unless cached)
         id: build
         run: |
-          if command -v ccache >/dev/null; then ccache --zero-stats >/dev/null; fi
+          ninja --version 2>/dev/null && echo "Generator: ${CMAKE_GENERATOR:-the default}"
+          ccache --zero-stats >/dev/null
           start=$(date +%s)
           npm run build
           echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
@@ -260,8 +289,8 @@ jobs:
             build/_deps/tracktion-src
             build/_deps/webview2
           key: ${{ env.SOURCES_KEY }}
-      - name: Save the compiler cache (macOS)
-        if: runner.os == 'macOS' && env.SAVE_CACHES == 'true' && steps.build.outcome == 'success'
+      - name: Save the compiler cache
+        if: env.SAVE_CACHES == 'true' && steps.build.outcome == 'success'
         uses: actions/cache/save@v5
         with:
           path: .ccache
@@ -281,13 +310,11 @@ jobs:
             echo "Build, including any downloads: ${BUILD_SECONDS:-failed} s"
             echo ""
             echo "- Downloaded sources from the cache: ${SOURCES_HIT:-false}"
-            if command -v ccache >/dev/null; then
-              echo "- Compiler cache restored from: ${CCACHE_RESTORED:-nothing (cold)}"
-              echo ""
-              echo '```'
-              ccache --show-stats
-              echo '```'
-            fi
+            echo "- Compiler cache restored from: ${CCACHE_RESTORED:-nothing (cold)}"
+            echo ""
+            echo '```'
+            ccache --show-stats -v
+            echo '```'
             echo ""
             # What the bridge check found in this web view: the shaders built, and its result.
             # ctest keeps every test's output, passing ones too, in LastTest.log. On Windows the
@@ -325,7 +352,7 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
       # The same caches as the app job (#20), with ccache here too: this job compiles the
       # same code as the Mac and takes as long.
-      SAVE_CACHES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+      SAVE_CACHES: ${{ (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') || github.head_ref == 'claude/serene-ride-hfezke' }} # TEMPORARY (#168): measure warm caches; remove before merging
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_MAXSIZE: 500M
@@ -419,9 +446,12 @@ jobs:
   # database, and the Mac runners have no clang-tidy, so the Mac's .mm file and the
   # Windows-only branches are not checked here.
   #
-  # Nearly all its time is clang-tidy itself (about 4 minutes on 4 cores in Nov 2026): each
-  # file includes all of JUCE and Tracktion Engine. If that grows, check only the files a
-  # pull request changed, and everything on main.
+  # Nearly all its time was clang-tidy itself (6.5 minutes on 4 cores in Dec 2026): each
+  # file includes all of JUCE and Tracktion Engine, about a minute a file. So `npm run
+  # lint:tidy` keeps a file that passed in build/clang-tidy-cache, keyed by its preprocessed
+  # source, and does not check it again until something it reads changes (#168). Saved by
+  # runs on main, like the app's caches, so a pull request checks only the files its own
+  # changes reach: one .cpp is a minute; a header that every file includes is all of them.
   clang-tidy:
     name: Static analysis (clang-tidy)
     needs: changes
@@ -433,6 +463,7 @@ jobs:
       CXX: clang++-15
       CLANG_TIDY: clang-tidy-18
       DEBIAN_FRONTEND: noninteractive
+      SAVE_CACHES: ${{ (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') || github.head_ref == 'claude/serene-ride-hfezke' }} # TEMPORARY (#168): measure warm caches; remove before merging
     steps:
       # The same packages as app-clang-15: configuring finds them, and clang-tidy reads their headers.
       - name: Install clang 15, clang-tidy 18, the build tools and JUCE's Linux dependencies
@@ -464,8 +495,22 @@ jobs:
         run: npm run build -w @collabgod/bridge -w @collabgod/interface
       - name: Configure only (downloads JUCE and Tracktion Engine unless cached)
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Restore clang-tidy's results for unchanged files
+        id: tidy-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: build/clang-tidy-cache
+          key: clang-tidy-results-${{ github.run_id }}
+          restore-keys: clang-tidy-results-
       - name: clang-tidy 18
         run: npm run lint:tidy
+      # Even when a file failed: the cache holds only files that passed.
+      - name: Save clang-tidy's results
+        if: always() && env.SAVE_CACHES == 'true' && steps.tidy-cache.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: build/clang-tidy-cache
+          key: clang-tidy-results-${{ github.run_id }}
 
   # One stable check name for branch protection to require, however many jobs exist above.
   passed:
