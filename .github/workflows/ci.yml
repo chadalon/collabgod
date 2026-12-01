@@ -166,17 +166,22 @@ jobs:
   # The app, built and tested with the one command each that a developer uses (#19).
   # The cold build takes minutes, so it runs only when something it uses changed.
   #
-  # Caching (#20). The 15-minute budget was met cold (about 5 to 9 minutes in Nov 2026),
-  # and two caches keep it there as the app grows:
+  # Caching (#20, #168). Each job on a typical product pull request should take at most
+  # 5 minutes with warm caches. Measured in Dec 2026, cold then warm: Windows 10m04s then
+  # 2m39s (its build 432s then 34s), macOS 2m34s then 2m36s, clang 15 3m09s then 3m13s.
+  # What is left is mostly the tests (about 90s on Windows), which run one at a time
+  # because each test process writes the same log and Tracktion Engine's settings.
+  # Two caches:
   # - The downloaded sources: JUCE, Tracktion Engine and, on Windows, the WebView2 SDK,
   #   about 250 MB fetched at configure time. Keyed on the files that pin them. If a
   #   step ever edits tracktion-src in place again (as cmake/TracktionPatches.cmake did
   #   until #155), add that file to the keys: the fetch script never resets a tree
   #   already at the right commit, so a cached tree would keep old edits.
-  # - ccache on macOS, the slower runner to compile. CMake gets it through
-  #   CMAKE_<LANG>_COMPILER_LAUNCHER. Windows builds with the Visual Studio generator,
-  #   which ignores compiler launchers; if its time grows, Ninja with ccache or sccache
-  #   there is the next step.
+  # - ccache, through CMAKE_<LANG>_COMPILER_LAUNCHER. JUCE passes it on to the build of
+  #   its juceaide tool at configure time, which took 94s on Windows uncached. The Visual
+  #   Studio generator ignores compiler launchers, so Windows builds here with Ninja, in
+  #   the environment vcvars64.bat sets up; a Release build has no /Zi, which ccache
+  #   cannot cache. Developers' own Windows builds keep the Visual Studio generator.
   # Both caches are saved only by runs on main (push, the weekly run, a run started by
   # hand), never by pull requests, so every pull request starts from main's caches and
   # none crowds the others out of the repository's 10 GB.
@@ -315,7 +320,11 @@ jobs:
             echo "- Compiler cache restored from: ${CCACHE_RESTORED:-nothing (cold)}"
             echo ""
             echo '```'
-            ccache --show-stats -v | tee /dev/stderr  # into the log too, where the API can read it
+            # Into the log too, where the API can read it. Not with tee /dev/stderr: Git Bash on
+            # Windows has no /dev/stderr.
+            stats=$(ccache --show-stats -v)
+            echo "$stats"
+            echo "$stats" >&2
             echo '```'
             echo ""
             # What the bridge check found in this web view: the shaders built, and its result.
