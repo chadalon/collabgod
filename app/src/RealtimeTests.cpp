@@ -804,7 +804,7 @@ namespace collabgod
                         run.edits += n;
                         pumpFor (40); // Tracktion rebuilds its playback graph on the message thread
 
-                        // A MIDI device scan that changes the list stops the transport (#101,
+                        // The transport stops by itself, around Tracktion's MIDI scan (#101,
                         // #125); play on, as the product will have to.
                         if (! f.host->getEdit().getTransport().isPlaying())
                         {
@@ -960,9 +960,9 @@ namespace collabgod
                  + juce::String (run.late) + " late of " + juce::String (run.blocks) + " blocks"
                  + (run.restarts == 0 ? juce::String()
                     : run.restarts == 1
-                        ? juce::String ("; the transport stopped by itself once and was restarted (#125)")
+                        ? juce::String ("; the transport stopped by itself once and was restarted (#101)")
                         : "; the transport stopped by itself and was restarted " + juce::String (run.restarts)
-                              + " times (#125)"));
+                              + " times (#101)"));
         }
 
         void testEngine (Results& r)

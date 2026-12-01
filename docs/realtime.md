@@ -60,7 +60,7 @@ Most of what runs on the audio thread is Tracktion Engine's and JUCE's, not ours
 
 - **Tracktion's default clip node waits on its file cache.** `WaveNode` reads through Tracktion's audio file cache and waits up to 3 ms for it on every read (`isOfflineRender ? 5000 : 3` in `WaveNode::processSection`), spinning and yielding, and every edit sets the cache's own threads working (`engine-projection` finding 4). On the cloud machine this was what caused late blocks during edits. The check sees it as hundreds of waits in `AudioFileCache::CachedFile::LockedReaderFinder` during an edit storm. **The product plays clips with proxies off** (`setUsesProxy (false)`), which makes Tracktion use `WaveNodeRealTime`, whose reads give up at once and leave the clip silent for the block instead (#29).
 - **Tracktion's thread pool makes the audio thread wait for its workers.** With more than one audio thread, the device's callback waits for the workers to finish their part of the graph. On a 4-core Mac this caused dropouts during edits and one audio thread did not (`engine-projection` findings 5 and 13). **The product uses one audio thread by default** (#27); #113 is finding out why.
-- **A change in the MIDI device list stops the transport** (`engine-toolchain` finding 10). Not a wait, but it stops what is playing; #101 and #125 own it. The edit storm in the test hits it about once a run, and restarts the transport.
+- **A change in the MIDI device list stops the transport** (`engine-toolchain` finding 10). Not a wait, but it stops what is playing; #101 and #125 own it. The edit storm in the test stops once a run on every platform even with no MIDI device and no change in the list, around Tracktion's first MIDI scan, and plays again (#101).
 
 ### Found by the check
 
