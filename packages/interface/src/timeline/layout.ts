@@ -92,6 +92,13 @@ export interface ClipLayoutDeps {
   readonly place: (fileHash: string, pyramid: PeakPyramid) => number | undefined;
   /** Where a label is in the label texture; undefined if there is no room. */
   readonly label: (text: string, font: FontName) => AtlasRect | undefined;
+  /**
+   * Whether a clip from `start` to `end` on track `row` is near the screen. When given,
+   * only those clips get their peaks placed and their names drawn into the textures:
+   * how a full texture is filled again with what is on screen. The rest are still laid
+   * out, drawn without a waveform or name, which off screen is never seen.
+   */
+  readonly visible?: (start: number, end: number, row: number) => boolean;
 }
 
 export interface ClipLayout {
@@ -123,12 +130,13 @@ export function layoutClips(view: SessionView, deps: ClipLayoutDeps, into?: Clip
     const [r, g, b] = trackColour(row);
     for (const clip of view.clipsOnTrack(trackId)) {
       const peaks = deps.peaks(clip.sample);
+      const near = deps.visible?.(clip.start, clip.start + clip.length, row) ?? true;
       let state: number = ClipState.loading;
       let base = 0;
       let count0 = 0;
       let perPeak = 1;
       let levels = 1;
-      if (peaks.kind === 'ready') {
+      if (peaks.kind === 'ready' && near) {
         const placed = deps.place(clip.sample.fileHash, peaks.pyramid);
         if (placed !== undefined) {
           state = ClipState.ready;
@@ -143,7 +151,7 @@ export function layoutClips(view: SessionView, deps: ClipLayoutDeps, into?: Clip
       } else if (peaks.kind === 'unavailable') {
         state = ClipState.unavailable;
       }
-      if (state === ClipState.loading) loading += 1;
+      if (peaks.kind === 'loading') loading += 1;
 
       const fades = effectiveFades(clip);
       clips.push([
@@ -167,7 +175,7 @@ export function layoutClips(view: SessionView, deps: ClipLayoutDeps, into?: Clip
       endTick = Math.max(endTick, clip.start + clip.length);
 
       const text = state === ClipState.missing ? `${clip.sample.name} · missing` : clip.sample.name;
-      const glyph = deps.label(text, 'clip');
+      const glyph = near ? deps.label(text, 'clip') : undefined;
       if (glyph !== undefined) {
         const colour = state === ClipState.missing ? colours.missingText : colours.clipText;
         names.push([clip.start, row, clip.start + clip.length, 0, ...rectValues(glyph), ...colour]);

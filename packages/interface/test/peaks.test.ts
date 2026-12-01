@@ -190,19 +190,46 @@ describe('the peak worker', () => {
     expect((await b).frames).toBe(16000);
   });
 
-  it('fails every waiting job when the worker fails, and tells', async () => {
+  it('after the worker fails, does its jobs and every later one on the main thread, and tells', async () => {
     const errors: string[] = [];
+    let terminated = 0;
+    const fake: WorkerLike = {
+      postMessage: () => undefined,
+      terminate: () => void (terminated += 1),
+      onmessage: null,
+      onerror: null,
+    };
+    const computer = new WorkerPeakComputer(fake, (m) => errors.push(m));
+    const generated = computer.compute({ kind: 'generated', spec });
+    const handedOver = computer.compute({ kind: 'pcm', sampleRate: rate, channels: [signal(100)] });
+    fake.onerror?.({ message: 'the script did not load' } as ErrorEvent);
+    expect(computer.offThread).toBe(false);
+    expect(terminated).toBe(1);
+    expect(errors).toEqual([
+      'peak worker: the script did not load; building waveform peaks on the main thread from now on',
+    ]);
+    // A job it had is done again here; audio it was given has gone with it.
+    const gone = expect(handedOver).rejects.toThrow('with the audio it was given');
+    expect((await generated).frames).toBe(16000);
+    await gone;
+    // Every later job settles, on the main thread.
+    expect((await computer.compute({ kind: 'pcm', sampleRate: rate, channels: [signal(10)] })).frames).toBe(10);
+    fake.onerror?.({ message: 'again' } as ErrorEvent);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('refuses jobs once stopped, so none waits for ever', async () => {
     const fake: WorkerLike = {
       postMessage: () => undefined,
       terminate: () => undefined,
       onmessage: null,
       onerror: null,
     };
-    const computer = new WorkerPeakComputer(fake, (m) => errors.push(m));
-    const job = computer.compute({ kind: 'generated', spec });
-    fake.onerror?.({ message: 'boom' } as ErrorEvent);
-    await expect(job).rejects.toThrow('boom');
-    expect(errors).toEqual(['peak worker: boom']);
+    const computer = new WorkerPeakComputer(fake);
+    const waiting = computer.compute({ kind: 'generated', spec });
+    computer.dispose();
+    await expect(waiting).rejects.toThrow('stopped');
+    await expect(computer.compute({ kind: 'generated', spec })).rejects.toThrow('stopped');
   });
 
   it('runs on the main thread when it must, a job at a time, and says so', async () => {
@@ -294,6 +321,18 @@ describe('the peak cache', () => {
     expect(second.calls).toEqual(['s1.wav', 's1.wav']);
   });
 
+  it('ignores an answer the old source gives after the source changed', async () => {
+    let answer: (p: PeakPyramid | null) => void = () => undefined;
+    const slow: PeakSource = { load: () => new Promise((resolve) => (answer = resolve)) };
+    const cache = new PeakCache(slow);
+    cache.get(ref(1));
+    cache.setSource(source(100).s);
+    expect(cache.get(ref(1)).kind).toBe('loading');
+    answer(null); // the old source, too late: it would have called the sample missing
+    await flush();
+    expect(cache.get(ref(1)).kind).toBe('ready');
+  });
+
   it('ignores an answer for a sample forgotten while it loaded', async () => {
     const { s } = source();
     const cache = new PeakCache(s);
@@ -321,6 +360,26 @@ describe('the peak cache', () => {
     // All three are in use, so the budget gives way rather than drop what is drawn.
     expect(cache.bytes).toBe(300);
     expect(['ready', 'ready', 'ready']).toEqual([4, 5, 6].map((n) => cache.get(ref(n)).kind));
+  });
+
+  it('never drops peaks a use asked for, even over the budget', async () => {
+    const { s, calls } = source(100);
+    const cache = new PeakCache(s, { budgetBytes: 150 });
+    for (const n of [1, 2]) cache.get(ref(n));
+    await flush();
+    // A layout that draws both: nothing it asked for goes, and nothing is loaded again.
+    for (let i = 0; i < 3; i++) {
+      cache.beginUse();
+      expect([1, 2].map((n) => cache.get(ref(n)).kind)).toEqual(['ready', 'ready']);
+      cache.endUse();
+    }
+    expect(cache.bytes).toBe(200);
+    expect(calls).toEqual(['s1.wav', 's2.wav']);
+    // A layout that draws only one lets the other go.
+    cache.beginUse();
+    cache.get(ref(2));
+    cache.endUse();
+    expect(cache.bytes).toBe(100);
   });
 
   it('builds made-up samples and passes others on', async () => {

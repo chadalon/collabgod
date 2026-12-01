@@ -83,11 +83,15 @@ export class PeakCache {
 
   /**
    * Starts a new use: whoever reads the cache (the timeline, laying out its clips) calls
-   * this first, then `get` for every sample it draws. Entries not asked for since are
-   * the ones that may be dropped to stay within the budget.
+   * this first, then `get` for every sample it draws, then `endUse`. Entries not asked
+   * for in the latest use are the ones that may be dropped to stay within the budget.
    */
   beginUse(): void {
     this.use += 1;
+  }
+
+  /** Ends a use: drops what it did not ask for, if the cache is over its budget. */
+  endUse(): void {
     this.trim();
   }
 
@@ -121,11 +125,14 @@ export class PeakCache {
     this.options.onChange?.();
   }
 
-  /** Uses another source from now on, and forgets every sample it was missing or could not read. */
+  /**
+   * Uses another source from now on, and forgets every sample it was missing, could not
+   * read, or is still loading: an answer from the old source arriving later is ignored.
+   */
   setSource(source: PeakSource): void {
     this.source = source;
     for (const [key, entry] of this.entries) {
-      if (entry.state.kind === 'missing' || entry.state.kind === 'unavailable') this.entries.delete(key);
+      if (entry.state.kind !== 'ready') this.entries.delete(key);
     }
     this.options.onChange?.();
   }

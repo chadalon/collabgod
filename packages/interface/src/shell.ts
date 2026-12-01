@@ -320,6 +320,9 @@ export class Shell {
   }
 
   private key(e: KeyboardEvent): void {
+    // Keys without a modifier belong to a control that has focus, such as a device list
+    // the person is typing into.
+    const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target);
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === ',') {
       e.preventDefault();
       this.toggleAudio();
@@ -327,16 +330,16 @@ export class Shell {
       e.preventDefault();
       this.panel.hidden = !this.panel.hidden;
       this.nextPanelUpdate = 0;
-    } else if (!this.panel.hidden && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'p') {
+    } else if (bare && !this.panel.hidden && e.key.toLowerCase() === 'p') {
       void this.setDelivery(this.feed.frameDelivery === 'push' ? 'pull' : 'push').catch((err: unknown) =>
         this.report('warning', `setFrameDelivery: ${message(err)}`),
       );
-    } else if (!this.panel.hidden && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'b') {
+    } else if (bare && !this.panel.hidden && e.key.toLowerCase() === 'b') {
       if (this.benchmark === undefined) {
         this.lastBenchmark = 'Timeline benchmark running: leave the window alone for about 25 seconds';
         this.runBenchmark().catch((err: unknown) => this.report('warning', `Benchmark: ${message(err)}`));
       }
-    } else if (e.key === 'Escape' && this.benchmark === undefined) {
+    } else if (bare && e.key === 'Escape' && this.benchmark === undefined) {
       this.endBenchmarkSession();
     }
   }
@@ -346,6 +349,12 @@ export class Shell {
     console.warn(text);
     void this.client.call('log', { level, message: text }).catch(() => undefined);
   }
+}
+
+/** Whether a key goes to a control that takes text or choices: a field, a list, or editable text. */
+function typing(target: EventTarget | null): boolean {
+  if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);
 }
 
 function message(e: unknown): string {

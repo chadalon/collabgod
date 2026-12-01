@@ -330,7 +330,7 @@ describe('runSelfCheck', () => {
     };
     const { run } = setup({ peakComputer: silent });
     const report = await run();
-    expect(report.failures).toEqual(['peak worker: peak worker: no answer after 300 ms']);
+    expect(report.failures).toEqual(['peak worker: no answer after 300 ms']);
   });
 
   it('fails with what the timeline draw check found', async () => {

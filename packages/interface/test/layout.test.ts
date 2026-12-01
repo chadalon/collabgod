@@ -148,6 +148,23 @@ describe('the clip buffers', () => {
     expect(full.clips.used[7]).toBe(ClipState.loading);
   });
 
+  it('places peaks and names only for clips near the screen, when asked to', () => {
+    const placedNear: string[] = [];
+    const named: string[] = [];
+    const near = layoutClips(session(), {
+      peaks: (s) => states[s.fileHash]!,
+      place: (hash) => (placedNear.push(hash), 0),
+      label: (text) => (named.push(text), labelAt(text)),
+      visible: (start) => start >= 1920,
+    });
+    expect(near.clips.count).toBe(3);
+    expect(placedNear).toEqual([]); // the clip with peaks starts at 0, far from the screen
+    expect(near.clips.used[7]).toBe(ClipState.loading);
+    expect(named).toEqual(['Soon.wav', 'Gone.wav · missing']);
+    // Still counted as it is: its peaks are ready, not loading.
+    expect(near.loading).toBe(1);
+  });
+
   it('leaves a name out when the label texture is full, and draws the clip anyway', () => {
     const none = layoutClips(session(), { peaks: (s) => states[s.fileHash]!, place: () => 0, label: () => undefined });
     expect(none.clips.count).toBe(3);

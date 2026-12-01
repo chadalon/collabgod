@@ -56,49 +56,6 @@ export interface WorkerLike {
   onerror: ((event: ErrorEvent) => void) | null;
 }
 
-/** Jobs sent to a worker, answered in any order. */
-export class WorkerPeakComputer implements PeakComputer {
-  readonly offThread = true;
-  private nextId = 0;
-  private readonly pending = new Map<number, { resolve: (p: PeakPyramid) => void; reject: (e: Error) => void }>();
-
-  constructor(
-    private readonly worker: WorkerLike,
-    private readonly onError: (message: string) => void = () => undefined,
-  ) {
-    worker.onmessage = (event) => {
-      const response = event.data as PeakResponse;
-      const waiting = this.pending.get(response.id);
-      if (waiting === undefined) return;
-      this.pending.delete(response.id);
-      if (response.ok) waiting.resolve(response.pyramid);
-      else waiting.reject(new Error(response.error));
-    };
-    worker.onerror = (event) => {
-      const message = `peak worker: ${event.message || 'failed'}`;
-      this.onError(message);
-      for (const waiting of this.pending.values()) waiting.reject(new Error(message));
-      this.pending.clear();
-    };
-  }
-
-  compute(job: PeakJob): Promise<PeakPyramid> {
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      // Audio the page hands over is moved, not copied.
-      const transfer = job.kind === 'pcm' ? job.channels.map((c) => c.buffer as ArrayBuffer) : [];
-      this.worker.postMessage({ id, job } satisfies PeakRequest, transfer);
-    });
-  }
-
-  dispose(): void {
-    this.worker.terminate();
-    for (const waiting of this.pending.values()) waiting.reject(new Error('peak worker stopped'));
-    this.pending.clear();
-  }
-}
-
 /** The same work on the main thread, a job at a time, after the current task. Tests use it; the page only when no worker starts. */
 export class InlinePeakComputer implements PeakComputer {
   readonly offThread = false;
@@ -121,6 +78,75 @@ export class InlinePeakComputer implements PeakComputer {
 
   dispose(): void {
     // Nothing to stop.
+  }
+}
+
+interface Waiting {
+  readonly job: PeakJob;
+  readonly resolve: (p: PeakPyramid) => void;
+  readonly reject: (e: Error) => void;
+}
+
+/**
+ * Jobs sent to a worker, answered in any order. If the worker fails, for instance
+ * because its script would not load, every later job runs on the main thread instead,
+ * and `offThread` says so.
+ */
+export class WorkerPeakComputer implements PeakComputer {
+  private nextId = 0;
+  private readonly pending = new Map<number, Waiting>();
+  private failed = false;
+  private stopped = false;
+  private readonly fallback = new InlinePeakComputer();
+
+  constructor(
+    private readonly worker: WorkerLike,
+    private readonly onError: (message: string) => void = () => undefined,
+  ) {
+    worker.onmessage = (event) => {
+      const response = event.data as PeakResponse;
+      const waiting = this.pending.get(response.id);
+      if (waiting === undefined) return;
+      this.pending.delete(response.id);
+      if (response.ok) waiting.resolve(response.pyramid);
+      else waiting.reject(new Error(response.error));
+    };
+    worker.onerror = (event) => {
+      if (this.failed || this.stopped) return;
+      this.failed = true;
+      worker.terminate();
+      const message = `peak worker: ${event.message || 'failed'}`;
+      this.onError(`${message}; building waveform peaks on the main thread from now on`);
+      // Jobs it had are done again here. Audio handed to it has gone with it.
+      for (const waiting of this.pending.values()) {
+        if (waiting.job.kind === 'generated') this.fallback.compute(waiting.job).then(waiting.resolve, waiting.reject);
+        else waiting.reject(new Error(`${message}, with the audio it was given`));
+      }
+      this.pending.clear();
+    };
+  }
+
+  get offThread(): boolean {
+    return !this.failed;
+  }
+
+  compute(job: PeakJob): Promise<PeakPyramid> {
+    if (this.stopped) return Promise.reject(new Error('peak worker stopped'));
+    if (this.failed) return this.fallback.compute(job);
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { job, resolve, reject });
+      // Audio the page hands over is moved, not copied.
+      const transfer = job.kind === 'pcm' ? job.channels.map((c) => c.buffer as ArrayBuffer) : [];
+      this.worker.postMessage({ id, job } satisfies PeakRequest, transfer);
+    });
+  }
+
+  dispose(): void {
+    this.stopped = true;
+    this.worker.terminate();
+    for (const waiting of this.pending.values()) waiting.reject(new Error('peak worker stopped'));
+    this.pending.clear();
   }
 }
 

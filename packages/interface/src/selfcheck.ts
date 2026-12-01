@@ -280,7 +280,7 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
         spec: { kind: 'drums', seed: 1, seconds: 1, sampleRate: 8000, tempo: 120 },
       }),
       timeout,
-      'peak worker: no answer',
+      'no answer',
     );
     check(pyramid.frames === 8000, `peak worker: built ${pyramid.frames} frames of peaks, not 8000`);
   });
@@ -299,7 +299,7 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
       check(false, 'timeline benchmark: there is no timeline to run it on');
       return;
     }
-    const report = await withTimeout(deps.benchmark(), 60_000, 'timeline benchmark: did not finish');
+    const report = await withTimeout(deps.benchmark(), 60_000, 'did not finish');
     check(report.phases.length > 0, 'timeline benchmark: no phase ran');
     await call('log', { level: 'info', message: `Informational, never a gate: ${formatReport(report)}` });
   });

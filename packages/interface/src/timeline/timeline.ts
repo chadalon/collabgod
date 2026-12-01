@@ -43,6 +43,7 @@ import {
   layoutFrame,
   type Size,
 } from './layout';
+import { OverflowGuard } from './overflow';
 import { metrics } from './palette';
 import { PeakCache, type PeakSource } from './peakCache';
 import { TimelineRenderer } from './renderer';
@@ -71,7 +72,12 @@ export class Timeline implements Painter {
   private clipLayout: ClipLayout | undefined;
   private frame: FrameLayout = emptyFrameLayout();
   private dirty = true;
-  private clearedLastFrame = false;
+  /** Counts changes to what is drawn: sessions, edits, peaks arriving, pan and zoom. */
+  private version = 0;
+  private lastCamera: Camera | undefined;
+  /** A texture filled up: lay out only what is near the screen, again whenever the view moves. */
+  private visibleOnly = false;
+  private readonly overflow = new OverflowGuard();
   private size: Size = { width: 0, height: 0, dpr: 1 };
   private status = '';
   private playheadTick = 0;
@@ -85,7 +91,10 @@ export class Timeline implements Painter {
   ) {
     this.atlas = new LabelAtlas();
     this.peaks = new PeakCache(options.peaks, {
-      onChange: () => (this.dirty = true),
+      onChange: () => {
+        this.dirty = true;
+        this.version += 1;
+      },
       onError: (message) => options.report('warning', message),
     });
     this.contextRestored(gl);
@@ -97,6 +106,8 @@ export class Timeline implements Painter {
   setSession(view: SessionView): void {
     this.view = view;
     this.dirty = true;
+    this.version += 1;
+    this.visibleOnly = false;
   }
 
   get session(): SessionView {
@@ -106,6 +117,7 @@ export class Timeline implements Painter {
   /** The session changed: lay its clips out again before the next frame. */
   sessionChanged(): void {
     this.dirty = true;
+    this.version += 1;
   }
 
   setStatus(status: string): void {
@@ -145,7 +157,7 @@ export class Timeline implements Painter {
 
   /** Shows everything: the whole session across the width and every track if they fit. */
   fit(): void {
-    this.layoutIfDirty();
+    this.layoutIfDirty(this.cameraNow());
     this.camera = fitAll(this.bounds(), barTicks(this.view.timeline.timeSignature));
   }
 
@@ -195,22 +207,34 @@ export class Timeline implements Painter {
     const renderer = this.renderer;
     if (renderer === undefined) return;
 
-    // Text is drawn at the display's pixel ratio; a new ratio needs it drawn again.
-    if (this.atlas.pixelRatio !== size.dpr) {
+    // Text is drawn at the display's pixel ratio; a new ratio needs it drawn again. The
+    // ratio is worked out from the canvas's size, so it wavers in its last digits as a
+    // window at a fractional scale is resized; that is not a new ratio.
+    if (Math.abs(this.atlas.pixelRatio - size.dpr) > 0.01) {
       this.atlas.clear(size.dpr);
       this.dirty = true;
+      this.version += 1;
     }
-    // A full texture is cleared once and filled with what is on screen. If that is still
-    // too much, some labels or waveforms are left out rather than clearing every frame.
+
+    const before = this.cameraNow();
+    if (!sameCamera(before, this.lastCamera)) {
+      this.version += 1;
+      if (this.visibleOnly) this.dirty = true;
+    }
+    this.lastCamera = before;
+
+    // A full texture is cleared and filled again with only what is near the screen, and
+    // from then on the layout follows the view. If it is still full after that, some
+    // labels or waveforms are left out until the next change (`OverflowGuard`).
     const full = this.atlas.full || renderer.peaksFull;
-    if (full && !this.clearedLastFrame) {
+    if (this.overflow.shouldClear(full, this.version, started)) {
       if (this.atlas.full) this.atlas.clear();
       if (renderer.peaksFull) renderer.clearPeaks();
+      this.visibleOnly = true;
       this.dirty = true;
     }
-    this.clearedLastFrame = full;
 
-    this.layoutIfDirty();
+    this.layoutIfDirty(before);
     const camera = this.cameraNow();
     this.camera = camera;
 
@@ -263,10 +287,21 @@ export class Timeline implements Painter {
     return this.renderer;
   }
 
-  private layoutIfDirty(): void {
+  private layoutIfDirty(camera: Camera): void {
     const renderer = this.renderer;
     if (!this.dirty || renderer === undefined) return;
     this.dirty = false;
+    const area = arrangementArea(this.size);
+    // Near the screen: within half a screen of it either way.
+    const visible = (start: number, end: number, row: number): boolean => {
+      const y = rowToY(camera, row);
+      return (
+        tickToX(camera, start) < area.width * 1.5 &&
+        tickToX(camera, end) > -area.width * 0.5 &&
+        y < area.height * 1.5 &&
+        y + camera.trackHeight > -area.height * 0.5
+      );
+    };
     this.peaks.beginUse();
     this.clipLayout = layoutClips(
       this.view,
@@ -274,9 +309,11 @@ export class Timeline implements Painter {
         peaks: (sample) => this.peaks.get(sample),
         place: (fileHash, pyramid) => renderer.placePeaks(fileHash, pyramid),
         label: (text, font) => this.atlas.get(text, font),
+        ...(this.visibleOnly ? { visible } : {}),
       },
       this.clipLayout,
     );
+    this.peaks.endUse();
     renderer.setClips(this.clipLayout.clips, this.clipLayout.names);
   }
 
@@ -361,4 +398,14 @@ export class Timeline implements Painter {
     const tick = xToTick(this.cameraNow(), e.offsetX - area.x);
     this.setPlayhead(this.snapTick(tick, this.snapping && !e.shiftKey));
   }
+}
+
+function sameCamera(a: Camera, b: Camera | undefined): boolean {
+  return (
+    b !== undefined &&
+    a.originTick === b.originTick &&
+    a.ticksPerPx === b.ticksPerPx &&
+    a.scrollY === b.scrollY &&
+    a.trackHeight === b.trackHeight
+  );
 }
