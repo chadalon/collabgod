@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cassert>
 #include <charconv>
 #include <cstdlib>
 #include <iterator>
@@ -352,6 +353,9 @@ namespace collabgod::realtime
 
     void leaveAudioThread() noexcept
     {
+        // An unmatched leave is a bug in whoever marks the thread. A Debug build stops on it; a
+        // Release build keeps the count from going below zero.
+        assert (audioDepth > 0);
         if (audioDepth > 0)
             --audioDepth;
     }

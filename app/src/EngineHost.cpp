@@ -988,19 +988,32 @@ namespace collabgod
             worstLate = {};
         }
 
-        // The audio thread breaking the real-time rules (docs/realtime.md): what, and with
-        // --realtime-stacks where.
+        // The audio thread breaking the real-time rules (docs/realtime.md). The engine breaks
+        // some every block where the check sees locks (Linux), so a line every few seconds would
+        // bury everything else: a rule broken for the first time is logged at once, and after
+        // that a summary at most every few minutes.
         const auto broken = realtime::counts();
-        if (broken.total() == realtimeLogged.total() || now - lastRealtimeLog < realtimeLogIntervalMs)
-            return;
+        const auto since = broken - realtimeLogged;
+        bool firstTime = false;
+        for (std::size_t i = 0; i < since.byRule.size(); ++i)
+            if (since.byRule[i] > 0 && ! realtimeRuleLogged[i])
+                firstTime = true;
 
-        log ("The audio thread broke the real-time rules (docs/realtime.md) since the last report: "
-             + juce::String ((broken - realtimeLogged).describe()));
-        realtimeLogged = broken;
-        lastRealtimeLog = now;
-
-        if (realtime::capturesStacks())
+        if (firstTime || (since.total() > 0 && now - lastRealtimeLog >= realtimeSummaryIntervalMs))
         {
+            log (juce::String (firstTime ? "The audio thread broke a real-time rule for the first time"
+                                         : "The audio thread broke the real-time rules")
+                 + " (docs/realtime.md); since the last report: " + juce::String (since.describe()));
+            for (std::size_t i = 0; i < since.byRule.size(); ++i)
+                realtimeRuleLogged[i] = realtimeRuleLogged[i] || since.byRule[i] > 0;
+            realtimeLogged = broken;
+            lastRealtimeLog = now;
+        }
+
+        // With --realtime-stacks, each new place as it is found.
+        if (realtime::capturesStacks() && now - lastStacksCheck >= realtimeStacksIntervalMs)
+        {
+            lastStacksCheck = now;
             const auto reports = realtime::reports();
             for (auto i = realtimeStacksLogged; i < reports.size(); ++i)
                 log (juce::String (reports[i].describe()));

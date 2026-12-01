@@ -103,7 +103,10 @@ namespace collabgod
         /** How many are queued. Exact only when neither thread is using the queue; a hint otherwise. */
         std::size_t sizeApprox() const noexcept
         {
-            return writeIndex.load (std::memory_order_acquire) - readIndex.load (std::memory_order_acquire);
+            // The read index first: the write index only grows and is never behind it, so the
+            // difference cannot wrap below zero, whichever thread moves in between.
+            const auto read = readIndex.load (std::memory_order_acquire);
+            return writeIndex.load (std::memory_order_acquire) - read;
         }
 
     private:

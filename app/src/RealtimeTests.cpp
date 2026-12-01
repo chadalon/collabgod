@@ -448,7 +448,9 @@ namespace collabgod
                           "the stack of a break is kept: " + juce::String (kept.size()) + " kept"))
             {
                 framesAreNamed = allocation->mentions ("realtimeTestAllocatesOnPurpose");
-#if JUCE_LINUX
+#if JUCE_LINUX || JUCE_MAC
+                // Required where CI gates the engine run on names, so the gate cannot quietly
+                // switch itself off (stripped symbols, a toolchain change).
                 r.expect (framesAreNamed, "and says who broke the rule:\n" + juce::String (allocation->describe (6)));
 #else
                 say ("  The kept stack (named where this platform can):\n" + juce::String (allocation->describe (6)));
@@ -546,14 +548,27 @@ namespace collabgod
                       "a callback that allocates in each of 10 blocks is counted 10 times: "
                           + juce::String (broken.describe()));
 
-            // And the app says so in its log, with how late any late block was.
+            // And the app says so in its log the first time a rule is broken...
             {
                 const ScopedLogCapture captured;
                 f.host->poll();
                 const auto said = captured.lines().joinIntoString ("\n");
-                r.expect (said.contains ("The audio thread broke the real-time rules")
+                r.expect (said.contains ("The audio thread broke a real-time rule for the first time")
                               && said.contains ("10 allocate, 10 free"),
                           "the log says which rules were broken:\n" + said);
+            }
+
+            // ...but not again for the same rules straight away: on Linux the engine breaks some
+            // every block, and a line every few seconds would bury the rest of the log.
+            {
+                breaker.breakRules = true;
+                f.render (5);
+                breaker.breakRules = false;
+                const ScopedLogCapture captured;
+                f.host->poll();
+                const auto said = captured.lines().joinIntoString ("\n");
+                r.expect (! said.contains ("real-time rule"),
+                          "the same rules broken again are kept for the next summary, minutes later:\n" + said);
             }
 
             f.host->getDeviceManager().removeAudioCallback (&breaker);

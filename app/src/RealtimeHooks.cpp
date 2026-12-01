@@ -68,12 +68,17 @@ namespace
     /** The next definition of `name` after this executable's: the C library's. Looked up once.
         dlsym does not take any lock replaced here (glibc's loader uses its own). */
     template<typename Fn>
-    Fn next (std::atomic<Fn>& cache, const char* name) noexcept
+    Fn next (std::atomic<Fn>& cache, const char* name, const char* version = nullptr) noexcept
     {
         auto fn = cache.load (std::memory_order_acquire);
         if (fn == nullptr)
         {
-            fn = reinterpret_cast<Fn> (dlsym (RTLD_NEXT, name));
+            // A function glibc keeps in two versions gets the one asked for, where the C library
+            // has it, so it can never be the old one by mistake (libfaketime does the same).
+            if (version != nullptr)
+                fn = reinterpret_cast<Fn> (dlvsym (RTLD_NEXT, name, version));
+            if (fn == nullptr)
+                fn = reinterpret_cast<Fn> (dlsym (RTLD_NEXT, name));
             if (fn == nullptr)
                 std::abort(); // the C library has no such function: nothing sensible to do
             cache.store (fn, std::memory_order_release);
@@ -91,6 +96,14 @@ namespace
 #  define COLLABGOD_NEXT(type, name)                                                                                   \
       static std::atomic<type> cache_##name { nullptr };                                                               \
       const auto real_##name = next (cache_##name, #name)
+
+// For the condition variables, which glibc keeps in two versions on x86-64: the current one,
+// GLIBC_2.3.2, and a compatibility one for programs built before it, which must never be given a
+// condition variable made by the current one. On other processors there is only one, and this
+// finds it by name.
+#  define COLLABGOD_NEXT_CURRENT_CONDVAR(type, name)                                                                   \
+      static std::atomic<type> cache_##name { nullptr };                                                               \
+      const auto real_##name = next (cache_##name, #name, "GLIBC_2.3.2")
 }
 
 extern "C"
@@ -249,14 +262,15 @@ extern "C"
 
     int pthread_cond_wait (pthread_cond_t* c, pthread_mutex_t* m)
     {
-        COLLABGOD_NEXT (int (*) (pthread_cond_t*, pthread_mutex_t*), pthread_cond_wait);
+        COLLABGOD_NEXT_CURRENT_CONDVAR (int (*) (pthread_cond_t*, pthread_mutex_t*), pthread_cond_wait);
         broke (Rule::wait);
         return real_pthread_cond_wait (c, m);
     }
 
     int pthread_cond_timedwait (pthread_cond_t* c, pthread_mutex_t* m, const timespec* t)
     {
-        COLLABGOD_NEXT (int (*) (pthread_cond_t*, pthread_mutex_t*, const timespec*), pthread_cond_timedwait);
+        COLLABGOD_NEXT_CURRENT_CONDVAR (int (*) (pthread_cond_t*, pthread_mutex_t*, const timespec*),
+                                        pthread_cond_timedwait);
         broke (Rule::wait);
         return real_pthread_cond_timedwait (c, m, t);
     }
@@ -396,6 +410,7 @@ extern "C"
 }
 
 #  undef COLLABGOD_NEXT
+#  undef COLLABGOD_NEXT_CURRENT_CONDVAR
 
 // NOLINTEND(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp,readability-inconsistent-declaration-parameter-name,misc-use-internal-linkage,cert-dcl50-cpp)
 

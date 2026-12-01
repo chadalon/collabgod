@@ -236,14 +236,16 @@ namespace collabgod
         std::optional<AudioStatus> lastNotified;
 
         // The audio thread's own reports (#28): late callbacks and broken real-time rules.
-        static constexpr double lateLogIntervalMs = 5000.0, realtimeLogIntervalMs = 10000.0;
+        static constexpr double lateLogIntervalMs = 5000.0, realtimeSummaryIntervalMs = 300000.0,
+                                realtimeStacksIntervalMs = 10000.0;
         juce::int64 lateSinceLog = 0;
         struct
         {
             double tookMs = 0.0, blockMs = 0.0;
         } worstLate;
-        double lastLateLog = -lateLogIntervalMs, lastRealtimeLog = -realtimeLogIntervalMs;
+        double lastLateLog = -lateLogIntervalMs, lastRealtimeLog = 0.0, lastStacksCheck = -realtimeStacksIntervalMs;
         realtime::Counts realtimeLogged = realtime::counts();
+        std::array<bool, realtime::numRules> realtimeRuleLogged {};
         std::size_t realtimeStacksLogged = 0;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EngineHost)
