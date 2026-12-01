@@ -12,7 +12,7 @@ Waveforms need peaks: the lowest and highest sample over each stretch of audio. 
 
 ## Decision
 
-1. **Clips are instances in timeline coordinates**: start tick, track row, length, offset, and where the clip's peaks are. They are uploaded when the session or a sample's peaks change. Pan and zoom change uniforms only.
+1. **Clips are instances in timeline coordinates**: start tick, track row, length, offset, and where the clip's peaks are. They are uploaded when the session or a sample's peaks change. Pan and zoom change uniforms only, except after the label or waveform texture overflows (see Consequences).
 2. **Peaks are a pyramid per sample, in bytes, and one waveform per clip.** Level 0 is the low and high of every 256 frames over all channels together, so a stereo clip draws one waveform that shows a peak in either channel. Each value is quantised to one byte (lows rounded down, highs up). Each level above halves the one below, down to one peak. A pixel column reads at most three peaks, from the finest level whose peaks are at least a column wide. Every pyramid is a run of texels in one RG8 texture, 4,096 peaks a row.
 3. **Pyramids are built in a Web Worker** from audio the page is given. The worker is bundled into the page as text and started from a blob URL. A `PeakCache` keeps pyramids in memory by file hash, behind a `PeakSource` that answers for one sample: its peaks, or that the sample is not on this machine.
 4. **Text is drawn once per distinct label** with Canvas 2D into one texture, at the display's pixel ratio, and placed texel for texel by a shader. Labels are cut off by fading at their clip's end.
@@ -31,6 +31,7 @@ Waveforms need peaks: the lowest and highest sample over each stretch of audio. 
 ## Consequences
 
 - A session change lays out every clip again, since the model has no feed of what changed (ADR-0014). That is cheap enough: the benchmark's `relayout` phase, which lays out and uploads all 1,000 clips every frame, took 0 to 1 ms of page work on the Windows desktop and no more on the Mac than standing still (see below). So the timeline does not need a change feed in the model yet. If one is ever needed, add it to the model, not a second copy of the state.
+- When the label or waveform texture fills up, it is cleared and filled again with only the clips near the screen, and from then until another session is shown, every pan or zoom lays the clips out again. That is the cost the benchmark's `relayout` phase measures every frame, so it is small, but the exception is real: decision 1 holds only until a texture overflows. Clearing is spaced out to at most every 500 ms.
 - The pyramid format becomes a contract if pyramids are ever cached on disk or sent by the app (#32). Changing it then means a version.
 - A pyramid is about 4 bytes per 256 frames, every level and all channels together: an hour of audio at 44.1 kHz is about 2.5 MB. The texture holds about 16 million peaks, after which it is cleared and filled with what is on screen.
 - Clip positions are 32-bit floats on the GPU. The left edge is passed as two floats, so a long session keeps its precision near the camera. Starts are exact up to 2^24 ticks, about 2.4 hours at 120 BPM.
