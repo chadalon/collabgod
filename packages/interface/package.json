@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@collabgod/bridge": "0.1.0"
+    "@collabgod/bridge": "0.1.0",
+    "@collabgod/session": "0.1.0"
   }
 }

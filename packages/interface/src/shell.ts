@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The app shell's page: connects to the app over the bridge, keeps engine frames
-// coming (pushed or pulled), draws, and shows the diagnostics panel.
+// coming (pushed or pulled), draws the timeline, and shows the diagnostics panel.
 
 import { BridgeClient, CommandQueue, type EventName, type JuceBackend } from '@collabgod/bridge';
 import { AudioPanel, type AudioStatus } from './audio';
@@ -11,6 +11,27 @@ import type { ShaderGl } from './glsl';
 import { runSelfCheck } from './selfcheck';
 import { RateMeter, RollingTimings } from './stats';
 import { Surface } from './surface';
+import {
+  BenchmarkRun,
+  type BenchmarkReport,
+  benchmarkSession,
+  formatReport,
+  fullPlan,
+  type PhasePlan,
+  quickPlan,
+} from './timeline/benchmark';
+import { checkTimelineDrawing } from './timeline/check';
+import { GeneratedSamples } from './timeline/generated';
+import { generatedSource, noLocalSamples } from './timeline/peakCache';
+import { type PeakComputer, startPeakComputer } from './timeline/peakWorker';
+import { Timeline } from './timeline/timeline';
+
+export interface ShellOptions {
+  /** The peak worker's bundled script; without it peaks are built on the main thread. */
+  readonly peakWorkerSource?: string;
+  /** Turns snapping to the grid on and off. */
+  readonly snapButton?: HTMLButtonElement | null;
+}
 
 export class Shell {
   private readonly client: BridgeClient;
@@ -26,14 +47,43 @@ export class Shell {
   private audio: AudioStatus | undefined;
   private audioEvents = 0;
   private readonly audioPanel: AudioPanel | undefined;
+  private readonly peakComputer: PeakComputer;
+  private readonly samples = new GeneratedSamples();
+  /** Undefined if this web view has no WebGL2, or the timeline's programs would not build. */
+  readonly timeline: Timeline | undefined;
+  private benchmark: { run: BenchmarkRun; done: (report: BenchmarkReport) => void } | undefined;
+  private lastBenchmark: string | undefined;
+  /** What the timeline showed before the benchmark's session replaced it. */
+  private beforeBenchmark: Timeline['session'] | undefined;
 
   constructor(
     backend: JuceBackend,
     private readonly surface: Surface,
     private readonly panel: HTMLElement,
     audioRoot?: HTMLElement,
+    options: ShellOptions = {},
   ) {
     this.client = new BridgeClient(backend);
+    this.peakComputer = startPeakComputer(options.peakWorkerSource, (text) => this.report('warning', text));
+    // No source finds a real clip's file until #32; the benchmark's made-up samples are built here.
+    const peaks = generatedSource(this.samples, this.peakComputer, noLocalSamples);
+    if (surface.gl === null) {
+      this.timeline = undefined;
+      this.report('error', 'This web view has no WebGL2, so the timeline cannot be drawn (webview-ui finding 3)');
+    } else {
+      this.timeline = new Timeline(surface.gl, { peaks, report: (level, text) => this.report(level, text) });
+      this.timeline.attach(surface.canvas);
+      surface.setPainter(this.timeline);
+    }
+    const snap = options.snapButton;
+    if (snap !== null && snap !== undefined) {
+      const show = (): void => snap.setAttribute('aria-pressed', String(this.timeline?.snap ?? false));
+      snap.addEventListener('click', () => {
+        this.timeline?.setSnap(!this.timeline.snap);
+        show();
+      });
+      show();
+    }
     this.queue = new CommandQueue((batch) => this.client.sendCommands(batch), {
       onError: (e) => this.report('error', `Commands refused: ${message(e)}`),
     });
@@ -110,6 +160,18 @@ export class Shell {
         now: () => performance.now(),
         recordRoundTrip: (ms) => this.roundTrip.push(ms),
         webgl: offscreenWebgl,
+        peakComputer: this.peakComputer,
+        drawTimeline: async () => {
+          const context = offscreenWebgl();
+          if (context === undefined) return ['timeline check: no WebGL2 context'];
+          try {
+            return await checkTimelineDrawing(context.gl as WebGL2RenderingContext);
+          } finally {
+            context.release();
+          }
+        },
+        // A second a phase, logged and never judged: CI runners draw in software (#20).
+        benchmark: this.timeline === undefined ? undefined : () => this.runBenchmark(quickPlan, true),
       });
       console.info('Bridge self-check', report);
     }
@@ -129,20 +191,99 @@ export class Shell {
     // A command counts as shown when a frame that includes it is drawn, pushed or pulled alike.
     if (frame !== undefined) this.probes.seen(frame.lastProbe, performance.now());
 
-    this.surface.draw({
-      status: this.host === undefined ? 'Connecting…' : `${this.host.webView} · frames ${this.feed.frameDelivery}`,
-      hostTimeMs: this.feed.hostTimeNowMs(performance.now()),
-    });
+    const benchmark = this.benchmark;
+    if (benchmark !== undefined && !benchmark.run.frame(timestamp)) {
+      this.benchmark = undefined;
+      benchmark.done(this.benchmarkReport(benchmark.run));
+    }
+    this.timeline?.setStatus(this.status());
+    this.surface.draw();
 
     if (!this.panel.hidden && timestamp >= this.nextPanelUpdate) {
       this.nextPanelUpdate = timestamp + 250;
-      this.panel.textContent = formatDiagnostics(
-        this.host,
-        this.diagnostics(),
-        this.audio,
-        this.feed.latest?.lateCallbacks,
-      );
+      this.panel.textContent = [
+        formatDiagnostics(this.host, this.diagnostics(), this.audio, this.feed.latest?.lateCallbacks),
+        this.timelineLine(),
+        this.lastBenchmark ?? 'B runs the timeline benchmark: 1,000 clips, about 25 seconds; leave the window alone',
+      ].join('\n');
     }
+  }
+
+  private status(): string {
+    if (this.benchmark !== undefined) return `Benchmark: ${this.benchmark.run.phaseName}`;
+    if (this.beforeBenchmark !== undefined) return 'Benchmark session · Esc goes back';
+    return this.host === undefined ? 'Connecting…' : `${this.host.webView} · frames ${this.feed.frameDelivery}`;
+  }
+
+  private timelineLine(): string {
+    const t = this.timeline;
+    if (t === undefined) return 'Timeline: not drawn, no WebGL2';
+    const s = t.stats();
+    return (
+      `Timeline: ${s.clips} clips on ${s.tracks} tracks, ${s.missing} missing here, ${s.loading} waiting for peaks; ` +
+      `page work ${s.drawMs.toFixed(1)} ms a frame; peaks ${(s.peakBytes / 1024).toFixed(0)} kB, ` +
+      `built ${this.peakComputer.offThread ? 'in a worker' : 'on the main thread'}` +
+      `; drawn by ${t.gpu ?? 'nothing'}`
+    );
+  }
+
+  /**
+   * Shows the benchmark's session and runs a plan on it. With `restore`, what was shown
+   * before comes back when it is over; otherwise the session stays until Esc.
+   */
+  runBenchmark(plan: readonly PhasePlan[] = fullPlan, restore = false): Promise<BenchmarkReport> {
+    const timeline = this.timeline;
+    if (timeline === undefined) return Promise.reject(new Error('the timeline is not drawn'));
+    if (this.benchmark !== undefined) return Promise.reject(new Error('a benchmark is already running'));
+    this.beforeBenchmark ??= timeline.session;
+    timeline.setSession(benchmarkSession(this.samples));
+    const run = new BenchmarkRun(
+      {
+        setCamera: (c) => timeline.setCamera(c),
+        fit: () => timeline.fit(),
+        get currentCamera() {
+          return timeline.currentCamera;
+        },
+        bounds: () => timeline.bounds(),
+        relayoutNextFrame: () => timeline.relayoutNextFrame(),
+        clipsOnScreen: () => timeline.clipsOnScreen(),
+        lastDrawMs: () => timeline.stats().drawMs,
+        loading: () => timeline.stats().loading,
+      },
+      plan,
+    );
+    return new Promise((resolve) => {
+      this.benchmark = {
+        run,
+        done: (report) => {
+          this.lastBenchmark = formatReport(report);
+          void this.client
+            .call('log', { level: 'info', message: `${this.lastBenchmark}\n${JSON.stringify(report)}` })
+            .catch(() => undefined);
+          if (restore) this.endBenchmarkSession();
+          resolve(report);
+        },
+      };
+    });
+  }
+
+  private benchmarkReport(run: BenchmarkRun): BenchmarkReport {
+    const s = this.timeline?.stats();
+    return {
+      clips: s?.clips ?? 0,
+      tracks: s?.tracks ?? 0,
+      missing: s?.missing ?? 0,
+      peaksOffThread: this.peakComputer.offThread,
+      gpu: this.timeline?.gpu ?? 'no GPU: the timeline is not drawn',
+      phases: run.phases,
+      holds60: run.phases.length > 0 && run.phases.every((p) => p.holds60),
+    };
+  }
+
+  private endBenchmarkSession(): void {
+    if (this.beforeBenchmark === undefined || this.benchmark !== undefined) return;
+    this.timeline?.setSession(this.beforeBenchmark);
+    this.beforeBenchmark = undefined;
   }
 
   private async ping(): Promise<void> {
@@ -179,6 +320,9 @@ export class Shell {
   }
 
   private key(e: KeyboardEvent): void {
+    // Keys without a modifier belong to a control that has focus, such as a device list
+    // the person is typing into.
+    const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target);
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === ',') {
       e.preventDefault();
       this.toggleAudio();
@@ -186,10 +330,17 @@ export class Shell {
       e.preventDefault();
       this.panel.hidden = !this.panel.hidden;
       this.nextPanelUpdate = 0;
-    } else if (!this.panel.hidden && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'p') {
+    } else if (bare && !this.panel.hidden && e.key.toLowerCase() === 'p') {
       void this.setDelivery(this.feed.frameDelivery === 'push' ? 'pull' : 'push').catch((err: unknown) =>
         this.report('warning', `setFrameDelivery: ${message(err)}`),
       );
+    } else if (bare && !this.panel.hidden && e.key.toLowerCase() === 'b') {
+      if (this.benchmark === undefined) {
+        this.lastBenchmark = 'Timeline benchmark running: leave the window alone for about 25 seconds';
+        this.runBenchmark().catch((err: unknown) => this.report('warning', `Benchmark: ${message(err)}`));
+      }
+    } else if (bare && e.key === 'Escape' && this.benchmark === undefined) {
+      this.endBenchmarkSession();
     }
   }
 
@@ -198,6 +349,12 @@ export class Shell {
     console.warn(text);
     void this.client.call('log', { level, message: text }).catch(() => undefined);
   }
+}
+
+/** Whether a key goes to a control that takes text or choices: a field, a list, or editable text. */
+function typing(target: EventTarget | null): boolean {
+  if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);
 }
 
 function message(e: unknown): string {

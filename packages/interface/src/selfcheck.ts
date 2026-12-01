@@ -24,6 +24,8 @@ import type { Diagnostics, HostInfo, ProbeTracker } from './diagnostics';
 import type { FrameDelivery, FrameFeed } from './feed';
 import { buildProgram, checkPrograms, controlPrograms, type ShaderGl } from './glsl';
 import { type ShaderProgramSource, shaderPrograms } from './shaders';
+import { type BenchmarkReport, formatReport } from './timeline/benchmark';
+import type { PeakComputer } from './timeline/peakWorker';
 
 export interface SelfCheckDeps {
   client: BridgeClient;
@@ -53,6 +55,12 @@ export interface SelfCheckDeps {
   webgl: () => { gl: ShaderGl; renderer: string; release: () => void } | undefined;
   /** The programs to check; every program the interface ships by default. */
   shaderPrograms?: readonly ShaderProgramSource[];
+  /** What builds waveform peaks; it must be a worker, off the page's main thread (#31). */
+  peakComputer: PeakComputer;
+  /** Draws a small timeline on a canvas of its own and reads it back; one line per failure. */
+  drawTimeline: () => Promise<string[]>;
+  /** Runs a short timeline benchmark, which is logged and never judged; undefined if there is no timeline. */
+  benchmark: (() => Promise<BenchmarkReport>) | undefined;
 }
 
 export type Report = Infer<typeof SelfCheckReport>;
@@ -61,6 +69,22 @@ export type Report = Infer<typeof SelfCheckReport>;
 export function cssRgb(hex: string): string {
   const n = Number.parseInt(hex.slice(1), 16);
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${what} after ${ms} ms`)), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      },
+    );
+  });
 }
 
 export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
@@ -241,6 +265,43 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
     } finally {
       context.release();
     }
+  });
+
+  // Waveform peaks are built in a worker (#31). The worker is a blob URL; check it starts
+  // in this web view, and that what it builds comes back.
+  await step('peak worker', async () => {
+    check(
+      deps.peakComputer.offThread,
+      'peak worker: no worker started, so waveform peaks are built on the main thread',
+    );
+    const pyramid = await withTimeout(
+      deps.peakComputer.compute({
+        kind: 'generated',
+        spec: { kind: 'drums', seed: 1, seconds: 1, sampleRate: 8000, tempo: 120 },
+      }),
+      timeout,
+      'no answer',
+    );
+    check(pyramid.frames === 8000, `peak worker: built ${pyramid.frames} frames of peaks, not 8000`);
+  });
+
+  // The timeline drawn in this web view and read back: a clip, its waveform, and a
+  // missing sample's placeholder (#31). What is drawn, not how fast.
+  await step('timeline', async () => {
+    for (const f of await deps.drawTimeline()) check(false, f);
+    check(true, 'the timeline draws');
+  });
+
+  // The 60 fps check, short. Logged for comparison between runs; a runner draws in
+  // software, so it never fails the check (#20). The real check is on the maintainers' machines.
+  await step('timeline benchmark', async () => {
+    if (deps.benchmark === undefined) {
+      check(false, 'timeline benchmark: there is no timeline to run it on');
+      return;
+    }
+    const report = await withTimeout(deps.benchmark(), 60_000, 'did not finish');
+    check(report.phases.length > 0, 'timeline benchmark: no phase ran');
+    await call('log', { level: 'info', message: `Informational, never a gate: ${formatReport(report)}` });
   });
 
   const expected = cssRgb(backgroundColour);

@@ -2,7 +2,7 @@
 
 The app's interface: TypeScript running in JUCE's web view (WebView2 on Windows, WKWebView on macOS), with the timeline drawn on a GPU canvas (ADR-0002). It talks to the app only through [`@collabgod/bridge`](../bridge).
 
-For now it is the app shell (#26): it connects to the app, keeps engine frames coming, draws a placeholder and shows the diagnostics panel and the audio settings (#27). The design system comes with #33 and the timeline with #31.
+It is the app shell (#26), which connects to the app, keeps engine frames coming, and shows the diagnostics panel and the audio settings (#27), and the timeline (#31), drawn with WebGL2. The design system comes with #33. Adding and editing clips comes with #32.
 
 | Command | What it does |
 | --- | --- |
@@ -26,6 +26,56 @@ Then start the Debug app (`build/app/collabgod_artefacts/Debug/CollabGod`; on ma
 
 A Release build serves the copy beside it, so it runs without the source tree.
 
+## The timeline
+
+`src/timeline/` draws the session (UX-2): track headers, lanes, clips with their names and waveforms, the grid, the ruler and the playhead. It reads a `SessionView` and never changes it; every change is an operation, made elsewhere (#32). The model has no feed of what changed yet (ADR-0014), so whoever applies an operation calls `timeline.sessionChanged()` and the clips are laid out again before the next frame.
+
+| Input | What it does |
+| --- | --- |
+| Wheel, or two fingers on a trackpad | Pan. Shift+wheel pans across |
+| Ctrl+wheel (Cmd+wheel on a Mac), or pinch | Zoom time about the pointer |
+| Alt+wheel | Zoom track height about the pointer |
+| Middle-button drag | Pan |
+| Click or drag on the ruler | Place the playhead on the grid; hold Shift to place it between grid lines |
+| **Snap** button | Snapping to the grid on or off. The grid follows the zoom, from a 1/64 note to many bars, so a snap always lands on a line you can see |
+
+Until the transport arrives (#30) the playhead is only where you put it. Until #32 there is no way to add a clip.
+
+**Missing samples.** A clip whose sample is not on this machine is drawn striped, with "missing" after its name, never left out (engine-projection finding 9). Until #32 can find the file behind a clip, every real clip is missing: nothing maps a sample's hash to a file here yet.
+
+**Waveforms.** Each sample's peaks are a pyramid: the lowest and highest sample of every 256 frames, then each level half the one below, down to one peak for the whole file (`peaks.ts`). A pixel column reads at most three peaks from the level that fits it, so a waveform costs the same at any zoom. Pyramids are built in a Web Worker, never on the page's main thread (`peakWorker.ts`). `build.mjs` bundles the worker into the page as text and the page starts it from a blob URL, so it needs nothing served beside the page. If a worker cannot start, peaks are built on the main thread and the diagnostics say so; the self-check fails on that. `PeakCache` keeps pyramids by file hash, so a sample used by many clips is built once, and drops the least recently used beyond 64 MB, never one on screen. Where a pyramid comes from is a `PeakSource`. Today only the benchmark's made-up audio has one; #32 adds the app's, which reads the file.
+
+**Drawing.** Three programs in `src/shaders.ts`: flat rectangles, clips and text. Clips are instances in timeline coordinates, ticks and track rows, uploaded when the session or a sample's peaks change. Pan and zoom change uniforms only, until the label or waveform texture overflows: then it is cleared, refilled with only the clips near the screen, and from then until another session is shown every pan or zoom lays the clips out again (`timeline/overflow.ts`). Every peak is a texel of one RG8 texture. Text is drawn once per distinct label into a texture with Canvas 2D, at the display's pixel ratio, and placed texel for texel. The grid, ruler, headers and playhead are a few hundred rectangles rebuilt every frame.
+
+| File | What it holds |
+| --- | --- |
+| `timeline/timeline.ts` | `Timeline`: the state, input, and the order of a frame |
+| `timeline/camera.ts`, `timeline/grid.ts` | Pan and zoom; bars, beats, the grid, ruler labels and snapping. Pure |
+| `timeline/layout.ts` | From the session and camera to the buffers the GPU draws. Pure |
+| `timeline/renderer.ts` | WebGL2: buffers, the waveform and label textures, the draw passes |
+| `timeline/peaks.ts`, `peakWorker.ts`, `peakCache.ts` | Peak pyramids, the worker that builds them, and the cache |
+| `timeline/labels.ts`, `timeline/palette.ts` | The label texture; colours and sizes until the design system (#33) |
+| `timeline/benchmark.ts`, `timeline/generated.ts` | The 60 fps benchmark and its made-up session and audio |
+| `timeline/check.ts` | The self-check's drawing test |
+
+### The 60 fps check
+
+Open the diagnostics (**Ctrl+Shift+D**, **Cmd+Shift+D** on a Mac) and press **B**. The timeline shows a generated session of 1,000 clips on 16 tracks, 20 of them with missing samples, and runs five phases, 24 seconds in all. Leave the window alone and in front while it runs: a covered window draws nothing.
+
+| Phase | What it does |
+| --- | --- |
+| `still` | Every clip on screen, the camera still |
+| `pan` | Every clip on screen, panning to and fro |
+| `zoom` | From every clip into two bars and back |
+| `tracks` | Track height growing to four times and back |
+| `relayout` | Every clip on screen, all laid out and uploaded again every frame: the worst case for edits |
+
+The panel shows the result, with the GPU that drew it, and the app's log has it with its numbers as JSON. A phase holds 60 fps if it averages at least 57 frames a second and fewer than 1% of its frames take over 25 ms, the webview-ui spike's rule. Every timing is rounded to whole milliseconds before it is compared, because WebKit gives them that way (webview-ui finding 14). Each phase reports how many clips were on screen. The session stays on screen afterwards, to pan around in; **Esc** goes back.
+
+The check is judged on the maintainers' machines, in WebView2 and WKWebView. `--bridge-check` runs a second a phase and logs it, but never fails on it: CI runners draw in software (#20).
+
+In a browser, the built page with `#benchmark` at the end of its address shows the same session with nothing measured, which is handy for working on how it looks.
+
 ## Diagnostics
 
 **Ctrl+Shift+D** (**Cmd+Shift+D** on a Mac), or `--diagnostics` at start, opens a panel with:
@@ -34,7 +84,9 @@ A Release build serves the copy beside it, so it runs without the source tree.
 - how engine frames arrive, push or pull, and how many drawn frames had no new engine frame (**P** switches, to compare them; ADR-0016),
 - how long a command takes to show in a frame,
 - the engine commands sent, and in how many batches,
-- the audio output: device, rate, block size, audio threads, whether the engine has settled, late audio callbacks (timed by the app itself, since CoreAudio counts none) and the dropouts the driver reports, if it counts them.
+- the audio output: device, rate, block size, audio threads, whether the engine has settled, late audio callbacks (timed by the app itself, since CoreAudio counts none) and the dropouts the driver reports, if it counts them,
+- the timeline: clips, tracks, missing samples, clips waiting for peaks, the page's work per frame, whether peaks are built in a worker, and the GPU drawing it (WKWebView names every GPU "Apple GPU"),
+- the last timeline benchmark (**B** runs it).
 
 ## Audio settings
 
@@ -46,6 +98,10 @@ The page also sends these to the app every 30 seconds, which writes them to its 
 
 - **Draw with WebGL2**, since WKWebView on the Intel Mac has no WebGPU, and test every shader in both web views, because WebKit refused one that Chromium accepted (`webview-ui` findings 2 and 3). Every program goes in `src/shaders.ts` and is built with `buildProgram` from `src/glsl.ts`; `test/shaders.test.ts` fails if GLSL appears anywhere else. The unit tests check each program's uniform precisions, and `CollabGod --bridge-check`, which CI runs on Windows and macOS, compiles and links each one in the real web view (#20).
 - **Redraw the moment the size changes**, in the `ResizeObserver` callback, as `src/surface.ts` does (`webview-ui` finding 11).
+- **Pan and zoom change uniforms, never clip data**, except after a texture has overflowed, as above. Clips are uploaded when the session or a sample's peaks change. The benchmark's `relayout` phase measures the cost of laying them all out every frame.
+- **Build waveform peaks off the main thread**, in the peak worker. The self-check fails if no worker starts.
+- **Draw a clip whose sample is missing**, as a placeholder; never leave it out (`engine-projection` finding 9). The self-check reads the pixels back.
+- **Compare frame timings in whole milliseconds** (`webview-ui` finding 14). Any frame-rate check in CI is informational, never a gate (#20).
 - **Animate from timestamps, never by counting frames**: the app's display refresh and the page's do not line up (`webview-ui` finding 6). `FrameFeed.hostTimeNowMs` gives the app's clock now.
 - **Send engine commands only through `CommandQueue`**: at most one batch per display frame.
 - **Nothing but drawing may depend on the drawing loop.** A covered or minimised window stops `requestAnimationFrame`: on the Mac it stopped entirely in the #26 checks. Pulled engine frames stop with it (ADR-0016). Work that must go on while the window is out of sight, such as applying another member's edits, runs from the bridge's events and timers, never from frames. `CommandQueue` already sends after 100 ms when no frame comes.
