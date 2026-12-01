@@ -295,8 +295,10 @@ jobs:
         with:
           path: .ccache
           key: ${{ env.CCACHE_KEY }}-${{ github.run_id }}
-      - name: Run every test
-        run: npm test
+      # The app's tests, and the build scripts' and repository checks. The TypeScript
+      # packages' tests are the workspace job's, on all three systems, so not again here.
+      - name: Test the app
+        run: npm run test:app
       - name: Record times
         if: always()
         shell: bash
@@ -313,7 +315,7 @@ jobs:
             echo "- Compiler cache restored from: ${CCACHE_RESTORED:-nothing (cold)}"
             echo ""
             echo '```'
-            ccache --show-stats -v
+            ccache --show-stats -v | tee /dev/stderr  # into the log too, where the API can read it
             echo '```'
             echo ""
             # What the bridge check found in this web view: the shaders built, and its result.
