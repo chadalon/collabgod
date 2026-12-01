@@ -50,7 +50,18 @@ Any value a person or another member moves while the music plays (volume, pan, a
 - **Our own processing**, when there is some, uses `juce::SmoothedValue` (or the same idea) with a ramp of at least 10 ms for levels. Set the target from the audio thread, from a value it read from an atomic or a queue.
 - **Engine values are set through automatable parameters**, never by assigning Tracktion's cached values, which changes the saved state but not what plays (`engine-toolchain` finding 5, #29).
 - **Plugin parameters** (PLG-5) are smoothed by the plugin, if at all: the host passes the value on and a plugin decides how to apply it. Most commercial synths and effects smooth their main controls; some do not. When the app moves a plugin's parameter for another member it sends values as they arrive, never fewer, so a plugin that smooths has what it needs. Whether that is enough for the plugins we use is a check for the plugin work, on the maintainers' machines.
-- **Clips that an edit cuts while they sound** are the same problem in another form, and #29 gives them a short fade (`engine-projection` finding 8).
+- **Clips that an edit cuts while they sound** are the same problem in another form (`engine-projection` finding 8). The engine projection crossfades them; see "Fades on edits" below.
+
+## Fades on edits
+
+An edit that moves, trims, turns down or removes a clip while it plays would cut its audio mid-waveform, and Tracktion swaps playback graphs with no crossfade. So `EngineProjection` (`app/src/EngineProjection.cpp`, #29, ADR-0022) never changes a sounding clip in place. It all happens on the message thread, through Tracktion's own clip fades; the audio thread does nothing new.
+
+- The message thread does not know which block the new graph starts on, so the change is made from a **look-ahead** past the playhead: twice the longest recent graph rebuild, plus two blocks and 20 ms, between 30 and 500 ms.
+- The clip as it was stays, without the model's id, cut at the look-ahead plus 10 ms, with a 10 ms fade out at its end. Its node in the new graph takes over its old node's state, so it plays on without a break.
+- The clip as it now is starts at the look-ahead, its offset moved to match, with a 10 ms fade in. Where the two overlap they play the same audio at the same moment, so the sum crosses over smoothly whatever changed.
+- A timer on the message thread, every 20 ms while there are fades, removes the old clip and writes the new one whole once the playhead is past them, or at once when the transport stops or the playhead goes back. A clip the playhead is not near is changed at once, with no fade.
+
+`--projection-test` measures it on every kind of edit: the largest step between two samples after an edit must be under a tenth of how far the output moved, where a cut would be all of it. It was under a hundredth in every case on the cloud machine.
 
 ## The engine's own code
 
@@ -84,7 +95,7 @@ What the product does about them:
 
 - **Nothing in the app's own code may join this list.** A break whose stack is not one of these fails `app_realtime`.
 - **E3** goes away if Tracktion is told there are no audio inputs while v1 records nothing; that belongs with the audio device work (#27), and is a small change worth making before Phase 2.
-- **E8** happens once per new track, during an edit; the projection (#29) adds tracks in batches, which keeps it to one per batch.
+- **E8** happens once per new track, during an edit; the projection (#29) adds every new track in the same batch (`packages/interface/src/engine/diff.ts`), which keeps it to one per batch.
 - **E1, E2, E4, E5, E6 and E9** are Tracktion Engine's design. They are worth reporting upstream with these stacks if late callbacks on the Mac point at them.
 - **Outside the audio callback**, JUCE's `AudioDeviceManager` holds its own lock (`audioCallbackLock`) around every callback. The message thread takes it only when callbacks are added or removed, which is during device changes. It is outside the part the check watches.
 

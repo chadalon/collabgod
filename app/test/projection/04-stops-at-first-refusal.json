@@ -1,0 +1,79 @@
+{
+  "description": "A batch stops at the first command the engine refuses, here a clip on a track that does not exist; the commands before it stay done",
+  "commands": [
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t1",
+        "after": ""
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c1",
+        "trackId": "t1",
+        "start": 0.5,
+        "length": 1,
+        "offset": 0.25,
+        "gainDb": -6,
+        "fadeIn": 0.01,
+        "fadeOut": 0.05,
+        "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "file": "${samples}/a.wav"
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c3",
+        "trackId": "nowhere",
+        "start": 1,
+        "length": 0.75,
+        "offset": 0.1,
+        "gainDb": 3,
+        "fadeIn": 0,
+        "fadeOut": 0.25,
+        "sampleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "file": "${samples}/c.wav"
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c2",
+        "trackId": "t1",
+        "start": 2,
+        "length": 0.5,
+        "offset": 0,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "file": "${samples}/b.wav"
+      }
+    }
+  ],
+  "failedAt": 2,
+  "readback": {
+    "tracks": [
+      {
+        "id": "t1",
+        "clips": [
+          {
+            "id": "c1",
+            "trackId": "t1",
+            "start": 0.5,
+            "length": 1,
+            "offset": 0.25,
+            "gainDb": -6,
+            "fadeIn": 0.01,
+            "fadeOut": 0.05,
+            "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "file": "${samples}/a.wav"
+          }
+        ]
+      }
+    ]
+  }
+}

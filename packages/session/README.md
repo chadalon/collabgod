@@ -113,6 +113,6 @@ A split's `at` counts from the clip's start and a trim's edges are points in the
 - A limit on how long the undo history grows, and grouping several operations into one undo step. The project file saves the history as it is (`@collabgod/project`).
 - Making a member's secret (#161) and checking it (#36). The model only holds the verifier.
 - Resending unconfirmed operations after a reconnect (Phase 2, LOB-6). Operation ids already make a resent operation recognisable.
-- A feed of what changed for the engine projection (#29) and the timeline (#31). See ADR-0014.
+- A feed of what changed. The engine projection (#29, ADR-0022) and the timeline (#31) work from the whole session after each change instead; the projection took about 6 ms at 5,000 clips. See ADR-0014.
 - Mute and the rest of the mixer, MIDI, automation and plugins: later phases.
 - A build step. Consumers import the TypeScript source; the workspace in #19 decides how it is built.

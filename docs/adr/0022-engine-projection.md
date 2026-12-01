@@ -1,0 +1,45 @@
+# ADR-0022: The page projects the session onto the engine, which fades what an edit changes while it sounds
+
+- **Status:** Proposed
+- **Date:** 2026-12-01
+- **Deciders:**
+
+## Context
+
+ADR-0002 makes the TypeScript session model the source of truth and the C++ engine a projection of it. The engine-projection spike (#11) showed that works for tracks and audio clips, and handed the product a list of what it must do: play clips with proxies off, send edits at most once per display frame in one batch, write clip positions whole, set engine values through automatable parameters, check the engine against the projection on a timer, fade a clip an edit cuts while it sounds, give the mix headroom, and leave out a clip whose sample is not on this machine. #29 builds it.
+
+The session lives in the page (the interface, in the web view), where the timeline draws it and where edits will be made (#32). The engine lives in the app. Between them is the bridge (ADR-0015), whose commands already travel in one batch per display frame (`CommandQueue`). Tracktion Engine rebuilds its whole playback graph for every change to its edit, on the message thread, and starts playing the new graph at some later audio block that the message thread cannot see.
+
+## Decision
+
+1. **The projection runs in the page.** `packages/interface/src/engine` holds a pure `project` from the session to an engine document (seconds, decibels, a file on this machine for each sample) and a pure `diff` from one document to another, as ordered engine commands. The app's `EngineProjection` carries each command out on Tracktion's edit or refuses it, and reads back what the edit holds. It decides nothing about the session. Nothing flows from the engine into the session.
+2. **Engine commands are bridge commands**: `trackAdd`, `trackMove`, `trackRemove`, `clipAdd`, `clipSet`, `clipRemove` and `engineReset`, with `engineReadback` as a function. `clipSet` carries all of a clip's values, which the engine writes whole with `setPosition`. A refused command throws, ending its batch; the commands before it stay done.
+3. **One diff per frame.** The projector is a producer on the `CommandQueue`: a session change marks it out of date, and as the frame's batch goes it projects the session once and pushes the difference from what it last sent. The app rebuilds Tracktion's graph once, at the end of each batch.
+4. **The page checks the engine against what it sent**, with a readback at start (the engine may hold an earlier page's session), every 5 seconds, and after a refused batch, and sends whatever makes the engine match the session. `engineReset` and the whole document rebuild the engine from the session.
+5. **A clip an edit changes or removes while it sounds is faded, not cut.** The engine makes the change from a look-ahead past the playhead, longer than a graph rebuild and two blocks: up to there the clip as it was plays on and fades out over 10 ms, and from there its new state fades in over the same 10 ms, playing the same audio at the same time. Once the playhead is past, the old one is removed and the new one is given its values whole. A track removed while one of its clips sounds stays, without a model id, until that clip has faded.
+6. **The master bus is at -6 dB**, set through its automatable volume parameter. Track volume and pan wait for the mixer (#63), and so does the pan law, which stays Tracktion's default.
+7. **A clip whose sample is not on this machine is left out of the engine** and listed as missing. A clip whose file is named but cannot be read is made silent, and the readback says it cannot play, so the page lists it as missing too.
+
+## Alternatives considered
+
+- **Run the projection in the app, from operations the page forwards.** The app would need the session model, which is TypeScript and must stay pure (ENG-1), or a second model in C++ that must agree with it. The page already holds the session, and the spike's projection, diff and their property tests are TypeScript.
+- **Send a command per operation.** A drag is many operations a second; each would rebuild the whole graph. A diff per frame coalesces them, and a rebuild from scratch is the same code path with an empty starting point.
+- **Fade at the graph swap, or duck the track.** Tracktion swaps graphs with no crossfade, and nothing on the message thread knows which block a new graph starts on. Ducking a track's volume before an edit and restoring it after delays every edit and dips everything else on the track. Changing Tracktion to crossfade between graphs is an upstream change.
+- **Only fade out, and let the new state start where it lands.** WaveNodeRealTime's own 10-sample ramp from the last sample is too short to hide a cut in the middle of a waveform. A nudged clip, the commonest edit while playing, would still click.
+- **A limiter on the master bus for headroom.** It is processing on the audio thread for every block and hides gain staging from the people mixing. A fixed -6 dB keeps two full-scale clips at once under full scale and changes nothing else; a limiter can come with the mixer if it is wanted.
+- **Refuse a clip whose file cannot be read.** Every check would find it missing and send it again. A silent clip keeps the engine matching the session and the readback says why it is silent.
+
+## Consequences
+
+- An edit is heard after a batch's graph rebuild, as before; one that touches a clip the playhead is in is heard from the look-ahead on, 30 to 500 ms later depending on how long rebuilds have been taking. On the cloud machine one move at 5,000 clips rebuilt in 67 ms, so the look-ahead there was about a quarter of a second. The page sees the edit at once regardless; this is only when it is heard.
+- A clip fading in reports the values it is fading to in the readback, not what Tracktion holds for those few hundred milliseconds. Every other value is read from Tracktion's own objects.
+- The page projects the whole session for each batch: about 6 ms median on the cloud machine at 5,000 clips. If that hurts, a feed of what changed from the session model (ADR-0014's open question) would let `project` work on the changes only.
+- A loop that wraps during a fade, a seek, or a stop ends the fade early: the old clip is removed and the new one written whole at once. These are cuts, but at a moment the person caused.
+- Tracktion's own undo history is cleared after every batch: the session keeps the history (ADR-0004), and Tracktion's would only grow.
+- The examples in `app/test/projection` are run by both sides: through Tracktion in `--projection-test`, and through the reference semantics in the page's tests. A command that changes meaning must change both, or one of them fails.
+
+## How we will know
+
+- `--projection-test` (ctest's `app_projection`) checks the fades on every kind of edit, the headroom, the files that cannot be read, and that a session sent batch by batch and the same session rebuilt from nothing read back the same and render identical audio.
+- On the Windows desktop and the 4-core Mac, with other apps open: edits while playing give no late callbacks beyond those with no edits, and sound clean on headphones (#29's manual checks). If late callbacks during edits appear, `--realtime-stacks` and `docs/realtime.md` (E1 to E9) say whether it is the engine's own locks.
+- If the look-ahead is too short on a real machine, a fade will be missed and the cut heard. The engine counts fades (`EngineStats.fades`) and the diagnostics panel shows them; a cut heard with a fade counted means the look-ahead must grow.

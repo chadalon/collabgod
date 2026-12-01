@@ -10,6 +10,8 @@
 #include "BridgeHost.h"
 #include "BridgeTests.h"
 #include "EngineHost.h"
+#include "EngineProjection.h"
+#include "EngineProjectionTests.h"
 #include "Log.h"
 #include "ProjectFileTests.h"
 #include "RealtimeCheck.h"
@@ -51,6 +53,12 @@ namespace collabgod
                    "  --audio-test                 Run the audio output tests on simulated sound cards, without a "
                    "window\n"
                    "  --project-file-test          Run the atomic save tests, crashes included, without a window\n"
+                   "  --projection-test            Run the engine projection tests (#29) on simulated sound cards, "
+                   "without a window\n"
+                   "  --engine-bench               Measure the engine projection: graph rebuilds at 100, 1,000 and "
+                   "5,000 clips,\n"
+                   "                               and compressed and stretched clips playing, on a simulated sound "
+                   "card\n"
                    "  --realtime-test              Run the audio thread's rule tests (docs/realtime.md) on simulated "
                    "sound cards,\n"
                    "                               without a window\n"
@@ -197,6 +205,18 @@ namespace collabgod
                 return;
             }
 
+            if (args.contains ("--projection-test"))
+            {
+                quitWith (runProjectionTests());
+                return;
+            }
+
+            if (args.contains ("--engine-bench"))
+            {
+                quitWith (runEngineBench());
+                return;
+            }
+
             // Not in --help: the crash test starts the app this way, then kills it.
             if (const auto target = valueAfter (args, "--project-file-crash-writer"); target.isNotEmpty())
             {
@@ -275,8 +295,11 @@ namespace collabgod
             engine = std::make_unique<EngineHost> (std::move (audio));
             log ("Settings: " + engine->getSettings().getFile().getFullPathName());
 
+            projection = std::make_unique<EngineProjection> (*engine);
+
             host = std::make_unique<BridgeHost> (hostSettings);
             host->setEngine (engine.get());
+            host->setProjection (projection.get());
 
             if (hostSettings.selfCheck)
                 startBridgeCheck();
@@ -300,6 +323,7 @@ namespace collabgod
 
             mainWindow.reset();
             host.reset();
+            projection.reset();
             engine.reset();
             if (simulatedSettings != nullptr)
                 simulatedSettings->getFile().deleteRecursively();
@@ -347,6 +371,7 @@ namespace collabgod
 
         std::unique_ptr<juce::TemporaryFile> simulatedSettings;
         std::unique_ptr<EngineHost> engine;
+        std::unique_ptr<EngineProjection> projection;
         std::unique_ptr<BridgeHost> host;
         std::unique_ptr<MainWindow> mainWindow;
     };

@@ -1,6 +1,6 @@
 # The CollabGod desktop app: a window holding the interface in a web view, the
-# bridge between them (#26) and the engine linked in. The engine projection comes
-# with #29.
+# bridge between them (#26), and the engine, which plays a projection of the page's
+# session (#29).
 #
 # It needs two things the TypeScript build makes, which `npm run build` at the
 # repository root makes first:
@@ -51,6 +51,10 @@ target_sources(collabgod PRIVATE
     src/BridgeTests.h
     src/EngineHost.cpp
     src/EngineHost.h
+    src/EngineProjection.cpp
+    src/EngineProjection.h
+    src/EngineProjectionTests.cpp
+    src/EngineProjectionTests.h
     src/Log.cpp
     src/Log.h
     src/Main.cpp
@@ -97,6 +101,8 @@ target_compile_definitions(collabgod PRIVATE
     COLLABGOD_JUCE_COMMIT="${COLLABGOD_JUCE_COMMIT}"
     # --dev serves the page from here; Debug builds do by default and reload it when it changes.
     COLLABGOD_SOURCE_UI_DIR="${COLLABGOD_UI_DIST_DIR}"
+    # The engine projection's examples, which the page's tests run through the reference (#29).
+    COLLABGOD_PROJECTION_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/projection"
     COLLABGOD_DEVELOPMENT=$<IF:$<CONFIG:Debug>,1,0>
     TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1
     TRACKTION_LOG_DEVICES=0)
@@ -215,6 +221,14 @@ set_tests_properties(app_audio PROPERTIES TIMEOUT 180)
 # smoothed, and the engine playing at rest and through a storm of edits without breaking a rule.
 add_test(NAME app_realtime COMMAND collabgod --realtime-test)
 set_tests_properties(app_realtime PROPERTIES TIMEOUT 180)
+
+# The engine projection (#29): the examples shared with the page's tests, carried out on
+# Tracktion's edit; random edits sent batch by batch and the same session rebuilt from
+# nothing, which must read back the same; edits while playing heard where they now are;
+# fades on edits to sounding clips; headroom; and files that cannot be read. Simulated
+# sound cards, no window. `--engine-bench` measures, and is not run here.
+add_test(NAME app_projection COMMAND collabgod --projection-test)
+set_tests_properties(app_projection PROPERTIES TIMEOUT 300)
 
 # Atomic saves (#25): writing, replacing, failing without touching the old file, and a
 # second copy of the app killed again and again while it saves. No window.

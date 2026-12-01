@@ -1,0 +1,598 @@
+// CollabGod. Copyright (C) 2026 chadalon and contributors.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "EngineProjection.h"
+#include "EngineHost.h"
+#include "Log.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace te = tracktion;
+
+namespace collabgod
+{
+    const juce::Identifier EngineProjection::modelIdProperty ("collabgodId");
+    const juce::Identifier EngineProjection::sampleHashProperty ("collabgodSampleHash");
+
+    namespace
+    {
+        constexpr double minGainDb = -96.0, maxGainDb = 24.0;
+        /** How many recent batches the timings and the look-ahead come from. */
+        constexpr std::size_t recentBatches = 64;
+        /** How often fades are checked while there are some. */
+        constexpr int fadeTimerMs = 20;
+
+        double nowMs()
+        {
+            return juce::Time::getMillisecondCounterHiRes();
+        }
+
+        bool finite (double v)
+        {
+            return std::isfinite (v);
+        }
+
+        EngineProjection::Timing summarise (std::vector<double> values)
+        {
+            EngineProjection::Timing t;
+            if (values.empty())
+                return t;
+            std::sort (values.begin(), values.end());
+            const auto at = [&] (double q)
+            {
+                return values[std::min (values.size() - 1,
+                                        static_cast<std::size_t> (q * static_cast<double> (values.size())))];
+            };
+            t.samples = static_cast<int> (values.size());
+            t.medianMs = at (0.5);
+            t.p95Ms = at (0.95);
+            t.maxMs = values.back();
+            return t;
+        }
+
+        void keepRecent (std::vector<double>& values, double v)
+        {
+            values.push_back (v);
+            if (values.size() > recentBatches)
+                values.erase (values.begin());
+        }
+
+        te::ClipPosition positionOf (double start, double length, double offset)
+        {
+            return { { te::TimePosition::fromSeconds (start), te::TimeDuration::fromSeconds (length) },
+                     te::TimeDuration::fromSeconds (offset) };
+        }
+    }
+
+    EngineProjection::EngineProjection (EngineHost& h) : host (h), edit (h.getEdit())
+    {
+        // Through the automatable parameter, which is what plays and what Tracktion smooths;
+        // not by assigning a cached value (engine-toolchain finding 5).
+        if (auto master = edit.getMasterVolumePlugin())
+            master->setVolumeDb (headroomDb);
+    }
+
+    EngineProjection::~EngineProjection()
+    {
+        stopTimer();
+    }
+
+    //==============================================================================
+    void EngineProjection::refuse (const juce::String& why)
+    {
+        ++counts.refused;
+        counts.lastRefusal = why;
+        throw Refusal (why.toStdString());
+    }
+
+    void EngineProjection::checkValues (const ClipValues& v) const
+    {
+        // The same checks, in the same order, as the reference in packages/interface/src/engine/reference.ts.
+        auto* self = const_cast<EngineProjection*> (this);
+        if (v.id.isEmpty())
+            self->refuse ("a clip needs an id");
+        if (! finite (v.start) || v.start < 0.0)
+            self->refuse ("clip " + v.id + ": start must be 0 or more");
+        if (! finite (v.length) || v.length <= 0.0)
+            self->refuse ("clip " + v.id + ": length must be more than 0");
+        if (! finite (v.offset) || v.offset < 0.0)
+            self->refuse ("clip " + v.id + ": offset must be 0 or more");
+        if (! finite (v.gainDb) || v.gainDb < minGainDb || v.gainDb > maxGainDb)
+            self->refuse ("clip " + v.id + ": gain must be -96 to 24 dB");
+        if (! finite (v.fadeIn) || ! finite (v.fadeOut) || v.fadeIn < 0.0 || v.fadeOut < 0.0)
+            self->refuse ("clip " + v.id + ": fades must be 0 or more");
+        if (v.fadeIn + v.fadeOut > v.length + 1e-9)
+            self->refuse ("clip " + v.id + ": fades are longer than the clip");
+    }
+
+    te::AudioTrack* EngineProjection::findTrack (const juce::String& id) const
+    {
+        const auto it = tracks.find (id);
+        return it == tracks.end() ? nullptr : dynamic_cast<te::AudioTrack*> (te::findTrackForID (edit, it->second));
+    }
+
+    te::WaveAudioClip* EngineProjection::findClip (const juce::String& id) const
+    {
+        const auto it = clips.find (id);
+        return it == clips.end() ? nullptr : dynamic_cast<te::WaveAudioClip*> (te::findClipForID (edit, it->second));
+    }
+
+    te::Track* EngineProjection::trackAfter (const juce::String& after, const juce::String& self) const
+    {
+        auto* me = const_cast<EngineProjection*> (this);
+        if (after.isEmpty())
+            return nullptr; // first
+        if (after == self)
+            me->refuse ("track " + after + " cannot go after itself");
+        auto* track = findTrack (after);
+        if (track == nullptr)
+            me->refuse ("no track " + after + " to go after");
+        return track;
+    }
+
+    //==============================================================================
+    void EngineProjection::trackAdd (const juce::String& id, const juce::String& after)
+    {
+        ++commandsThisBatch;
+        if (id.isEmpty())
+            refuse ("a track needs an id");
+        if (tracks.contains (id))
+            refuse ("track " + id + " already exists");
+        auto* preceding = trackAfter (after, {});
+
+        auto track = edit.insertNewAudioTrack (te::TrackInsertPoint (nullptr, preceding), nullptr);
+        if (track == nullptr)
+            refuse ("Tracktion did not make track " + id);
+
+        track->state.setProperty (modelIdProperty, id, nullptr);
+        track->setName (id);
+        tracks[id] = track->itemID;
+        changedThisBatch = true;
+    }
+
+    void EngineProjection::trackMove (const juce::String& id, const juce::String& after)
+    {
+        ++commandsThisBatch;
+        auto* track = findTrack (id);
+        if (track == nullptr)
+            refuse ("no track " + id);
+        auto* preceding = trackAfter (after, id);
+        if (preceding != nullptr)
+        {
+            edit.moveTrack (track, te::TrackInsertPoint (nullptr, preceding));
+        }
+        else
+        {
+            // First, where trackAdd puts a track with nothing before it. Edit::moveTrack cannot:
+            // with no preceding track it moves to just after the edit's first child.
+            auto parent = track->state.getParent();
+            parent.moveChild (parent.indexOf (track->state), 0, nullptr);
+        }
+        changedThisBatch = true;
+    }
+
+    void EngineProjection::trackRemove (const juce::String& id)
+    {
+        ++commandsThisBatch;
+        auto* track = findTrack (id);
+        if (track == nullptr)
+            refuse ("no track " + id);
+        removeOrRetireTrack (*track, now());
+        changedThisBatch = true;
+    }
+
+    void EngineProjection::removeOrRetireTrack (te::AudioTrack& track, const Now& n)
+    {
+        // A copy: removing a clip changes the track's own list.
+        const juce::Array<te::Clip*> onTrack (track.getClips());
+        for (auto* clip : onTrack)
+        {
+            const auto id = clip->state[modelIdProperty].toString();
+            if (id.isEmpty())
+                continue; // fading out already
+
+            clips.erase (id);
+            auto* wave = dynamic_cast<te::WaveAudioClip*> (clip);
+            if (wave != nullptr && sounds (*clip, n))
+                retire (*wave, n);
+            else
+            {
+                entries.erase (clip->itemID);
+                clip->removeFromParent();
+            }
+        }
+
+        tracks.erase (track.state[modelIdProperty].toString());
+
+        if (track.getClips().isEmpty())
+        {
+            edit.deleteTrack (&track);
+            return;
+        }
+
+        // A clip on it is fading out: the track stays, no longer the model's, until it has.
+        track.state.removeProperty (modelIdProperty, nullptr);
+        retiredTracks.insert (track.itemID);
+    }
+
+    void EngineProjection::clipAdd (const ClipValues& v, const juce::String& sampleHash, const juce::String& file)
+    {
+        ++commandsThisBatch;
+        checkValues (v);
+        if (sampleHash.isEmpty() || file.isEmpty())
+            refuse ("clip " + v.id + ": needs a sample and a file");
+        if (clips.contains (v.id))
+            refuse ("clip " + v.id + " already exists");
+        auto* track = findTrack (v.trackId);
+        if (track == nullptr)
+            refuse ("no track " + v.trackId);
+        if (! juce::File::isAbsolutePath (file))
+            refuse ("clip " + v.id + ": the file must be an absolute path");
+
+        auto* clip = makeClip (*track, v, sampleHash, file);
+        const auto n = now();
+        if (sounds (v.start, v.start + v.length, n))
+            enter (*clip, v, n);
+        changedThisBatch = true;
+    }
+
+    void EngineProjection::clipSet (const ClipValues& v)
+    {
+        ++commandsThisBatch;
+        checkValues (v);
+        auto* clip = findClip (v.id);
+        if (clip == nullptr)
+            refuse ("no clip " + v.id);
+        auto* destination = findTrack (v.trackId);
+        if (destination == nullptr)
+            refuse ("no track " + v.trackId);
+
+        const auto n = now();
+
+        if (sounds (*clip, n))
+        {
+            // What sounds now plays on and fades out; the new values fade in beside it.
+            const auto hash = clip->state[sampleHashProperty].toString();
+            const auto file = clip->getOriginalFile().getFullPathName();
+            retire (*clip, n);
+            auto* replacement = makeClip (*destination, v, hash, file);
+            if (sounds (v.start, v.start + v.length, n))
+                enter (*replacement, v, n);
+        }
+        else
+        {
+            entries.erase (clip->itemID);
+            if (clip->getTrack() != destination && ! clip->moveTo (*destination))
+                refuse ("Tracktion would not move clip " + v.id + " to track " + v.trackId);
+            write (*clip, v);
+            if (sounds (v.start, v.start + v.length, n))
+                enter (*clip, v, n);
+        }
+        changedThisBatch = true;
+    }
+
+    void EngineProjection::clipRemove (const juce::String& id)
+    {
+        ++commandsThisBatch;
+        auto* clip = findClip (id);
+        if (clip == nullptr)
+            refuse ("no clip " + id);
+
+        clips.erase (id);
+        const auto n = now();
+        if (sounds (*clip, n))
+            retire (*clip, n);
+        else
+        {
+            entries.erase (clip->itemID);
+            clip->removeFromParent();
+        }
+        changedThisBatch = true;
+    }
+
+    void EngineProjection::reset (const juce::String& reason)
+    {
+        ++commandsThisBatch;
+        log ("Engine reset: " + reason);
+        const auto n = now();
+        for (auto* track : te::getAudioTracks (edit))
+            if (track->state[modelIdProperty].toString().isNotEmpty())
+                removeOrRetireTrack (*track, n);
+        tracks.clear();
+        clips.clear();
+        changedThisBatch = true;
+    }
+
+    //==============================================================================
+    te::WaveAudioClip* EngineProjection::makeClip (te::AudioTrack& track, const ClipValues& v, const juce::String& hash,
+                                                   const juce::String& file)
+    {
+        auto clip = track.insertWaveClip (v.id, juce::File (file), positionOf (v.start, v.length, v.offset), false);
+        if (clip == nullptr)
+            refuse ("Tracktion did not make clip " + v.id);
+
+        // WaveNodeRealTime, which never waits on the file cache (engine-projection finding 4).
+        clip->setUsesProxy (false);
+        clip->state.setProperty (modelIdProperty, v.id, nullptr);
+        clip->state.setProperty (sampleHashProperty, hash, nullptr);
+        write (*clip, v);
+        clips[v.id] = clip->itemID;
+        return clip.get();
+    }
+
+    void EngineProjection::write (te::WaveAudioClip& clip, const ClipValues& v)
+    {
+        // Whole, with setPosition: setStart and setLength move the offset (finding 3).
+        clip.setPosition (positionOf (v.start, v.length, v.offset));
+        clip.setGainDB (static_cast<float> (v.gainDb));
+        // Tracktion scales both fades when the two together are longer than the clip, so they
+        // are cleared first and the new ones never meet the old ones.
+        clip.setFadeIn (te::TimeDuration());
+        clip.setFadeOut (te::TimeDuration());
+        clip.setFadeIn (te::TimeDuration::fromSeconds (v.fadeIn));
+        clip.setFadeOut (te::TimeDuration::fromSeconds (v.fadeOut));
+    }
+
+    //==============================================================================
+    // Fades on edits (engine-projection finding 8). The page's commands land on the message
+    // thread; Tracktion then builds a new playback graph, and the audio thread starts playing
+    // it at the start of a later block. Nothing on this side knows which block. So a change to
+    // a clip that sounds, or is about to, is made from a little ahead of the playhead: the
+    // look-ahead, longer than a graph rebuild and a block or two. Up to there the clip as it
+    // was plays on, and fades out over fadeSeconds; from there its new state fades in. Both
+    // play the same audio at the same time where they overlap, so a clip that only changed
+    // gain crosses over smoothly too. Once the playhead is past, the clip that faded out is
+    // removed and the one that faded in is given its values whole.
+
+    EngineProjection::Now EngineProjection::now() const
+    {
+        Now n;
+        auto* context = edit.getCurrentPlaybackContext();
+        n.playing = context != nullptr && context->isPlaying();
+        if (! n.playing)
+            return n;
+
+        n.position = context->getPosition().inSeconds();
+        n.unlooped = context->getUnloopedPosition().inSeconds();
+
+        double blockMs = 10.0;
+        if (auto* device = host.getDeviceManager().getCurrentAudioDevice())
+            if (device->getCurrentSampleRate() > 0.0)
+                blockMs = 1000.0 * device->getCurrentBufferSizeSamples() / device->getCurrentSampleRate();
+
+        const auto rebuild = rebuildMs.empty() ? 20.0 : *std::max_element (rebuildMs.begin(), rebuildMs.end());
+        n.lookahead = juce::jlimit (0.03, 0.5, (2.0 * rebuild + 2.0 * blockMs + 20.0) / 1000.0);
+        return n;
+    }
+
+    bool EngineProjection::sounds (double start, double end, const Now& n)
+    {
+        return n.playing && end > n.position && start < n.position + n.lookahead + fadeSeconds;
+    }
+
+    bool EngineProjection::sounds (te::Clip& clip, const Now& n)
+    {
+        const auto p = clip.getPosition();
+        return sounds (p.getStart().inSeconds(), p.getEnd().inSeconds(), n);
+    }
+
+    void EngineProjection::retire (te::WaveAudioClip& clip, const Now& n)
+    {
+        clips.erase (clip.state[modelIdProperty].toString());
+        entries.erase (clip.itemID);
+        clip.state.removeProperty (modelIdProperty, nullptr);
+
+        const auto p = clip.getPosition();
+        const auto start = p.getStart().inSeconds();
+        const auto end = p.getEnd().inSeconds();
+        const auto fadeEnd = n.position + n.lookahead + fadeSeconds;
+
+        // A clip that ends inside the window ends as it would have; only one that goes on
+        // past it is cut there, with a fade.
+        if (end > fadeEnd)
+        {
+            const auto length = fadeEnd - start;
+            const auto fadeOut = std::min (fadeSeconds, length);
+            const auto fadeIn = std::min (clip.getFadeIn().inSeconds(), length - fadeOut);
+            clip.setPosition (positionOf (start, length, p.getOffset().inSeconds()));
+            clip.setFadeIn (te::TimeDuration());
+            clip.setFadeOut (te::TimeDuration());
+            clip.setFadeIn (te::TimeDuration::fromSeconds (fadeIn));
+            clip.setFadeOut (te::TimeDuration::fromSeconds (fadeOut));
+        }
+
+        tails.push_back ({ clip.itemID, n.unlooped, n.unlooped + (std::min (end, fadeEnd) - n.position) + 0.005 });
+        ++counts.fades;
+    }
+
+    void EngineProjection::enter (te::WaveAudioClip& clip, const ClipValues& v, const Now& n)
+    {
+        const auto from = n.position + n.lookahead;
+        const auto end = v.start + v.length;
+
+        // One that starts after the new graph will be playing starts at its own start.
+        // One too short to fade in after the look-ahead plays as it is.
+        if (v.start >= from || end - from < 2.0 * fadeSeconds)
+            return;
+
+        ClipValues entering = v;
+        entering.start = from;
+        entering.length = end - from;
+        entering.offset = v.offset + (from - v.start);
+        entering.fadeIn = fadeSeconds;
+        entering.fadeOut = std::min (v.fadeOut, entering.length - fadeSeconds);
+        write (clip, entering);
+
+        entries[clip.itemID] = { v, n.unlooped, n.unlooped + (from - n.position) + fadeSeconds + 0.005 };
+        ++counts.fades;
+    }
+
+    bool EngineProjection::endFades (bool all)
+    {
+        const auto n = now();
+        all = all || ! n.playing;
+        bool changed = false;
+
+        // Over once the playhead is past it, or has gone back to before it began: a seek or a
+        // new start leaves every fade behind.
+        const auto done = [&] (double from, double until)
+        { return all || n.unlooped >= until || n.unlooped < from - 0.05; };
+
+        for (auto it = tails.begin(); it != tails.end();)
+        {
+            if (! done (it->fromUnlooped, it->untilUnlooped))
+            {
+                ++it;
+                continue;
+            }
+            if (auto* clip = te::findClipForID (edit, it->clip))
+                clip->removeFromParent();
+            it = tails.erase (it);
+            changed = true;
+        }
+
+        for (auto it = entries.begin(); it != entries.end();)
+        {
+            if (! done (it->second.fromUnlooped, it->second.untilUnlooped))
+            {
+                ++it;
+                continue;
+            }
+            if (auto* clip = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (edit, it->first)))
+                write (*clip, it->second.values);
+            it = entries.erase (it);
+            changed = true;
+        }
+
+        for (auto it = retiredTracks.begin(); it != retiredTracks.end();)
+        {
+            auto* track = dynamic_cast<te::AudioTrack*> (te::findTrackForID (edit, *it));
+            if (track != nullptr && ! track->getClips().isEmpty())
+            {
+                ++it;
+                continue;
+            }
+            if (track != nullptr)
+                edit.deleteTrack (track);
+            it = retiredTracks.erase (it);
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    void EngineProjection::finishFades()
+    {
+        if (endFades (true))
+            rebuildGraph();
+        stopTimer();
+    }
+
+    void EngineProjection::timerCallback()
+    {
+        if (endFades (false))
+            rebuildGraph();
+        if (fading() == 0 && retiredTracks.empty())
+            stopTimer();
+    }
+
+    void EngineProjection::rebuildGraph()
+    {
+        edit.dispatchPendingUpdatesSynchronously();
+        // The page's model keeps the history; Tracktion's own would only grow.
+        edit.getUndoManager().clearUndoHistory();
+    }
+
+    //==============================================================================
+    void EngineProjection::beginBatch()
+    {
+        batchStartMs = nowMs();
+        commandsThisBatch = 0;
+        changedThisBatch = false;
+    }
+
+    void EngineProjection::endBatch()
+    {
+        const auto applied = nowMs();
+        if (changedThisBatch)
+            rebuildGraph();
+        const auto rebuilt = nowMs();
+
+        if (commandsThisBatch > 0)
+        {
+            ++counts.batches;
+            counts.commands += commandsThisBatch;
+            keepRecent (applyMs, applied - batchStartMs);
+            if (changedThisBatch)
+                keepRecent (rebuildMs, rebuilt - applied);
+        }
+        commandsThisBatch = 0;
+        changedThisBatch = false;
+
+        if (fading() > 0 || ! retiredTracks.empty())
+            startTimer (fadeTimerMs);
+    }
+
+    //==============================================================================
+    std::vector<EngineProjection::TrackState> EngineProjection::readback() const
+    {
+        std::vector<TrackState> out;
+
+        for (auto* track : te::getAudioTracks (edit))
+        {
+            const auto trackId = track->state[modelIdProperty].toString();
+            if (trackId.isEmpty())
+                continue; // not the model's: fading out, or not made by the page
+
+            TrackState t;
+            t.id = trackId;
+
+            for (auto* clip : track->getClips())
+            {
+                const auto id = clip->state[modelIdProperty].toString();
+                auto* wave = dynamic_cast<te::WaveAudioClip*> (clip);
+                if (id.isEmpty() || wave == nullptr)
+                    continue;
+
+                ClipState c;
+                if (const auto entry = entries.find (clip->itemID); entry != entries.end())
+                {
+                    c.values = entry->second.values;
+                }
+                else
+                {
+                    const auto p = clip->getPosition();
+                    c.values.id = id;
+                    c.values.start = p.getStart().inSeconds();
+                    c.values.length = p.getLength().inSeconds();
+                    c.values.offset = p.getOffset().inSeconds();
+                    c.values.gainDb = wave->getGainDB();
+                    c.values.fadeIn = wave->getFadeIn().inSeconds();
+                    c.values.fadeOut = wave->getFadeOut().inSeconds();
+                }
+                c.values.trackId = trackId;
+                c.sampleHash = clip->state[sampleHashProperty].toString();
+                const auto file = wave->getOriginalFile();
+                c.file = file.getFullPathName();
+                c.playable = te::AudioFile (edit.engine, file).isValid();
+                t.clips.push_back (std::move (c));
+            }
+
+            std::sort (t.clips.begin(), t.clips.end(),
+                       [] (const ClipState& a, const ClipState& b) { return a.values.id < b.values.id; });
+            out.push_back (std::move (t));
+        }
+
+        return out;
+    }
+
+    EngineProjection::Stats EngineProjection::stats() const
+    {
+        auto s = counts;
+        s.fading = fading();
+        s.apply = summarise (applyMs);
+        s.rebuild = summarise (rebuildMs);
+        return s;
+    }
+}

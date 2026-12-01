@@ -4,8 +4,11 @@
 // coming (pushed or pulled), draws the timeline, and shows the diagnostics panel.
 
 import { BridgeClient, CommandQueue, type EventName, type JuceBackend } from '@collabgod/bridge';
+import type { SessionView } from '@collabgod/session';
 import { AudioPanel, type AudioStatus } from './audio';
 import { type Diagnostics, formatDiagnostics, type HostInfo, ProbeTracker } from './diagnostics';
+import { noSamples } from './engine/document';
+import { EngineProjector, holdsEngineCommands } from './engine/projector';
 import { type FrameDelivery, FrameFeed } from './feed';
 import type { ShaderGl } from './glsl';
 import { runSelfCheck } from './selfcheck';
@@ -33,9 +36,14 @@ export interface ShellOptions {
   readonly snapButton?: HTMLButtonElement | null;
 }
 
+/** How often the engine is read back and checked against the session (engine-projection finding 2). */
+export const ENGINE_CHECK_MS = 5000;
+
 export class Shell {
   private readonly client: BridgeClient;
   private readonly queue: CommandQueue;
+  /** Keeps the engine a projection of the session (#29). */
+  readonly projector: EngineProjector;
   private readonly feed: FrameFeed;
   private readonly probes = new ProbeTracker();
   private readonly roundTrip = new RollingTimings(120);
@@ -85,8 +93,24 @@ export class Shell {
       show();
     }
     this.queue = new CommandQueue((batch) => this.client.sendCommands(batch), {
-      onError: (e) => this.report('error', `Commands refused: ${message(e)}`),
+      onError: (e, batch) => {
+        if (holdsEngineCommands(batch)) this.projector.batchRefused(e);
+        else this.report('error', `Commands refused: ${message(e)}`);
+      },
     });
+    // Nothing finds a clip's file on this machine yet (#32, #161), so every clip is missing
+    // and left out of the engine; the timeline draws it as a placeholder (#31).
+    this.projector = new EngineProjector(
+      {
+        push: (command) => this.queue.pushCommand(command),
+        request: () => this.queue.request(),
+        flush: () => this.queue.flush(),
+        readback: () => this.client.call('engineReadback'),
+      },
+      noSamples,
+      (level, text) => this.report(level, text),
+    );
+    this.queue.addProducer(() => this.projector.produce());
     this.feed = new FrameFeed(
       'pull',
       () => this.client.call('pullFrame'),
@@ -134,6 +158,16 @@ export class Shell {
     requestAnimationFrame((t) => this.tick(t));
     window.addEventListener('keydown', (e) => this.key(e));
 
+    // The engine may still hold what an earlier page sent (a reload in development):
+    // read it back and send what makes it match this page's session. Then check it on a
+    // timer, never from frames, so it goes on while the window is out of sight.
+    this.projector.setSession(this.timeline?.session);
+    await this.projector.reconcile('start').catch((e: unknown) => this.report('error', `Engine: ${message(e)}`));
+    setInterval(
+      () => void this.projector.check().catch((e: unknown) => this.report('warning', `Engine check: ${message(e)}`)),
+      ENGINE_CHECK_MS,
+    );
+
     // The bridge on its own, measured once a second for the diagnostics.
     setInterval(() => void this.ping(), 1000);
     // The app keeps the latest diagnostics and writes them to its log.
@@ -161,6 +195,7 @@ export class Shell {
         recordRoundTrip: (ms) => this.roundTrip.push(ms),
         webgl: offscreenWebgl,
         peakComputer: this.peakComputer,
+        projector: this.projector,
         drawTimeline: async () => {
           const context = offscreenWebgl();
           if (context === undefined) return ['timeline check: no WebGL2 context'];
@@ -204,6 +239,7 @@ export class Shell {
       this.panel.textContent = [
         formatDiagnostics(this.host, this.diagnostics(), this.audio, this.feed.latest?.lateCallbacks),
         this.timelineLine(),
+        this.engineLine(),
         this.lastBenchmark ?? 'B runs the timeline benchmark: 1,000 clips, about 25 seconds; leave the window alone',
       ].join('\n');
     }
@@ -225,6 +261,33 @@ export class Shell {
       `built ${this.peakComputer.offThread ? 'in a worker' : 'on the main thread'}` +
       `; drawn by ${t.gpu ?? 'nothing'}`
     );
+  }
+
+  private engineLine(): string {
+    const s = this.projector.status();
+    const engine = s.engine;
+    const rebuild =
+      engine === undefined || engine.rebuild.samples === 0
+        ? 'no rebuilds yet'
+        : `graph rebuild median ${engine.rebuild.medianMs.toFixed(1)} ms, max ${engine.rebuild.maxMs.toFixed(1)} ms`;
+    return (
+      `Engine: ${s.tracks} tracks, ${s.clips} clips, ${s.missing.length} missing here; ` +
+      `${s.commands} commands in ${s.batches} batches; ${rebuild}; ` +
+      `${engine?.fades ?? 0} fades on edits; checked ${s.checks} times, drifted ${s.drifts}` +
+      (engine !== undefined && engine.refused > 0 ? `; refused ${engine.refused}: ${engine.lastRefusal}` : '')
+    );
+  }
+
+  /** The session to draw and to play from now on. */
+  setSession(view: SessionView): void {
+    this.timeline?.setSession(view);
+    this.projector.setSession(view);
+  }
+
+  /** The session changed: draw and play it as it is now. */
+  sessionChanged(): void {
+    this.timeline?.sessionChanged();
+    this.projector.sessionChanged();
   }
 
   /**

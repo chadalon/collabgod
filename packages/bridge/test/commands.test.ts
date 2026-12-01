@@ -71,11 +71,31 @@ describe('CommandQueue', () => {
     expect(sent.every((batch) => batch.length === 4)).toBe(true);
   });
 
+  it('asks producers for their commands as each batch goes, so a frame of changes is one batch', () => {
+    const { q, sent, clock } = queue();
+    let held: number[] = [];
+    q.addProducer(() => {
+      held.forEach((id) => q.push('probe', { id }));
+      held = [];
+    });
+    q.push('probe', { id: 1 });
+    held = [2, 3];
+    q.request();
+    clock.frame();
+    expect(sent).toEqual([[1, 2, 3].map((id) => ({ type: 'probe', args: { id } }))]);
+    expect(clock.frames.size + clock.timers.size).toBe(0);
+
+    // A request with nothing held sends nothing.
+    q.request();
+    clock.frame();
+    expect(sent).toHaveLength(1);
+  });
+
   it('keeps the order commands were queued in', () => {
     const { q, sent, clock } = queue();
     [5, 3, 9].forEach((id) => q.push('probe', { id }));
     clock.frame();
-    expect(sent[0]!.map((c) => c.args.id)).toEqual([5, 3, 9]);
+    expect(sent[0]!.map((c) => (c.args as { id: number }).id)).toEqual([5, 3, 9]);
   });
 
   it('sends after the fallback when the page draws no frames, and once only', () => {
