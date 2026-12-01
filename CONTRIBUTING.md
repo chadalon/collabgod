@@ -65,7 +65,38 @@ An AI agent working for Chad does not sign: its work is Chad's contribution. An 
 
 ## Sprints
 
-Work is planned in two-week sprints. Phase milestones hold the scope; a sprint is the subset of the current phase the team commits to. Sprint planning picks issues, sprint review demonstrates them, and the retro produces at most three changes to how the team works.
+Work is planned in two-week sprints. Phase milestones hold the scope; a sprint is the subset of the current phase the team commits to. The maintainers live in different cities and keep different hours, so every ceremony happens in writing on GitHub. There are no meetings.
+
+### Cadence
+
+A sprint starts on a Wednesday and ends on the Tuesday two weeks later. Wednesday is the changeover: the review and retro of the sprint that just ended, and the plan for the next one, are all written that day.
+
+### The sprint issue
+
+Each sprint has one issue, opened from the **Sprint** template and titled `Sprint 4: 2026-12-23 to 2027-01-05`. It holds all three ceremonies for that sprint, so the history of how the project was run is in one place per sprint.
+
+1. **Planning**, when the sprint starts. Whoever opens the issue proposes what to commit to and a short stretch list, from the current phase's epic and in its order, sized against the time each maintainer has that sprint. The other maintainer agrees or asks for changes in a comment. The plan is settled when both have agreed, and the committed issues are then put in the sprint on the board. An agent can draft the plan when asked; a maintainer commits to it.
+2. **Review**, when the sprint ends. For each committed issue: done, or not done and why. Done means merged and meeting the [definition of done](#definition-of-done). Anything that changes sound, visuals or the phase gate is demonstrated with a recording, a screenshot or the exact steps to try it, so the other maintainer can see it without a call. Unfinished issues go back to the backlog; they do not roll over automatically.
+3. **Retro**, written with the review. What helped, what got in the way, and at most three changes to how the team works. Each change is made in the same week: an edit to this file or to `AGENTS.md`, or a new issue. A change nobody writes down is not made.
+
+Close the sprint issue once the next one is open.
+
+### Between the boundaries
+
+There is no check-in in the middle of a sprint. The [project board](#the-project-board) is the status: each maintainer keeps their own cards current, and a blocker is written as a comment on the blocked issue, where the other maintainer sees it.
+
+### The project board
+
+The project board is a GitHub Project linked from the repository's **Projects** tab. Every open issue except parked `idea` issues is on it.
+
+| Field | What it holds |
+| --- | --- |
+| Status | Todo, In progress, In review, Done. Closing an issue or merging its pull request moves it to Done. |
+| Sprint | The two-week iteration an issue is committed to. Empty means backlog. |
+| Size | S, M or L: under a day, two or three days, about a week of a maintainer's time, including review and checks on their own machines. An agent writes most of the code, so the size is mostly that. |
+| Milestone | The phase, from the issue itself. |
+
+The **Current sprint** view shows the sprint in progress by status. The **Backlog** view shows the current phase's issues that are not in a sprint, which is where planning starts. Maintainers keep the board; an agent working from a cloud session cannot edit it and leaves it alone.
 
 ## Architecture decision records
 

@@ -1,0 +1,37 @@
+name: Sprint
+description: Plan, review and retro for one two-week sprint (see CONTRIBUTING.md)
+title: "Sprint N: YYYY-MM-DD to YYYY-MM-DD"
+body:
+  - type: markdown
+    attributes:
+      value: A sprint runs Wednesday to the Tuesday two weeks later. Open this on the Wednesday it starts, and fill in the review and retro on the Wednesday it ends.
+  - type: textarea
+    id: commit
+    attributes:
+      label: Commit
+      description: Issues from the current phase's epic, in its order, that this sprint commits to.
+      placeholder: "- #123\n- #124"
+    validations:
+      required: true
+  - type: textarea
+    id: stretch
+    attributes:
+      label: Stretch
+      description: Taken on only if the committed issues are done early.
+  - type: textarea
+    id: capacity
+    attributes:
+      label: Capacity
+      description: The time each maintainer has this sprint, and anything that limits it (travel, a machine away).
+  - type: textarea
+    id: review
+    attributes:
+      label: Review
+      description: Filled in when the sprint ends. For each committed issue, done or not done and why, with a recording, screenshot or steps to try anything that changes sound, visuals or the gate.
+      value: To fill in when the sprint ends.
+  - type: textarea
+    id: retro
+    attributes:
+      label: Retro
+      description: Filled in when the sprint ends. What helped, what got in the way, and at most three changes, each made as an edit to CONTRIBUTING.md or AGENTS.md, or a new issue.
+      value: To fill in when the sprint ends.

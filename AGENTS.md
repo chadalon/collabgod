@@ -14,7 +14,7 @@ Do not rely on anything outside this repository. If you learned something a late
 
 ## Where the project stands
 
-The current phase is the earliest [milestone](../../milestones) that still has open issues. Its epic issue lists the work in order. Phases 0 and 1 are specified in detail. Later phases are deliberately coarse and get refined when they start, so do not build ahead of the current phase.
+The current phase is the earliest [milestone](../../milestones) that still has open issues. Its epic issue lists the work in order. The current sprint is the open issue titled `Sprint N: ...`; prefer its committed issues. How sprints run is in [`CONTRIBUTING.md`](CONTRIBUTING.md#sprints). Phases 0 and 1 are specified in detail. Later phases are deliberately coarse and get refined when they start, so do not build ahead of the current phase.
 
 ## Picking work
 
