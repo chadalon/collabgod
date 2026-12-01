@@ -199,7 +199,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     env:
-      SAVE_CACHES: ${{ (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') || github.head_ref == 'claude/serene-ride-hfezke' }} # TEMPORARY (#168): measure warm caches; remove before merging
+      SAVE_CACHES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -363,7 +363,7 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
       # The same caches as the app job (#20), with ccache here too: this job compiles the
       # same code as the Mac and takes as long.
-      SAVE_CACHES: ${{ (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') || github.head_ref == 'claude/serene-ride-hfezke' }} # TEMPORARY (#168): measure warm caches; remove before merging
+      SAVE_CACHES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_MAXSIZE: 500M
@@ -463,6 +463,8 @@ jobs:
   # source, and does not check it again until something it reads changes (#168). Saved by
   # runs on main, like the app's caches, so a pull request checks only the files its own
   # changes reach: one .cpp is a minute; a header that every file includes is all of them.
+  # Measured on #168's pull request: 8m11s cold, 1m25s to 1m35s with nothing to check again,
+  # nearly all of it installing packages and configuring.
   clang-tidy:
     name: Static analysis (clang-tidy)
     needs: changes
@@ -474,7 +476,7 @@ jobs:
       CXX: clang++-15
       CLANG_TIDY: clang-tidy-18
       DEBIAN_FRONTEND: noninteractive
-      SAVE_CACHES: ${{ (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') || github.head_ref == 'claude/serene-ride-hfezke' }} # TEMPORARY (#168): measure warm caches; remove before merging
+      SAVE_CACHES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     steps:
       # The same packages as app-clang-15: configuring finds them, and clang-tidy reads their headers.
       - name: Install clang 15, clang-tidy 18, the build tools and JUCE's Linux dependencies
