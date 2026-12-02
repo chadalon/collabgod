@@ -20,167 +20,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  session-model-spike:
-    name: Session model spike (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.spikes == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: spikes/session-model
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: spikes/session-model/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-
-  relay-spike:
-    name: Relay spike (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.spikes == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: spikes/relay
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: spikes/relay/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-
-  sample-index-spike:
-    name: Sample index spike (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.spikes == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: spikes/sample-index
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: spikes/sample-index/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-
-  sample-transfer-spike:
-    name: Sample transfer spike (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.spikes == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: spikes/sample-transfer
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            spikes/relay/package-lock.json
-            spikes/sample-transfer/package-lock.json
-      # This spike imports the relay spike, which needs its own dependencies.
-      - run: npm ci
-        working-directory: spikes/relay
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-
-  plugin-inventory-spike:
-    name: Plugin inventory spike (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.spikes == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: spikes/plugin-inventory
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: spikes/plugin-inventory/compare/package-lock.json
-      # Needs only Steinberg's VST3 headers, not JUCE, so it builds in seconds.
-      - name: Configure (downloads the VST3 interfaces)
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - name: Build the scanner and the fake plugins
-        run: cmake --build build --config Release --parallel 4
-      - name: Scan the fake plugins (crashing and hanging ones included)
-        run: ctest --test-dir build -C Release --output-on-failure --verbose
-      - name: "Compare tool: install, typecheck, test"
-        working-directory: spikes/plugin-inventory/compare
-        run: |
-          npm ci
-          npm run typecheck
-          npm test
-      # The compare tool reads what this system's scanner just wrote: the contract between the C++ and the TypeScript.
-      - name: Read this system's scan with the compare tool
-        working-directory: spikes/plugin-inventory/compare
-        run: npm run inventory -- summary ../build/fixtures-inventory.json
-
-  # The engine projection's TypeScript side on its own: projection, diff and contract
-  # tests. The end-to-end tests through the engine skip here; the job below runs them.
-  engine-projection-ts:
-    name: Engine projection spike, TypeScript (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.spikes == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: spikes/engine-projection/ts
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: spikes/engine-projection/ts/package-lock.json
-      # It imports spikes/session-model/src, which has no runtime dependencies.
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-
   # The product's TypeScript packages and the root build scripts, through the same
   # commands a developer runs (#19). Seconds, so it runs every time.
   workspace:
@@ -222,20 +61,11 @@ jobs:
       - name: Check formatting and lint (npm run format fixes most of what fails here)
         run: npm run lint
 
-  shell-scripts:
-    name: Shell scripts
-    needs: changes
-    if: needs.changes.outputs.spikes == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      # shellcheck is preinstalled on GitHub's Ubuntu runners.
-      - run: shellcheck --version
-      - run: shellcheck spikes/relay/deploy/*.sh
-
   # Decides which jobs must run. Spikes are throwaway and product code never imports them
-  # (AGENTS.md), so their jobs run only when something under spikes/ or this workflow changed.
-  # The engine builds take minutes, so each runs only when something it uses changed.
+  # (AGENTS.md), so their jobs, in spikes.yml, run only when something they use or spikes.yml
+  # changed: not when this file did, so a change to a product job runs no spike (#168). The
+  # engine builds take minutes, so each runs only when something it uses changed. A change
+  # to this job or to the `spikes` call below is checked by the weekly run.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -251,7 +81,7 @@ jobs:
         with:
           fetch-depth: 0
       - id: decide
-        name: Decide which spikes must build
+        name: Decide which jobs must run
         env:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -272,21 +102,21 @@ jobs:
           fi
           echo "Changed since $base:"
           git diff --name-only "$base" HEAD | tee "$RUNNER_TEMP/changed.txt"
-          if grep -qE '^(spikes/engine-toolchain/|\.github/workflows/ci\.yml$)' "$RUNNER_TEMP/changed.txt"; then
+          if grep -qE '^(spikes/engine-toolchain/|\.github/workflows/spikes\.yml$)' "$RUNNER_TEMP/changed.txt"; then
             echo "engine=true" >> "$GITHUB_OUTPUT"
           else
             echo "Nothing the engine toolchain uses changed, so it is skipped."
             echo "engine=false" >> "$GITHUB_OUTPUT"
           fi
           # The web view spike builds on the engine toolchain's CMake (cmake/EngineDependencies.cmake).
-          if grep -qE '^(spikes/webview-ui/|spikes/engine-toolchain/|\.github/workflows/ci\.yml$)' "$RUNNER_TEMP/changed.txt"; then
+          if grep -qE '^(spikes/webview-ui/|spikes/engine-toolchain/|\.github/workflows/spikes\.yml$)' "$RUNNER_TEMP/changed.txt"; then
             echo "webview=true" >> "$GITHUB_OUTPUT"
           else
             echo "Nothing the web view spike uses changed, so it is skipped."
             echo "webview=false" >> "$GITHUB_OUTPUT"
           fi
           # The plugin parameter spike also builds on the engine toolchain's CMake.
-          if grep -qE '^(spikes/plugin-params/|spikes/engine-toolchain/|\.github/workflows/ci\.yml$)' "$RUNNER_TEMP/changed.txt"; then
+          if grep -qE '^(spikes/plugin-params/|spikes/engine-toolchain/|\.github/workflows/spikes\.yml$)' "$RUNNER_TEMP/changed.txt"; then
             echo "plugins=true" >> "$GITHUB_OUTPUT"
           else
             echo "Nothing the plugin parameter spike uses changed, so it is skipped."
@@ -294,7 +124,7 @@ jobs:
           fi
           # The engine projection builds on the toolchain's CMake and ToneCheck, and its
           # end-to-end tests drive the session model spike.
-          if grep -qE '^(spikes/engine-projection/|spikes/engine-toolchain/|spikes/session-model/src/|\.github/workflows/ci\.yml$)' "$RUNNER_TEMP/changed.txt"; then
+          if grep -qE '^(spikes/engine-projection/|spikes/engine-toolchain/|spikes/session-model/src/|\.github/workflows/spikes\.yml$)' "$RUNNER_TEMP/changed.txt"; then
             echo "projection=true" >> "$GITHUB_OUTPUT"
           else
             echo "Nothing the engine projection spike uses changed, so it is skipped."
@@ -302,7 +132,7 @@ jobs:
           fi
           # The quick spike jobs: any spike, since some import others (sample-transfer imports
           # relay, engine-projection imports session-model).
-          if grep -qE '^(spikes/|\.github/workflows/ci\.yml$)' "$RUNNER_TEMP/changed.txt"; then
+          if grep -qE '^(spikes/|\.github/workflows/spikes\.yml$)' "$RUNNER_TEMP/changed.txt"; then
             echo "spikes=true" >> "$GITHUB_OUTPUT"
           else
             echo "No spike changed, so the spike jobs are skipped."
@@ -319,231 +149,39 @@ jobs:
             echo "app=false" >> "$GITHUB_OUTPUT"
           fi
 
-  engine-toolchain-spike:
-    name: Engine toolchain spike (${{ matrix.os }})
+  # Every spike's job, in their own file so that editing this one runs none of them (#168).
+  # Each group runs only when change detection says so; spikes.yml's own `Spikes passed`
+  # job fails unless every job that should have run succeeded.
+  spikes:
+    name: Spikes
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: spikes/engine-toolchain
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - name: Configure (downloads JUCE and Tracktion Engine)
-        run: |
-          start=$(date +%s)
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-          echo "CONFIGURE_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
-      - name: Build
-        run: |
-          start=$(date +%s)
-          cmake --build build --config Release --parallel 4
-          echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
-      - name: Render and check
-        run: ctest --test-dir build -C Release --output-on-failure --verbose
-      - name: Record times
-        if: always()
-        run: |
-          {
-            echo "### Engine toolchain spike on ${{ matrix.os }}"
-            echo ""
-            echo "| Step | Seconds |"
-            echo "| --- | --- |"
-            echo "| Configure, including downloads | ${CONFIGURE_SECONDS:-failed} |"
-            echo "| Build | ${BUILD_SECONDS:-failed} |"
-            echo ""
-            echo "Runner: $(uname -a), $(nproc 2>/dev/null || sysctl -n hw.ncpu) cores"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  webview-ui-spike:
-    name: Web view UI spike (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.webview == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: spikes/webview-ui
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: spikes/webview-ui/ui/package-lock.json
-      - name: "Page: install, typecheck, test and build"
-        working-directory: spikes/webview-ui/ui
-        run: |
-          npm ci
-          npm run typecheck
-          npm test
-          npm run build
-      - name: Configure (downloads JUCE, Tracktion Engine and, on Windows, the WebView2 SDK)
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - name: Build
-        run: cmake --build build --config Release --parallel 4
-      - name: Self-test (bridge contract, page serving, engine settling, seek, MIDI-change resume)
-        run: ctest --test-dir build -C Release --output-on-failure --verbose
-      # Opens a window on the runner and runs a short benchmark. Runners have no GPU and
-      # may not show a web view at all, so this step is informational: it records what the
-      # runner's web view supports, and its result does not gate the build.
-      - name: End-to-end quick benchmark (informational)
-        continue-on-error: true
-        timeout-minutes: 5
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            app="build/webview_spike_artefacts/Release/CollabGod WebView Spike.exe"
-          else
-            app="build/webview_spike_artefacts/Release/CollabGod WebView Spike.app/Contents/MacOS/CollabGod WebView Spike"
-          fi
-          "$app" --simulated-audio --benchmark quick --exit-after-benchmark --report-dir "$PWD/end-to-end"
-      - name: Record the end-to-end report
-        if: always()
-        run: |
-          {
-            echo "### Web view UI spike on ${{ matrix.os }}"
-            echo ""
-            if ls end-to-end/report-*.json >/dev/null 2>&1; then
-              echo '```json'
-              cat end-to-end/report-*.json
-              echo '```'
-              cat end-to-end/report-*.json >&2  # into the log too, where the API can read it
-            else
-              echo "No end-to-end report. Log:"
-              echo '```'
-              cat end-to-end/webview-spike.log 2>/dev/null || echo "(no log)"
-              echo '```'
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # The sync rules alone: plain C++, seconds to build, so they run whenever a spike changed.
-  plugin-params-rules:
-    name: Plugin parameter sync rules (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.spikes == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: spikes/plugin-params
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - run: cmake -S . -B build-rules -DPLUGIN_PARAMS_CORE_ONLY=ON -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build-rules --config Release --parallel 4
-      - run: ctest --test-dir build-rules -C Release --output-on-failure --verbose
-
-  plugin-params-spike:
-    name: Plugin parameter spike (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.plugins == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: spikes/plugin-params
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - name: Configure (downloads JUCE and Tracktion Engine)
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - name: Build (the app, and both versions of the test VST3)
-        run: cmake --build build --config Release --parallel 4
-      - name: Self-tests (sync rules; three members mirroring the test VST3's parameters and state over TCP; the state probe)
-        run: ctest --test-dir build -C Release --output-on-failure --verbose
-      - name: Record the self-test
-        if: always()
-        run: |
-          {
-            echo "### Plugin parameter and state spike on ${{ matrix.os }}"
-            echo ""
-            echo '```'
-            grep -E '^(PASS|FAIL|RATE|ECHO|STATE)' build/Testing/Temporary/LastTest.log || echo "(no self-test output)"
-            echo '```'
-            echo ""
-            cat build/selftest-state/probe.md 2>/dev/null || echo "(no state probe report)"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  engine-projection-spike:
-    name: Engine projection spike (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.projection == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    defaults:
-      run:
-        working-directory: spikes/engine-projection
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: spikes/engine-projection/ts/package-lock.json
-      - name: Configure (downloads JUCE and Tracktion Engine)
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - name: Build
-        run: cmake --build build --config Release --parallel 4
-      - name: Self-test (contract, edits during playback, edit storm, rebuild while playing)
-        run: ctest --test-dir build -C Release --output-on-failure --verbose
-      - name: End-to-end tests through the engine
-        working-directory: spikes/engine-projection/ts
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            export ENGINE_PROJECTION_BIN="$GITHUB_WORKSPACE/spikes/engine-projection/build/engine_projection_artefacts/Release/engine_projection.exe"
-          else
-            export ENGINE_PROJECTION_BIN="$GITHUB_WORKSPACE/spikes/engine-projection/build/engine_projection_artefacts/Release/engine_projection"
-          fi
-          npm ci
-          npx vitest run test/engine.e2e.test.ts --silent=false
-      # Informational: what an edit costs on the runner, in the job summary. Runners are
-      # shared and noisy, so the numbers are for comparison, not a pass or fail.
-      - name: Bench (informational)
-        continue-on-error: true
-        timeout-minutes: 5
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then bin=build/engine_projection_artefacts/Release/engine_projection.exe; else bin=build/engine_projection_artefacts/Release/engine_projection; fi
-          {
-            echo "### Engine projection bench on ${{ matrix.os }}"
-            echo ""
-            "$bin" bench --out bench
-            echo ""
-            "$bin" bench --out bench --tracktion-wave-nodes
-          } >> "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/spikes.yml
+    with:
+      quick: ${{ needs.changes.outputs.spikes == 'true' }}
+      engine: ${{ needs.changes.outputs.engine == 'true' }}
+      webview: ${{ needs.changes.outputs.webview == 'true' }}
+      plugins: ${{ needs.changes.outputs.plugins == 'true' }}
+      projection: ${{ needs.changes.outputs.projection == 'true' }}
 
   # The app, built and tested with the one command each that a developer uses (#19).
   # The cold build takes minutes, so it runs only when something it uses changed.
   #
-  # Caching (#20). The 15-minute budget was met cold (about 5 to 9 minutes in Nov 2026),
-  # and two caches keep it there as the app grows:
+  # Caching (#20, #168). Each job on a typical product pull request should take at most
+  # 5 minutes with warm caches. Measured in Dec 2026, cold then warm: Windows 10m04s then
+  # 2m39s (its build 432s then 34s), macOS 2m34s then 2m36s, clang 15 3m09s then 3m13s.
+  # What is left is mostly the tests (about 90s on Windows), which run one at a time
+  # because each test process writes the same log and Tracktion Engine's settings.
+  # Two caches:
   # - The downloaded sources: JUCE, Tracktion Engine and, on Windows, the WebView2 SDK,
   #   about 250 MB fetched at configure time. Keyed on the files that pin them. If a
   #   step ever edits tracktion-src in place again (as cmake/TracktionPatches.cmake did
   #   until #155), add that file to the keys: the fetch script never resets a tree
   #   already at the right commit, so a cached tree would keep old edits.
-  # - ccache on macOS, the slower runner to compile. CMake gets it through
-  #   CMAKE_<LANG>_COMPILER_LAUNCHER. Windows builds with the Visual Studio generator,
-  #   which ignores compiler launchers; if its time grows, Ninja with ccache or sccache
-  #   there is the next step.
+  # - ccache, through CMAKE_<LANG>_COMPILER_LAUNCHER. JUCE passes it on to the build of
+  #   its juceaide tool at configure time, which took 94s on Windows uncached. The Visual
+  #   Studio generator ignores compiler launchers, so Windows builds here with Ninja, in
+  #   the environment vcvars64.bat sets up; a Release build has no /Zi, which ccache
+  #   cannot cache. Developers' own Windows builds keep the Visual Studio generator.
   # Both caches are saved only by runs on main (push, the weekly run, a run started by
   # hand), never by pull requests, so every pull request starts from main's caches and
   # none crowds the others out of the repository's 10 GB.
@@ -575,6 +213,11 @@ jobs:
         run: |
           echo "SOURCES_KEY=app-sources-${{ matrix.os }}-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/WebView2.cmake', 'cmake/ShallowFetchCommit.cmake') }}" >> "$GITHUB_ENV"
           echo "CCACHE_KEY=app-ccache-${{ matrix.os }}-${{ hashFiles('cmake/Dependencies.cmake') }}" >> "$GITHUB_ENV"
+          {
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_MAXSIZE=500M"
+          } >> "$GITHUB_ENV"
       - name: Restore the downloaded sources
         id: sources
         uses: actions/cache/restore@v5
@@ -593,14 +236,37 @@ jobs:
         run: |
           brew install ccache
           ccache --version | head -1
-          {
-            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache"
-            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
-            echo "CCACHE_MAXSIZE=500M"
-            for lang in C CXX OBJC OBJCXX; do echo "CMAKE_${lang}_COMPILER_LAUNCHER=ccache"; done
-          } >> "$GITHUB_ENV"
-      - name: Restore the compiler cache (macOS)
-        if: runner.os == 'macOS'
+          for lang in C CXX OBJC OBJCXX; do echo "CMAKE_${lang}_COMPILER_LAUNCHER=ccache"; done >> "$GITHUB_ENV"
+      # The Visual Studio generator ignores compiler launchers, so Windows builds with Ninja
+      # (#168), which needs the compiler's environment that a Developer Command Prompt sets.
+      - name: Set up the compiler's environment for Ninja (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          # Only what vcvars64 changes, since some variables (NODE_OPTIONS) may not be set this way.
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$' -and [Environment]::GetEnvironmentVariable($matches[1]) -ne $matches[2]) {
+              "$($matches[1])=$($matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+          "CMAKE_GENERATOR=Ninja" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Install ccache (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          CCACHE_VERSION: 4.12.1
+          CCACHE_SHA256: 98aea520d66905b8ba7a8e648a4cc0ca941d5e119d441f1e879a4a9045bf18f6
+        run: |
+          name="ccache-$CCACHE_VERSION-windows-x86_64"
+          curl -sSfL -o "$RUNNER_TEMP/ccache.zip" "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/$name.zip"
+          echo "$CCACHE_SHA256  $RUNNER_TEMP/ccache.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/ccache.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/$name/ccache.exe" --version | head -1
+          for lang in C CXX; do echo "CMAKE_${lang}_COMPILER_LAUNCHER=ccache"; done >> "$GITHUB_ENV"
+      - name: Restore the compiler cache
         id: ccache
         uses: actions/cache/restore@v5
         with:
@@ -612,7 +278,8 @@ jobs:
       - name: Build everything (downloads JUCE, Tracktion Engine and, on Windows, the WebView2 SDK, unless cached)
         id: build
         run: |
-          if command -v ccache >/dev/null; then ccache --zero-stats >/dev/null; fi
+          ninja --version 2>/dev/null && echo "Generator: ${CMAKE_GENERATOR:-the default}"
+          ccache --zero-stats >/dev/null
           start=$(date +%s)
           npm run build
           echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
@@ -627,14 +294,16 @@ jobs:
             build/_deps/tracktion-src
             build/_deps/webview2
           key: ${{ env.SOURCES_KEY }}
-      - name: Save the compiler cache (macOS)
-        if: runner.os == 'macOS' && env.SAVE_CACHES == 'true' && steps.build.outcome == 'success'
+      - name: Save the compiler cache
+        if: env.SAVE_CACHES == 'true' && steps.build.outcome == 'success'
         uses: actions/cache/save@v5
         with:
           path: .ccache
           key: ${{ env.CCACHE_KEY }}-${{ github.run_id }}
-      - name: Run every test
-        run: npm test
+      # The app's tests, and the build scripts' and repository checks. The TypeScript
+      # packages' tests are the workspace job's, on all three systems, so not again here.
+      - name: Test the app
+        run: npm run test:app
       - name: Record times
         if: always()
         shell: bash
@@ -648,13 +317,15 @@ jobs:
             echo "Build, including any downloads: ${BUILD_SECONDS:-failed} s"
             echo ""
             echo "- Downloaded sources from the cache: ${SOURCES_HIT:-false}"
-            if command -v ccache >/dev/null; then
-              echo "- Compiler cache restored from: ${CCACHE_RESTORED:-nothing (cold)}"
-              echo ""
-              echo '```'
-              ccache --show-stats
-              echo '```'
-            fi
+            echo "- Compiler cache restored from: ${CCACHE_RESTORED:-nothing (cold)}"
+            echo ""
+            echo '```'
+            # Into the log too, where the API can read it. Not with tee /dev/stderr: Git Bash on
+            # Windows has no /dev/stderr.
+            stats=$(ccache --show-stats -v)
+            echo "$stats"
+            echo "$stats" >&2
+            echo '```'
             echo ""
             # What the bridge check found in this web view: the shaders built, and its result.
             # ctest keeps every test's output, passing ones too, in LastTest.log. On Windows the
@@ -786,9 +457,14 @@ jobs:
   # database, and the Mac runners have no clang-tidy, so the Mac's .mm file and the
   # Windows-only branches are not checked here.
   #
-  # Nearly all its time is clang-tidy itself (about 4 minutes on 4 cores in Nov 2026): each
-  # file includes all of JUCE and Tracktion Engine. If that grows, check only the files a
-  # pull request changed, and everything on main.
+  # Nearly all its time was clang-tidy itself (6.5 minutes on 4 cores in Dec 2026): each
+  # file includes all of JUCE and Tracktion Engine, about a minute a file. So `npm run
+  # lint:tidy` keeps a file that passed in build/clang-tidy-cache, keyed by its preprocessed
+  # source, and does not check it again until something it reads changes (#168). Saved by
+  # runs on main, like the app's caches, so a pull request checks only the files its own
+  # changes reach: one .cpp is a minute; a header that every file includes is all of them.
+  # Measured on #168's pull request: 8m11s cold, 1m25s to 1m35s with nothing to check again,
+  # nearly all of it installing packages and configuring.
   clang-tidy:
     name: Static analysis (clang-tidy)
     needs: changes
@@ -800,6 +476,7 @@ jobs:
       CXX: clang++-15
       CLANG_TIDY: clang-tidy-18
       DEBIAN_FRONTEND: noninteractive
+      SAVE_CACHES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     steps:
       # The same packages as app-clang-15: configuring finds them, and clang-tidy reads their headers.
       - name: Install clang 15, clang-tidy 18, the build tools and JUCE's Linux dependencies
@@ -831,27 +508,30 @@ jobs:
         run: npm run build -w @collabgod/bridge -w @collabgod/interface
       - name: Configure only (downloads JUCE and Tracktion Engine unless cached)
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Restore clang-tidy's results for unchanged files
+        id: tidy-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: build/clang-tidy-cache
+          key: clang-tidy-results-${{ github.run_id }}
+          restore-keys: clang-tidy-results-
       - name: clang-tidy 18
         run: npm run lint:tidy
+      # Even when a file failed: the cache holds only files that passed.
+      - name: Save clang-tidy's results
+        if: always() && env.SAVE_CACHES == 'true' && steps.tidy-cache.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: build/clang-tidy-cache
+          key: clang-tidy-results-${{ github.run_id }}
 
   # One stable check name for branch protection to require, however many jobs exist above.
   passed:
     name: CI passed
     if: always()
     needs:
-      - session-model-spike
-      - relay-spike
-      - sample-index-spike
-      - sample-transfer-spike
-      - plugin-inventory-spike
       - changes
-      - engine-toolchain-spike
-      - webview-ui-spike
-      - plugin-params-rules
-      - plugin-params-spike
-      - engine-projection-ts
-      - engine-projection-spike
-      - shell-scripts
+      - spikes
       - workspace
       - lint
       - app
@@ -876,19 +556,8 @@ jobs:
           must_pass changes "${{ needs.changes.result }}"
           must_pass workspace "${{ needs.workspace.result }}"
           must_pass lint "${{ needs.lint.result }}"
+          # Always called: spikes.yml's own gate decides which of its jobs had to run.
+          must_pass spikes "${{ needs.spikes.result }}"
           may_skip app "${{ needs.app.result }}" "${{ needs.changes.outputs.app }}"
           may_skip app-clang-15 "${{ needs.app-clang-15.result }}" "${{ needs.changes.outputs.app }}"
           may_skip clang-tidy "${{ needs.clang-tidy.result }}" "${{ needs.changes.outputs.app }}"
-          spikes="${{ needs.changes.outputs.spikes }}"
-          may_skip session-model-spike "${{ needs.session-model-spike.result }}" "$spikes"
-          may_skip relay-spike "${{ needs.relay-spike.result }}" "$spikes"
-          may_skip sample-index-spike "${{ needs.sample-index-spike.result }}" "$spikes"
-          may_skip sample-transfer-spike "${{ needs.sample-transfer-spike.result }}" "$spikes"
-          may_skip plugin-inventory-spike "${{ needs.plugin-inventory-spike.result }}" "$spikes"
-          may_skip engine-projection-ts "${{ needs.engine-projection-ts.result }}" "$spikes"
-          may_skip shell-scripts "${{ needs.shell-scripts.result }}" "$spikes"
-          may_skip plugin-params-rules "${{ needs.plugin-params-rules.result }}" "$spikes"
-          may_skip engine-toolchain-spike "${{ needs.engine-toolchain-spike.result }}" "${{ needs.changes.outputs.engine }}"
-          may_skip webview-ui-spike "${{ needs.webview-ui-spike.result }}" "${{ needs.changes.outputs.webview }}"
-          may_skip plugin-params-spike "${{ needs.plugin-params-spike.result }}" "${{ needs.changes.outputs.plugins }}"
-          may_skip engine-projection-spike "${{ needs.engine-projection-spike.result }}" "${{ needs.changes.outputs.projection }}"
