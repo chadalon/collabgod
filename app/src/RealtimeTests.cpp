@@ -861,6 +861,10 @@ namespace collabgod
             const char* caller = nullptr;
             /** If set, in a frame above the site: what the site called that broke the rule. */
             const char* via = nullptr;
+            /** Whether the site may be the frame under one frame of this program that has no name.
+                Only for a site known to be seen that way: a frame with no name could as well be
+                the app's own code, which must never be filed as the engine's (see siteOf). */
+            bool underUnnamedFrame = false;
         };
 
         const std::vector<KnownBreak>& knownEngineBreaks()
@@ -870,26 +874,47 @@ namespace collabgod
                 { "E1", { R::lock }, "tracktion::engine::DeviceManager::audioDeviceIOCallbackInternal" },
                 { "E2", { R::lock }, "tracktion::engine::DeviceManager::broadcastStreamTimeToMidiDevices" },
                 { "E2", { R::lock }, "tracktion::engine::MidiInputDevice::masterTimeUpdate" },
-                { "E3", { R::lock }, "tracktion::engine::WaveInputDevice::consumeNextAudioBlock" },
-                { "E3",
-                  { R::lock, R::allocate, R::free },
-                  "tracktion::engine::WaveInputDeviceInstance::acceptInputBuffer" },
-                { "E3", { R::allocate, R::free }, "juce::HeapBlock", "WaveInputDeviceInstance" },
-                { "E3", { R::allocate }, "tracktion::engine::RetrospectiveRecordBuffer::syncToEdit" },
                 { "E4", { R::lock }, "tracktion::engine::Edit::updateModifierTimers" },
                 { "E4", { R::lock }, "tracktion::engine::EditPlaybackContext::fillNextNodeBlock" },
                 { "E4", { R::lock }, "tracktion::engine::LiveMidiInjectingNode::process" },
+                // fillNextNodeBlock's last lock. clang inlines it there; GCC keeps it a function and
+                // inlines fillNextNodeBlock into its caller instead (#174).
+                { "E4", { R::lock }, "tracktion::engine::MidiNoteDispatcher::dispatchPendingMessagesForDevices" },
                 { "E5", { R::lock }, "tracktion::engine::AudioScratchBuffer::BufferList::get" },
+                // GCC inlines BufferList::get into the constructor that calls it (#174).
+                { "E5", { R::lock }, "tracktion::engine::AudioScratchBuffer::AudioScratchBuffer" },
                 { "E6", { R::lock, R::wait }, "juce::ReadWriteLock::", "AudioFileCache" },
+                // exitRead's signal, which GCC keeps a function of its own (#174).
+                { "E6", { R::lock }, "juce::WaitableEvent::signal", "juce::ReadWriteLock::exitRead" },
                 { "E7", { R::lock }, "tracktion::engine::WaveNodeRealTime::processSection", nullptr, "__atomic_" },
-                { "E8", { R::allocate }, "tracktion::engine::LevelMeasurer::Client::updateAllChannels" },
+                // GCC grows the vector in a local copy of std::vector's code, which has no name (#174).
+                { "E8",
+                  { R::allocate },
+                  "tracktion::engine::LevelMeasurer::Client::updateAllChannels",
+                  nullptr,
+                  nullptr,
+                  true },
                 { "E9", { R::wait }, "juce::SpinLock::enter", "CrashStackTracer" },
                 { "E9", { R::allocate, R::free }, "juce::", "CrashStackTracer" },
             };
             return known;
         }
 
-        /** The first frame that is not the C or C++ library's own, or an unnamed address. */
+        /** A frame of a program or library with no function name: "module+0xoffset"
+            (RealtimeCheck's nameOf), not "function (module)". */
+        bool isUnnamedIn (const std::string& frame)
+        {
+            return frame.find ("+0x") != std::string::npos && ! frame.ends_with (")");
+        }
+
+        /** The first frame that is not the C or C++ library's own, or an unnamed address.
+
+            An unnamed frame of the program itself ("CollabGod+0x...") is not skipped. Tracktion
+            Engine is linked into the app, and on Linux only exported functions have names, so
+            such a frame may be the engine's (GCC's local copy of a template, #174) or the app's
+            own code in an anonymous namespace. Skipping it would file a break in an app helper
+            called from a known engine site as that engine break. knownAs looks under one only
+            for a known break that says so. */
         std::size_t siteOf (const rt::Report& report)
         {
             for (std::size_t i = 0; i < report.frames.size(); ++i)
@@ -915,12 +940,18 @@ namespace collabgod
         /** The id of the known break this report is, or empty. */
         juce::String knownAs (const rt::Report& report)
         {
-            const auto site = siteOf (report);
+            auto site = siteOf (report);
             if (site >= report.frames.size())
+                return {};
+
+            const bool underUnnamedFrame = isUnnamedIn (report.frames[site]);
+            if (underUnnamedFrame && ++site >= report.frames.size())
                 return {};
 
             for (const auto& k : knownEngineBreaks())
             {
+                if (underUnnamedFrame && ! k.underUnnamedFrame)
+                    continue;
                 if (std::find (k.rules.begin(), k.rules.end(), report.rule) == k.rules.end())
                     continue;
                 if (report.frames[site].find (k.site) == std::string::npos)

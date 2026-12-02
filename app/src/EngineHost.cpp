@@ -59,6 +59,26 @@ namespace collabgod
         bool autoInitialiseDeviceManager() override { return false; }
         bool addSystemAudioIODeviceTypes() override { return systemTypes; }
 
+        /** The app says which of a sound card's channels Tracktion uses, so that it can say "no
+            inputs". Left to itself Tracktion makes a wave input for every input channel the card
+            has, opened or not, and feeds each one on the audio thread every block, under locks
+            (docs/realtime.md, #27). v1 records nothing. */
+        bool isDescriptionOfWaveDevicesSupported() override { return true; }
+
+        void describeWaveDevices (std::vector<te::WaveDeviceDescription>& devices, juce::AudioIODevice& device,
+                                  bool isInput) override
+        {
+            devices.clear();
+            if (isInput)
+                return;
+
+            // Outputs as Tracktion lays them out itself: stereo pairs, and a last odd channel alone.
+            const auto channels = static_cast<uint32_t> (device.getOutputChannelNames().size());
+            for (uint32_t first = 0; first < channels; first += 2)
+                devices.push_back (
+                    te::WaveDeviceDescription::withNumChannels ({}, first, juce::jmin (2u, channels - first), true));
+        }
+
         /** Read by Tracktion whenever it makes a playback graph, and by
             DeviceManager::updateNumCPUs when this changes. */
         int getNumberOfCPUsToUseForAudio() override { return juce::jmax (1, threads.load()); }

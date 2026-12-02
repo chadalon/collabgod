@@ -193,6 +193,20 @@ namespace collabgod
             r.expect (device->getActiveOutputChannels().countNumberOfSetBits() == 2, "both outputs are opened");
             r.expect (f.type->numOpenDevices() == 1, "one device is open");
 
+            // Tracktion makes its own list of inputs and outputs from the card's channels, after
+            // the device opens. The simulated card has two inputs; an input in that list is fed on
+            // the audio thread every block, under locks (docs/realtime.md, #27).
+            auto& engineDevices = f.host->getEngine().getDeviceManager();
+            r.expect (pumpUntil ([&] { return engineDevices.getNumWaveOutDevices() > 0; }),
+                      "the engine has an output to play through");
+            r.expect (engineDevices.getNumWaveOutDevices() == 1 && engineDevices.getWaveOutDevice (0) != nullptr
+                          && engineDevices.getWaveOutDevice (0)->isEnabled()
+                          && engineDevices.getWaveOutDevice (0)->getChannels().getNumChannels() == 2,
+                      "one stereo output, enabled");
+            r.expect (engineDevices.getWaveInputDevices().empty(),
+                      "the engine lists no audio inputs, though the card has two: "
+                          + juce::String (static_cast<int> (engineDevices.getWaveInputDevices().size())));
+
             const auto s = f.host->status();
             r.expect (s.state == AudioState::open && s.type == SimulatedAudioDeviceType::typeName && s.bufferSize == 441
                           && juce::exactlyEqual (s.sampleRate, 44100.0),
@@ -725,11 +739,11 @@ namespace collabgod
             TempFolder temp;
             Fixture f (temp.folder);
             f.host->choose ({ SimulatedAudioDeviceType::typeName, "Simulated Output 2", 0.0, 0, 0 });
-            // The host reads the driver's count on a 20 ms timer, which a busy machine can delay
-            // well past a fixed wait (#168), so each check waits until the count shows, or 5 s.
             if (auto* device = f.openDevice())
                 device->setDropouts (3);
-            pumpUntil ([&] { return f.host->status().deviceDropouts == 3; });
+            // poll() here, not a wait for the host's timer to call it: on a slow runner the timer
+            // did not fire within 60 ms, and a count was never read (#27, seen on #169's macOS run).
+            f.host->poll();
             r.expect (f.host->status().deviceDropouts == 3,
                       "the driver's dropouts are shown: " + juce::String (f.host->status().deviceDropouts));
 
@@ -737,16 +751,16 @@ namespace collabgod
             if (auto* device = f.openDevice())
             {
                 device->setDropouts (0);
-                pumpFor (60);
+                f.host->poll();
                 device->setDropouts (2);
-                pumpUntil ([&] { return f.host->status().deviceDropouts == 5; });
+                f.host->poll();
             }
             r.expect (f.host->status().deviceDropouts == 5, "a count that starts again is added, not lost: "
                                                                 + juce::String (f.host->status().deviceDropouts));
 
             f.type->unplug ("Simulated Output 2");
             pumpUntil ([&] { return f.host->status().state == AudioState::fallback; });
-            pumpFor (60);
+            f.host->poll();
             r.expect (f.host->status().deviceDropouts == 5,
                       "and kept when the device goes: " + juce::String (f.host->status().deviceDropouts));
         }
