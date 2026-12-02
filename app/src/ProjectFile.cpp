@@ -299,4 +299,121 @@ namespace collabgod
         const auto utf8 = text.toUTF8();
         return writeFileAtomically (target, utf8.getAddress(), utf8.sizeInBytes() - 1);
     }
+
+    juce::Result followLinks (const juce::File& target, juce::File& real)
+    {
+        return resolve (target, real);
+    }
+
+    int removeStaleTemporaries (const juce::File& target, const juce::RelativeTime& olderThan)
+    {
+        const auto before = juce::Time::getCurrentTime() - olderThan;
+        int removed = 0;
+        for (const auto& file : target.getParentDirectory().findChildFiles (
+                 juce::File::findFiles, false, atomicWriteTemporaryPattern (target), juce::File::FollowSymlinks::no))
+        {
+            // A file being written now has just been changed; one left by a crash has not been for a while.
+            if (file.getLastModificationTime() < before && file.deleteFile())
+                ++removed;
+        }
+        return removed;
+    }
+
+    juce::File backupFileFor (const juce::File& project)
+    {
+        return project.getSiblingFile (project.getFileName() + ".backup");
+    }
+
+    juce::File originalFileFor (const juce::File& project, int version)
+    {
+        return project.getSiblingFile (project.getFileNameWithoutExtension() + ".version-" + juce::String (version)
+                                       + project.getFileExtension());
+    }
+
+    namespace
+    {
+        /** Copy `from` to `to` atomically, so `to` is always whole: the old copy or the new one. */
+        juce::Result copyAtomically (const juce::File& from, const juce::File& to)
+        {
+            juce::MemoryBlock bytes;
+            if (! from.loadFileAsData (bytes))
+                return juce::Result::fail ("cannot read " + from.getFullPathName());
+            return writeFileAtomically (to, bytes.getData(), bytes.getSize());
+        }
+    }
+
+    ProjectSaved saveProjectFile (const juce::File& target, const juce::String& text, int keepOriginalOfVersion)
+    {
+        const auto utf8 = text.toUTF8();
+        return saveProjectFile (target, utf8.getAddress(), utf8.sizeInBytes() - 1, keepOriginalOfVersion);
+    }
+
+    ProjectSaved saveProjectFile (const juce::File& target, const void* data, size_t size, int keepOriginalOfVersion)
+    {
+        ProjectSaved saved;
+
+        // Beside the file a link names, as the save itself will be.
+        juce::File real;
+        if (saved.result = followLinks (target, real); saved.result.failed())
+            return saved;
+
+        if (real.existsAsFile())
+        {
+            // Refused now, before any copy is made beside a file that cannot be saved over.
+            if (! real.hasWriteAccess())
+            {
+                saved.result = juce::Result::fail (real.getFullPathName() + " is read-only");
+                return saved;
+            }
+
+            if (keepOriginalOfVersion > 0)
+            {
+                const auto original = originalFileFor (real, keepOriginalOfVersion);
+                if (! original.exists())
+                {
+                    if (saved.result = copyAtomically (real, original); saved.result.failed())
+                        return saved;
+                    saved.original = original;
+                }
+            }
+
+            // The old project stays where it is until its backup is whole: a crash in between
+            // leaves two whole copies, never none.
+            const auto backup = backupFileFor (real);
+            if (saved.result = copyAtomically (real, backup); saved.result.failed())
+                return saved;
+            saved.backup = backup;
+            removeStaleTemporaries (backup, staleTemporaryAge);
+        }
+
+        saved.result = writeFileAtomically (real, data, size);
+        removeStaleTemporaries (real, staleTemporaryAge);
+        return saved;
+    }
+
+    juce::Result readProjectFile (const juce::File& target, juce::String& text)
+    {
+        if (target.isDirectory())
+            return juce::Result::fail (target.getFullPathName() + " is a folder, not a project file");
+        if (! target.existsAsFile())
+            return juce::Result::fail ("There is no file at " + target.getFullPathName());
+
+        juce::FileInputStream in (target);
+        if (in.failedToOpen())
+            return juce::Result::fail ("Cannot read " + target.getFullPathName() + ": "
+                                       + in.getStatus().getErrorMessage());
+
+        juce::MemoryBlock bytes;
+        in.readIntoMemoryBlock (bytes);
+        if (in.getStatus().failed())
+            return juce::Result::fail ("Cannot read " + target.getFullPathName() + ": "
+                                       + in.getStatus().getErrorMessage());
+
+        // As bytes, so a file that is not UTF-8 reaches loadProject, which says it is not a project.
+        text = juce::String::fromUTF8 (static_cast<const char*> (bytes.getData()), (int) bytes.getSize());
+        juce::File real;
+        if (followLinks (target, real).wasOk())
+            removeStaleTemporaries (real, staleTemporaryAge);
+        return juce::Result::ok();
+    }
 }

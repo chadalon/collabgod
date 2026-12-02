@@ -26,6 +26,7 @@ namespace collabgod
 
         host.onAudioChanged = [this] (const bridge::AudioStatus& status)
         { bridge::emitAudioChanged (*browser, status); };
+        host.onCloseRequested = [this] { bridge::emitCloseRequested (*browser, {}); };
 
         // Frames are pushed in step with the display, not on a timer (webview-ui finding 6).
         vblank = std::make_unique<juce::VBlankAttachment> (this, [this] { displayRefreshed(); });
@@ -41,6 +42,7 @@ namespace collabgod
     WebUi::~WebUi()
     {
         host.onAudioChanged = nullptr;
+        host.onCloseRequested = nullptr;
         stopTimer();
         vblank.reset();
     }

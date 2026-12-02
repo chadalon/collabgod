@@ -1,0 +1,604 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The open project (#161): New, Open, Save, Save As and Save as a new project, the session
+// they work on, and joining a project by editing it.
+//
+// The page decides what a file means; the app moves its bytes and keeps this install's
+// secrets (`ProjectApp`, which the shell builds on the bridge). Every question to the
+// person goes through `ProjectPrompts`, so the tests answer them.
+//
+// Working alone there is no relay, so the controller orders its own operations with a
+// `Sequencer` and confirms each one at once. A lobby (Phase 2) replaces that with the relay.
+
+import type { BridgeClient } from '@collabgod/bridge';
+import {
+  asNewProject,
+  type LoadError,
+  type LoadResult,
+  loadProject,
+  type Project,
+  PROJECT_EXTENSION,
+  projectOf,
+  replicaFor,
+  type Resolution,
+  SampleLocations,
+  saveProject,
+} from '@collabgod/project';
+import {
+  type Change,
+  type MemberId,
+  type Operation,
+  opIdSource,
+  type ProjectId,
+  type Replica,
+  type SampleRef,
+  Sequencer,
+  Session,
+  type SessionView,
+} from '@collabgod/session';
+
+/** This install as a new member of a project, as the app made it. */
+export interface NewMemberInfo {
+  readonly memberId: MemberId;
+  /** SHA-256 of the secret, which stays in the app. */
+  readonly verifier: string;
+  readonly name: string;
+}
+
+export interface FileStatus {
+  readonly exists: boolean;
+  readonly size: number;
+  readonly modifiedMs: number;
+}
+
+/** What the controller needs from the app. Every method may throw, with a reason in its message. */
+export interface ProjectApp {
+  /** The system file dialog. Null if the person cancelled. */
+  chooseFile(purpose: 'open' | 'save', title: string, name: string): Promise<string | null>;
+  read(path: string): Promise<{ readonly text: string; readonly backupPath: string }>;
+  write(
+    path: string,
+    text: string,
+    keepOriginalOfVersion: number,
+  ): Promise<{ readonly backupPath: string; readonly originalPath: string }>;
+  readSampleLocations(): Promise<string | null>;
+  writeSampleLocations(text: string): Promise<void>;
+  statFiles(paths: readonly string[]): Promise<readonly FileStatus[]>;
+  newProjectId(): Promise<ProjectId>;
+  /** Which of `memberIds` this install is in the project, or null. */
+  findMembership(projectId: ProjectId, memberIds: readonly MemberId[]): Promise<MemberId | null>;
+  newMember(projectId: ProjectId): Promise<NewMemberInfo>;
+  shareMembership(from: ProjectId, to: ProjectId): Promise<void>;
+  setState(title: string, unsaved: boolean): Promise<void>;
+}
+
+export type UnsavedAnswer = 'save' | 'discard' | 'cancel';
+
+/** The questions the controller asks the person. */
+export interface ProjectPrompts {
+  /** The project has unsaved changes and is about to be replaced or closed. */
+  unsavedChanges(projectName: string, doing: 'new' | 'open' | 'close'): Promise<UnsavedAnswer>;
+  /** A file could not be opened. With `offerBackup`, true opens the backup beside it instead. */
+  cannotOpen(message: string, offerBackup: boolean): Promise<boolean>;
+  /** Something went wrong that the person should know about, such as a failed save. */
+  tell(message: string): Promise<void>;
+}
+
+/** What the controller reports, for the log. */
+export type ProjectReport = (level: 'info' | 'warning' | 'error', text: string) => void;
+
+/** An author for a project this install is not a member of. Never used to make an edit. */
+const VIEWER = 'viewer';
+
+/** Colours for new members, until first run lets a person choose (#70). */
+export const MEMBER_COLOURS: readonly string[] = [
+  '#4f8cff',
+  '#ff8a3d',
+  '#3ccf91',
+  '#e45ccf',
+  '#f2c94c',
+  '#9b6bff',
+  '#2bc4d8',
+  '#ff5c6c',
+];
+
+/** A colour no member of `view` has: the first free one of `MEMBER_COLOURS`, or one made from `seed`. */
+export function freeColour(view: SessionView, seed: string): string {
+  const used = new Set([...view.members.values()].map((m) => m.colour));
+  const free = MEMBER_COLOURS.find((colour) => !used.has(colour));
+  if (free !== undefined) return free;
+  // Every colour taken: one from the member id, nudged until it is free.
+  let hash = 0;
+  for (const c of seed) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+  for (;;) {
+    const colour = `#${(hash & 0xffffff).toString(16).padStart(6, '0')}`;
+    if (!used.has(colour)) return colour;
+    hash = (hash + 0x9e3779) >>> 0;
+  }
+}
+
+/** The file's name without its folder or extension, for the title and the prompts. */
+export function projectName(path: string): string {
+  const file = path.split(/[\\/]/).pop() ?? path;
+  return file.toLowerCase().endsWith(PROJECT_EXTENSION) ? file.slice(0, -PROJECT_EXTENSION.length) : file;
+}
+
+/** Why a file could not be opened, in words, for each of `loadProject`'s reasons. */
+export function describeLoadError(name: string, error: LoadError): string {
+  switch (error.kind) {
+    case 'not-a-project':
+      return `"${name}" is not a CollabGod project, or it is too damaged to read.`;
+    case 'newer-version':
+      return `"${name}" was saved by a newer version of CollabGod (project format ${String(error.version ?? '?')}). Update CollabGod to open it.`;
+    case 'unsupported-version':
+      return `"${name}" is in an old project format (${String(error.version ?? '?')}) that this version of CollabGod can no longer open.`;
+    case 'damaged':
+      return `"${name}" is damaged: part of it is missing or is not as CollabGod wrote it, so nothing of it was opened.`;
+  }
+}
+
+/** Random hex from the page's crypto, for a run's operation ids. Not a secret. */
+function runTag(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export interface ProjectState {
+  /** The file it was opened from or last saved to; null for a new project not saved yet. */
+  readonly path: string | null;
+  readonly name: string;
+  readonly unsaved: boolean;
+  /** This install's member in the project, or null if it is not one (yet). */
+  readonly member: MemberId | null;
+}
+
+export class ProjectController {
+  private replica!: Replica;
+  private order!: Sequencer;
+  private path: string | null = null;
+  private name = 'Untitled';
+  private member: MemberId | null = null;
+  /** A project this install made, which it joins when first edited or saved. */
+  private ownProject = false;
+  /** The format version the open file was migrated from, until it is saved over. */
+  private migratedFrom: number | undefined;
+  /** Edits made, and how many there were at the last save, to tell whether anything is unsaved. */
+  private edits = 0;
+  private savedAt = 0;
+  /** Opened from its backup: unsaved until saved to the project's own path. */
+  private fromBackup = false;
+  private queue: Promise<unknown> = Promise.resolve();
+  private samples = new Map<string, Resolution>();
+
+  /** Called whenever the session or the project's state changes. */
+  onChange: () => void = () => undefined;
+
+  private readonly report: ProjectReport;
+  private readonly load: (text: string) => LoadResult;
+
+  constructor(
+    private readonly app: ProjectApp,
+    private readonly prompts: ProjectPrompts,
+    options: {
+      readonly report?: ProjectReport;
+      /** Reads a project file's text. Tests pass their own; the app uses `loadProject`. */
+      readonly load?: (text: string) => LoadResult;
+    } = {},
+  ) {
+    this.report = options.report ?? (() => undefined);
+    this.load = options.load ?? ((text) => loadProject(text));
+    this.adopt({ seq: 0, session: Session.empty('unsaved').snapshot() }, null, VIEWER);
+  }
+
+  /** What the timeline draws. */
+  get view(): SessionView {
+    return this.replica.view;
+  }
+
+  get state(): ProjectState {
+    return { path: this.path, name: this.name, unsaved: this.unsaved, member: this.member };
+  }
+
+  /** What the window title shows. */
+  get title(): string {
+    return `${this.unsaved ? '• ' : ''}${this.name} - CollabGod`;
+  }
+
+  get unsaved(): boolean {
+    return this.edits !== this.savedAt || this.fromBackup;
+  }
+
+  /** Where each sample of the open project is on this machine, by file hash, as found when it opened. */
+  get sampleResolutions(): ReadonlyMap<string, Resolution> {
+    return this.samples;
+  }
+
+  /** The undo history the project would be saved with. */
+  get history(): Replica['history'] {
+    return this.replica.history;
+  }
+
+  // ------------------------------------------------------------------ commands
+
+  /** A new, empty project with a new id. Asks first if the open one has unsaved changes. */
+  newProject(): Promise<boolean> {
+    return this.serial(async () => {
+      if (!(await this.mayReplace('new'))) return false;
+      await this.startNew();
+      return true;
+    });
+  }
+
+  /** Shows the open dialog, then opens what was picked. */
+  open(): Promise<boolean> {
+    return this.serial(async () => {
+      if (!(await this.mayReplace('open'))) return false;
+      const path = await this.app.chooseFile('open', 'Open a project', '');
+      if (path === null) return false;
+      return this.openFile(path);
+    });
+  }
+
+  /** Opens the project at `path`, as Open does once a file is picked. Does not ask about unsaved changes. */
+  openPath(path: string): Promise<boolean> {
+    return this.serial(() => this.openFile(path));
+  }
+
+  /** Saves to the file it came from, or asks where for a new project. */
+  save(): Promise<boolean> {
+    return this.serial(() => this.saveNow());
+  }
+
+  /** Another copy of the same project, at a new place. It keeps the project's id. */
+  saveAs(): Promise<boolean> {
+    return this.serial(() => this.saveTo('Save As'));
+  }
+
+  /**
+   * A copy that becomes a different project, with a new id (`asNewProject`): for a
+   * duplicate that starts another song, or a template. The open project becomes the copy.
+   */
+  saveAsNewProject(): Promise<boolean> {
+    return this.serial(async () => {
+      const path = await this.app.chooseFile('save', 'Save as a new project', `${this.name} copy${PROJECT_EXTENSION}`);
+      if (path === null) return false;
+      if (this.ownProject) await this.join();
+
+      const before = this.view.projectId;
+      const projectId = await this.app.newProjectId();
+      const project = asNewProject(this.currentProject(), projectId);
+      // Before the file exists, so this install is never a stranger to it.
+      await this.app.shareMembership(before, projectId);
+      if (!(await this.write(path, project, 0))) return false;
+
+      this.adopt(project, path, this.member ?? VIEWER);
+      this.report('info', `Saved as a new project, ${projectId}, from ${before}`);
+      await this.changed();
+      return true;
+    });
+  }
+
+  /** Makes an edit as this install's member, joining the project first if it is not one. */
+  edit(change: Change): Promise<boolean> {
+    return this.serial(async () => {
+      await this.join();
+      const result = this.replica.submit(change);
+      if (!result.applied) return false;
+      this.confirm(result.send);
+      this.edits += 1;
+      await this.changed();
+      return true;
+    });
+  }
+
+  undo(): Promise<boolean> {
+    return this.serial(async () => {
+      if (this.member === null) return false;
+      const result = this.replica.undo();
+      if (!result.applied) return false;
+      this.confirm(result.send);
+      this.edits += 1;
+      await this.changed();
+      return true;
+    });
+  }
+
+  redo(): Promise<boolean> {
+    return this.serial(async () => {
+      if (this.member === null) return false;
+      const result = this.replica.redo();
+      if (!result.applied) return false;
+      this.confirm(result.send);
+      this.edits += 1;
+      await this.changed();
+      return true;
+    });
+  }
+
+  /** Whether the app may close: true if nothing is unsaved, or the person saved or chose to discard. */
+  confirmClose(): Promise<boolean> {
+    return this.serial(() => this.mayReplace('close'));
+  }
+
+  /** Starts with a new project, as the app does when it opens. */
+  start(): Promise<void> {
+    return this.serial(() => this.startNew());
+  }
+
+  // ------------------------------------------------------------------ the work
+
+  /** Runs one command at a time, in order, so a save never overlaps an open or an edit. */
+  private serial<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(work, work);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
+  private async startNew(): Promise<void> {
+    const projectId = await this.app.newProjectId();
+    this.adopt({ seq: 0, session: Session.empty(projectId).snapshot() }, null, VIEWER);
+    // This install made it, so it is a member from the start; the member is added when the
+    // project is first edited or saved, so a project nobody touches leaves nothing behind.
+    this.ownProject = true;
+    await this.changed();
+  }
+
+  private async mayReplace(doing: 'new' | 'open' | 'close'): Promise<boolean> {
+    if (!this.unsaved) return true;
+    const answer = await this.prompts.unsavedChanges(this.name, doing);
+    if (answer === 'cancel') return false;
+    if (answer === 'discard') return true;
+    return this.saveNow();
+  }
+
+  private async saveNow(): Promise<boolean> {
+    if (this.path === null) return this.saveTo('Save');
+    if (this.ownProject) await this.join();
+    // A file migrated on open keeps its original, the first time it is saved over.
+    return this.write(this.path, this.currentProject(), this.migratedFrom ?? 0);
+  }
+
+  private async saveTo(title: string): Promise<boolean> {
+    const path = await this.app.chooseFile('save', title, `${this.name}${PROJECT_EXTENSION}`);
+    if (path === null) return false;
+    if (this.ownProject) await this.join();
+    // A different file: the migrated original, if any, stays where it was, untouched.
+    const keep = path === this.path ? (this.migratedFrom ?? 0) : 0;
+    if (!(await this.write(path, this.currentProject(), keep))) return false;
+    this.path = path;
+    this.name = projectName(path);
+    await this.changed();
+    return true;
+  }
+
+  private currentProject(): Project {
+    return projectOf(this.replica);
+  }
+
+  /** Writes `project` to `path`. On success the project counts as saved as of when it was taken. */
+  private async write(path: string, project: Project, keepOriginalOfVersion: number): Promise<boolean> {
+    const editsSaved = this.edits;
+    const text = saveProject(project);
+    try {
+      const saved = await this.app.write(path, text, keepOriginalOfVersion);
+      if (saved.originalPath !== '')
+        this.report('info', `Kept the original of a migrated project as ${saved.originalPath}`);
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      this.report('error', `Saving ${path} failed: ${reason}`);
+      await this.prompts.tell(`"${projectName(path)}" could not be saved. ${reason}`);
+      return false;
+    }
+    this.savedAt = editsSaved;
+    this.fromBackup = false;
+    this.migratedFrom = undefined;
+    this.path = path;
+    this.name = projectName(path);
+    await this.changed();
+    return true;
+  }
+
+  private async openFile(path: string): Promise<boolean> {
+    const name = projectName(path);
+    let read: { text: string; backupPath: string };
+    try {
+      read = await this.app.read(path);
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      this.report('warning', `Opening ${path} failed: ${reason}`);
+      await this.prompts.cannotOpen(`"${name}" could not be opened. ${reason}`, false);
+      return false;
+    }
+
+    const loaded = this.load(read.text);
+    if (loaded.ok) {
+      await this.opened(loaded.project, path, loaded.migratedFrom, false);
+      return true;
+    }
+
+    this.report('warning', `Opening ${path} failed: ${loaded.error.kind}: ${loaded.error.detail}`);
+    const backupHelps =
+      read.backupPath !== '' && (loaded.error.kind === 'damaged' || loaded.error.kind === 'not-a-project');
+    const message = describeLoadError(name, loaded.error);
+    if (!backupHelps) {
+      await this.prompts.cannotOpen(message, false);
+      return false;
+    }
+
+    // Only when the person says so: never one file for the other without asking.
+    if (!(await this.prompts.cannotOpen(`${message} A backup of its last save is beside it.`, true))) return false;
+    let backup: { text: string };
+    try {
+      backup = await this.app.read(read.backupPath);
+    } catch (e) {
+      await this.prompts.tell(`The backup could not be opened either. ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    }
+    const fromBackup = this.load(backup.text);
+    if (!fromBackup.ok) {
+      this.report('warning', `The backup ${read.backupPath} failed too: ${fromBackup.error.detail}`);
+      await this.prompts.tell(`The backup could not be opened either. ${describeLoadError(name, fromBackup.error)}`);
+      return false;
+    }
+    // It is shown as the project, unsaved, so saving puts it back in the project's place.
+    await this.opened(fromBackup.project, path, fromBackup.migratedFrom, true);
+    this.report('info', `Opened ${path} from its backup`);
+    return true;
+  }
+
+  private async opened(
+    project: Project,
+    path: string,
+    migratedFrom: number | undefined,
+    fromBackup: boolean,
+  ): Promise<void> {
+    const session = project.session;
+    const member = await this.app.findMembership(
+      session.projectId,
+      session.members.map((m) => m.id),
+    );
+    this.adopt(project, path, member ?? VIEWER);
+    this.migratedFrom = migratedFrom;
+    this.fromBackup = fromBackup;
+    if (member === null)
+      this.report('info', `Opened ${path}; this install is not one of its members, and joins it on its first edit`);
+    await this.findSamples();
+    await this.changed();
+  }
+
+  /** Makes `project` the open one, with `author` as this install's member (or VIEWER). */
+  private adopt(project: Project, path: string | null, author: MemberId): void {
+    const member = author === VIEWER ? null : author;
+    this.replica = replicaFor(project, { author, nextOpId: opIdSource(`${author}:${runTag()}:`) });
+    this.order = new Sequencer(project.seq);
+    this.path = path;
+    this.name = path === null ? 'Untitled' : projectName(path);
+    this.member = member;
+    this.ownProject = false;
+    this.migratedFrom = undefined;
+    this.fromBackup = false;
+    this.edits = 0;
+    this.savedAt = 0;
+    this.samples = new Map();
+  }
+
+  /**
+   * This install becomes a member before its first edit: a new member id and secret from
+   * the app, then `member.add` as that member. Nobody else's member, authorship or
+   * verifier is touched, and the add is not an undo step (`Replica.submit`).
+   */
+  private async join(): Promise<void> {
+    if (this.member !== null) return;
+    const projectId = this.view.projectId;
+    const made = await this.app.newMember(projectId);
+    // Nothing is unconfirmed: the replica can be rebuilt as the new member with nothing lost.
+    const project = projectOf(this.replica);
+    this.replica = replicaFor(project, {
+      author: made.memberId,
+      nextOpId: opIdSource(`${made.memberId}:${runTag()}:`),
+    });
+    this.order = new Sequencer(project.seq);
+    const added = this.replica.submit({
+      type: 'member.add',
+      member: {
+        id: made.memberId,
+        name: made.name,
+        colour: freeColour(this.view, made.memberId),
+        verifier: { scheme: 'sha256', value: made.verifier },
+      },
+    });
+    if (!added.applied) throw new Error(`could not add this install as a member: ${added.reason}`);
+    this.confirm(added.send);
+    this.member = made.memberId;
+    this.ownProject = false;
+    this.edits += 1;
+    this.report('info', `This install joined ${projectId} as member ${made.memberId}`);
+  }
+
+  /** Working alone, every operation is confirmed at once, in the order it was made. */
+  private confirm(send: readonly Operation[]): void {
+    let next = send;
+    while (next.length > 0) {
+      const more: Operation[] = [];
+      for (const operation of next) more.push(...this.replica.receive(this.order.next(operation)).send);
+      next = more;
+    }
+  }
+
+  /**
+   * Looks each sample up in this install's sample location table. One not found leaves
+   * the clip missing, which the timeline shows; entries the lookup forgot are written back.
+   */
+  private async findSamples(): Promise<void> {
+    const samples = new Map<string, SampleRef>();
+    for (const clip of this.view.clips.values()) samples.set(clip.sample.fileHash, clip.sample);
+    if (samples.size === 0) return;
+
+    let table: SampleLocations;
+    try {
+      const text = await this.app.readSampleLocations();
+      table = text === null ? SampleLocations.empty() : SampleLocations.decode(text);
+    } catch (e) {
+      // A cache of what the file system says: unreadable is empty.
+      this.report('warning', `The sample location table cannot be read, so it starts empty: ${String(e)}`);
+      table = SampleLocations.empty();
+    }
+
+    const stat = async (path: string): Promise<FileStatus | null> => {
+      const [status] = await this.app.statFiles([path]);
+      return status?.exists === true ? status : null;
+    };
+    let forgot = false;
+    let missing = 0;
+    for (const sample of samples.values()) {
+      const { resolution, forgotten } = await table.resolve(sample, stat);
+      this.samples.set(sample.fileHash, resolution);
+      if (resolution.kind === 'missing') missing += 1;
+      if (forgotten.length > 0) forgot = true;
+    }
+    if (missing > 0) this.report('info', `${missing} of ${samples.size} samples are not on this machine`);
+    if (forgot) {
+      try {
+        await this.app.writeSampleLocations(table.encode());
+      } catch (e) {
+        this.report('warning', `The sample location table could not be written: ${String(e)}`);
+      }
+    }
+  }
+
+  private async changed(): Promise<void> {
+    this.onChange();
+    try {
+      await this.app.setState(this.title, this.unsaved);
+    } catch (e) {
+      this.report('warning', `setProjectState: ${String(e)}`);
+    }
+  }
+}
+
+/** The app's side of `ProjectApp`, over the bridge. */
+export function bridgeProjectApp(call: BridgeClient['call']): ProjectApp {
+  return {
+    chooseFile: async (purpose, title, name) => {
+      const chosen = await call('chooseProjectFile', { purpose, title, name });
+      return chosen.chosen ? chosen.path : null;
+    },
+    read: (path) => call('readProjectFile', { path }),
+    write: (path, text, keepOriginalOfVersion) => call('writeProjectFile', { path, text, keepOriginalOfVersion }),
+    readSampleLocations: async () => {
+      const file = await call('readAppData', { name: 'sampleLocations' });
+      return file.exists ? file.text : null;
+    },
+    writeSampleLocations: (text) => call('writeAppData', { name: 'sampleLocations', text }),
+    statFiles: async (paths) => (await call('statFiles', { paths: [...paths] })).files,
+    newProjectId: async () => (await call('newProjectId')).projectId,
+    findMembership: async (projectId, memberIds) => {
+      const found = await call('findMembership', { projectId, memberIds: [...memberIds] });
+      return found.memberId === '' ? null : found.memberId;
+    },
+    newMember: (projectId) => call('newMember', { projectId }),
+    shareMembership: (from, to) => call('shareMembership', { from, to }),
+    setState: (title, unsaved) => call('setProjectState', { title, unsaved }),
+  };
+}

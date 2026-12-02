@@ -2,7 +2,7 @@
 
 The app's interface: TypeScript running in JUCE's web view (WebView2 on Windows, WKWebView on macOS), with the timeline drawn on a GPU canvas (ADR-0002). It talks to the app only through [`@collabgod/bridge`](../bridge).
 
-It is the app shell (#26), which connects to the app, keeps engine frames coming, and shows the diagnostics panel and the audio settings (#27), and the timeline (#31), drawn with WebGL2. The design system comes with #33. Adding and editing clips comes with #32.
+It is the app shell (#26), which connects to the app, keeps engine frames coming, and shows the diagnostics panel and the audio settings (#27), the timeline (#31), drawn with WebGL2, and the open project with its New, Open and Save commands (#161). The design system comes with #33. Adding and editing clips comes with #32.
 
 | Command | What it does |
 | --- | --- |
@@ -75,6 +75,27 @@ The panel shows the result, with the GPU that drew it, and the app's log has it 
 The check is judged on the maintainers' machines, in WebView2 and WKWebView. `--bridge-check` runs a second a phase and logs it, but never fails on it: CI runners draw in software (#20).
 
 In a browser, the built page with `#benchmark` at the end of its address shows the same session with nothing measured, which is handy for working on how it looks.
+
+## Projects
+
+`src/project.ts` holds the open project (#161): a `ProjectController` owns the session (a `Replica`, with every operation confirmed at once while working alone) and carries out the toolbar's commands. The app moves the bytes and keeps this install's secrets; the page decides what a file means. Plain HTML until the design system (#33).
+
+| Command | Keys | What it does |
+| --- | --- | --- |
+| **New** | Ctrl+N, Cmd+N | A new, empty project with a new random `projectId` (ADR-0017, decision 8) |
+| **Open…** | Ctrl+O, Cmd+O | The system's open dialog, then `loadProject`. A file that will not open says why, in words, for each of its reasons; a damaged one with a backup beside it offers the backup |
+| **Save** | Ctrl+S, Cmd+S | Saves to the file it came from, or asks where for a new project. The app keeps what it replaces as a backup (`docs/project-format.md`, "Writing") |
+| **Save As…** | Ctrl+Shift+S, Cmd+Shift+S | Another copy of the **same** project somewhere else: the same `projectId` |
+| **Save as New Project…** | | A copy that becomes a **different** project, with a new `projectId` (`asNewProject`), for another song or a template. This install stays the same member of it |
+| Undo, redo | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y (Cmd on a Mac) | This member's own edits (SYN-5) |
+
+New, Open and closing the window ask first when there are unsaved changes: save, do not save, or cancel. The app sends `closeRequested` when the window is closed with unsaved changes, and quits only when the page calls `quit`.
+
+**Membership** ([ADR-0022](../../docs/adr/0022-project-file-opens-for-anyone.md)). On open the controller asks the app which of the project's members this install is (`findMembership`). A file whose members do not include it opens like any other and is not marked as changed by looking. Its first edit, and the first edit or save of a new project, first makes this install a member: a new member id and secret from the app (`newMember`), then `member.add` with the secret's verifier, a name from the system's user name and a colour no other member has. Joining is never an undo step.
+
+**Samples.** On open each clip's sample is looked up in the install's sample location table (`SampleLocations` in `@collabgod/project`), checking each candidate with `statFiles`; entries the lookup forgot are written back. A sample not found leaves the project open and the clip missing. Until #32 the timeline still draws every real clip as missing, and until #29 nothing plays.
+
+Everything the controller asks the person goes through `ProjectPrompts` (`src/prompts.ts` in the app, scripted answers in `test/project.test.ts`), and everything it needs from the app through `ProjectApp` (`bridgeProjectApp` over the bridge, files in memory in the tests).
 
 ## Diagnostics
 

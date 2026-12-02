@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@collabgod/bridge": "0.1.0",
+    "@collabgod/project": "0.1.0",
     "@collabgod/session": "0.1.0"
   }
 }

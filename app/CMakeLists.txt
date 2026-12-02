@@ -54,10 +54,14 @@ target_sources(collabgod PRIVATE
     src/Log.cpp
     src/Log.h
     src/Main.cpp
+    src/Memberships.cpp
+    src/Memberships.h
     src/ProjectFile.cpp
     src/ProjectFile.h
     src/ProjectFileTests.cpp
     src/ProjectFileTests.h
+    src/ProjectHost.cpp
+    src/ProjectHost.h
     src/RealtimeCheck.cpp
     src/RealtimeCheck.h
     src/RealtimeHooks.cpp
@@ -109,6 +113,7 @@ target_link_libraries(collabgod
         juce::juce_audio_devices
         juce::juce_audio_processors
         juce::juce_audio_utils
+        juce::juce_cryptography
         juce::juce_gui_extra
     PUBLIC
         juce::juce_recommended_config_flags
@@ -144,6 +149,9 @@ if(WIN32)
 
     # SetWindowSubclass, for the window's background while it resizes (WebViewBackground.cpp).
     target_link_libraries(collabgod PRIVATE comctl32)
+
+    # BCryptGenRandom, for project ids and member secrets (Memberships.cpp).
+    target_link_libraries(collabgod PRIVATE bcrypt)
 endif()
 
 if(APPLE)

@@ -4,8 +4,10 @@
 #include "BridgeHost.h"
 #include "EngineHost.h"
 #include "Log.h"
+#include "ProjectHost.h"
 
 #include <limits>
+#include <stdexcept>
 
 namespace collabgod
 {
@@ -277,6 +279,151 @@ namespace collabgod
 
         if (onSelfCheckDone != nullptr)
             onSelfCheckDone (passed);
+    }
+
+    // ------------------------------------------------------------------ projects
+
+    void BridgeHost::setProjects (ProjectHost* p)
+    {
+        projects = p;
+    }
+
+    namespace
+    {
+        constexpr const char* noProjects = "the app was started without a place for projects";
+    }
+
+    void BridgeHost::chooseProjectFile (const bridge::FileDialog& params, bridge::Reply<bridge::ChosenFile> reply)
+    {
+        count ("chooseProjectFile");
+        if (projects == nullptr)
+        {
+            reply.fail (noProjects);
+            return;
+        }
+        projects->chooseProjectFile (params, reply);
+    }
+
+    void BridgeHost::readProjectFile (const bridge::FilePath& params, bridge::Reply<bridge::ProjectText> reply)
+    {
+        count ("readProjectFile");
+        if (projects == nullptr)
+        {
+            reply.fail (noProjects);
+            return;
+        }
+        projects->readProjectFile (params, reply);
+    }
+
+    void BridgeHost::writeProjectFile (const bridge::ProjectSave& params, bridge::Reply<bridge::SavedProject> reply)
+    {
+        count ("writeProjectFile");
+        if (projects == nullptr)
+        {
+            reply.fail (noProjects);
+            return;
+        }
+        projects->writeProjectFile (params, reply);
+    }
+
+    void BridgeHost::readAppData (const bridge::AppDataRead& params, bridge::Reply<bridge::AppDataText> reply)
+    {
+        count ("readAppData");
+        if (projects == nullptr)
+        {
+            reply.fail (noProjects);
+            return;
+        }
+        projects->readAppData (params, reply);
+    }
+
+    void BridgeHost::writeAppData (const bridge::AppDataWrite& params, bridge::Reply<void> reply)
+    {
+        count ("writeAppData");
+        if (projects == nullptr)
+        {
+            reply.fail (noProjects);
+            return;
+        }
+        projects->writeAppData (params, reply);
+    }
+
+    void BridgeHost::statFiles (const bridge::FileStatsRequest& params, bridge::Reply<bridge::FileStats> reply)
+    {
+        count ("statFiles");
+        if (projects == nullptr)
+        {
+            reply.fail (noProjects);
+            return;
+        }
+        projects->statFiles (params, reply);
+    }
+
+    bridge::NewProjectId BridgeHost::newProjectId()
+    {
+        count ("newProjectId");
+        if (projects == nullptr)
+            throw std::runtime_error (noProjects);
+        return ProjectHost::newProjectId();
+    }
+
+    bridge::Membership BridgeHost::findMembership (const bridge::MembershipQuery& params)
+    {
+        count ("findMembership");
+        if (projects == nullptr)
+            throw std::runtime_error (noProjects);
+        return projects->findMembership (params);
+    }
+
+    void BridgeHost::newMember (const bridge::NewMemberRequest& params, bridge::Reply<bridge::NewMember> reply)
+    {
+        count ("newMember");
+        if (projects == nullptr)
+        {
+            reply.fail (noProjects);
+            return;
+        }
+        projects->newMember (params, reply);
+    }
+
+    void BridgeHost::shareMembership (const bridge::MembershipShare& params, bridge::Reply<void> reply)
+    {
+        count ("shareMembership");
+        if (projects == nullptr)
+        {
+            reply.fail (noProjects);
+            return;
+        }
+        projects->shareMembership (params, reply);
+    }
+
+    void BridgeHost::setProjectState (const bridge::ProjectState& state)
+    {
+        count ("setProjectState");
+        if (state.unsaved != projectState.unsaved)
+            collabgod::log (state.unsaved ? "The project has unsaved changes" : "The project is saved");
+        projectState = state;
+        if (onProjectState != nullptr)
+            onProjectState (projectState);
+    }
+
+    void BridgeHost::quit (const bridge::QuitRequest& request)
+    {
+        count ("quit");
+        // After this call has been answered, so the page hears back before the app goes.
+        juce::MessageManager::callAsync (
+            [cb = onQuit, ask = request.ask]
+            {
+                if (cb != nullptr)
+                    cb (ask);
+            });
+    }
+
+    void BridgeHost::requestClose() const
+    {
+        collabgod::log ("Asking the page before closing: the project has unsaved changes");
+        if (onCloseRequested != nullptr)
+            onCloseRequested();
     }
 
     void BridgeHost::probe (const bridge::ProbeCommand& command)

@@ -5,7 +5,7 @@
 // C++ cannot hold.
 
 import { describe, expect, it } from 'vitest';
-import { commands, contract, events, functions } from '../src/contract';
+import { commands, contract, events, type FunctionDef, functions } from '../src/contract';
 import { generateContractHeader, generateCpp, generateExamplesHeader } from '../src/cpp';
 import { t } from '../src/schema';
 
@@ -16,10 +16,21 @@ describe('BridgeContract.h', () => {
   it('declares a handler for every function, with its types', () => {
     for (const [name, def] of Object.entries(functions)) {
       const result = def.result === null ? 'void' : def.result.name;
-      const params = def.params === null ? '()' : ` (const ${def.params.name}& params)`;
-      expect(header).toContain(`virtual ${result} ${name}${params} = 0;`);
+      if ((def as FunctionDef).answersLater === true) {
+        const params = def.params === null ? '' : `const ${def.params.name}& params, `;
+        expect(header).toContain(`virtual void ${name} (${params}Reply<${result}> reply) = 0;`);
+      } else {
+        const params = def.params === null ? '()' : ` (const ${def.params.name}& params)`;
+        expect(header).toContain(`virtual ${result} ${name}${params} = 0;`);
+      }
       expect(header).toContain(`if (name == "${name}")`);
     }
+  });
+
+  it('gives a function that answers later a Reply, and keeps its answer when it throws', () => {
+    expect(header).toContain('virtual void chooseProjectFile (const FileDialog& params, Reply<ChosenFile> reply) = 0;');
+    expect(header).toContain('virtual void writeAppData (const AppDataWrite& params, Reply<void> reply) = 0;');
+    expect(header).toContain('reply.fail ("chooseProjectFile failed: " + juce::String (e.what()));');
   });
 
   it('declares a handler for every command, and decodes it in a batch', () => {

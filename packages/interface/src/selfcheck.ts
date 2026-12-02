@@ -20,9 +20,12 @@ import {
   type Infer,
   type SelfCheckReport,
 } from '@collabgod/bridge';
+import { SampleLocations } from '@collabgod/project';
+import { canonical } from '@collabgod/session';
 import type { Diagnostics, HostInfo, ProbeTracker } from './diagnostics';
 import type { FrameDelivery, FrameFeed } from './feed';
 import { buildProgram, checkPrograms, controlPrograms, type ShaderGl } from './glsl';
+import { bridgeProjectApp, ProjectController, type ProjectPrompts } from './project';
 import { type ShaderProgramSource, shaderPrograms } from './shaders';
 import { type BenchmarkReport, formatReport } from './timeline/benchmark';
 import type { PeakComputer } from './timeline/peakWorker';
@@ -61,6 +64,10 @@ export interface SelfCheckDeps {
   drawTimeline: () => Promise<string[]>;
   /** Runs a short timeline benchmark, which is logged and never judged; undefined if there is no timeline. */
   benchmark: (() => Promise<BenchmarkReport>) | undefined;
+  /** closeRequested events received so far. */
+  closeRequests: () => number;
+  /** The page's own project's title and saved state, to give the app back after the check. */
+  projectState: () => { title: string; unsaved: boolean };
 }
 
 export type Report = Infer<typeof SelfCheckReport>;
@@ -227,6 +234,70 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
     );
     const frame = await call('pullFrame');
     check(frame.lateCallbacks >= 0, 'pullFrame: lateCallbacks is negative');
+  });
+
+  // Projects (#161): a new project joined by its first edit, saved twice (the second keeps a
+  // backup), opened again by a second controller as this install's own, and saved as a new
+  // project. `--bridge-check` gives the app a temporary folder for projects and for its data,
+  // and dialogs that pick a file there, so nothing of the person's is touched.
+  await step('projects', async () => {
+    const app = bridgeProjectApp(call);
+    const told: string[] = [];
+    const prompts: ProjectPrompts = {
+      unsavedChanges: () => Promise.resolve('discard'),
+      cannotOpen: (message) => (told.push(message), Promise.resolve(false)),
+      tell: (message) => (told.push(message), Promise.resolve()),
+    };
+    const report = (level: 'info' | 'warning' | 'error', text: string): void => {
+      if (level !== 'info') told.push(text);
+    };
+    const first = new ProjectController(app, prompts, { report });
+    await first.start();
+    check(await first.edit({ type: 'tempo.set', tempo: 133 }), 'projects: the first edit of a new project failed');
+    check(first.state.member !== null, 'projects: the first edit did not make this install a member');
+    check(await first.save(), 'projects: a new project was not saved');
+    await first.edit({ type: 'tempo.set', tempo: 134 });
+    check(await first.save(), 'projects: a project was not saved over');
+    const path = first.state.path ?? '';
+
+    const read = await call('readProjectFile', { path });
+    check(read.backupPath !== '', 'readProjectFile: saving over a project kept no backup beside it');
+    const stats = await call('statFiles', { paths: [path] });
+    check(
+      stats.files.length === 1 && stats.files.every((file) => file.exists && file.size > 0),
+      `statFiles: the project just saved is not there (${JSON.stringify(stats.files)})`,
+    );
+
+    const second = new ProjectController(app, prompts, { report });
+    check(await second.openPath(path), 'projects: the project just saved did not open');
+    check(canonical(second.view) === canonical(first.view), 'projects: the project opened is not the one saved');
+    check(second.state.member === first.state.member, 'projects: the app did not find this install as its member');
+    check(
+      JSON.stringify(second.history) === JSON.stringify(first.history),
+      'projects: the undo history did not survive saving and opening',
+    );
+    const before = second.view.projectId;
+    check(await second.saveAsNewProject(), 'projects: saving as a new project failed');
+    check(second.view.projectId !== before, 'projects: a project saved as a new one kept its id');
+    const third = new ProjectController(app, prompts, { report });
+    check(await third.openPath(second.state.path ?? ''), 'projects: the new project did not open');
+    check(third.state.member === first.state.member, 'projects: this install is not a member of the new project');
+
+    const table = SampleLocations.empty().encode();
+    await call('writeAppData', { name: 'sampleLocations', text: table });
+    const back = await call('readAppData', { name: 'sampleLocations' });
+    check(back.exists && back.text === table, 'readAppData: the sample location table did not read back as written');
+    for (const t of told) check(false, `projects: ${t}`);
+  });
+
+  // Closing with unsaved changes asks the page first (#161). The app quits only when the page
+  // calls quit without asking, which this does not do.
+  await step('closing', async () => {
+    const seen = deps.closeRequests();
+    await call('setProjectState', { title: 'Bridge check - CollabGod', unsaved: true });
+    await call('quit', { ask: true });
+    await deps.waitFor(() => deps.closeRequests() > seen, timeout);
+    await call('setProjectState', deps.projectState());
   });
 
   // Every shader the interface ships, compiled and linked in this web view (#20). CI runs

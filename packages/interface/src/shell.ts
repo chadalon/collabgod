@@ -8,6 +8,7 @@ import { AudioPanel, type AudioStatus } from './audio';
 import { type Diagnostics, formatDiagnostics, type HostInfo, ProbeTracker } from './diagnostics';
 import { type FrameDelivery, FrameFeed } from './feed';
 import type { ShaderGl } from './glsl';
+import { bridgeProjectApp, ProjectController, type ProjectPrompts } from './project';
 import { runSelfCheck } from './selfcheck';
 import { RateMeter, RollingTimings } from './stats';
 import { Surface } from './surface';
@@ -31,7 +32,19 @@ export interface ShellOptions {
   readonly peakWorkerSource?: string;
   /** Turns snapping to the grid on and off. */
   readonly snapButton?: HTMLButtonElement | null;
+  /** Asks the person about unsaved changes and files that will not open; without it every answer is "cancel". */
+  readonly prompts?: ProjectPrompts;
 }
+
+/** Answers every question with no: for a page with nobody to ask, such as the tests'. */
+const declineAll: ProjectPrompts = {
+  unsavedChanges: () => Promise.resolve('cancel'),
+  cannotOpen: () => Promise.resolve(false),
+  tell: () => Promise.resolve(),
+};
+
+/** The project commands the toolbar and the keyboard give. */
+export type ProjectCommand = 'new' | 'open' | 'save' | 'saveAs' | 'saveAsNew' | 'undo' | 'redo';
 
 export class Shell {
   private readonly client: BridgeClient;
@@ -55,6 +68,10 @@ export class Shell {
   private lastBenchmark: string | undefined;
   /** What the timeline showed before the benchmark's session replaced it. */
   private beforeBenchmark: Timeline['session'] | undefined;
+  /** The open project (#161). */
+  readonly project: ProjectController;
+  private closeRequests = 0;
+  private selfChecking = false;
 
   constructor(
     backend: JuceBackend,
@@ -84,6 +101,24 @@ export class Shell {
       });
       show();
     }
+    this.project = new ProjectController(
+      bridgeProjectApp((name, ...params) => this.client.call(name, ...params)),
+      options.prompts ?? declineAll,
+      { report: (level, text) => this.report(level, text) },
+    );
+    this.project.onChange = () => this.showProject();
+
+    this.client.on(
+      'closeRequested',
+      () => {
+        this.eventsSeen.add('closeRequested');
+        this.closeRequests += 1;
+        // The self-check asks for this itself, to see it arrive; the app must not close then.
+        if (!this.selfChecking) void this.closeIfAllowed();
+      },
+      (e) => this.report('error', e.message),
+    );
+
     this.queue = new CommandQueue((batch) => this.client.sendCommands(batch), {
       onError: (e) => this.report('error', `Commands refused: ${message(e)}`),
     });
@@ -130,6 +165,7 @@ export class Shell {
     this.audio = (await this.client.call('audioDevices')).status;
     this.feed.setDelivery(this.host.frameDelivery);
     this.panel.hidden = !this.host.showDiagnostics;
+    await this.project.start();
 
     requestAnimationFrame((t) => this.tick(t));
     window.addEventListener('keydown', (e) => this.key(e));
@@ -144,6 +180,7 @@ export class Shell {
     }, 500);
 
     if (this.host.selfCheck) {
+      this.selfChecking = true;
       const report = await runSelfCheck({
         client: this.client,
         queue: this.queue,
@@ -172,9 +209,48 @@ export class Shell {
         },
         // A second a phase, logged and never judged: CI runners draw in software (#20).
         benchmark: this.timeline === undefined ? undefined : () => this.runBenchmark(quickPlan, true),
+        closeRequests: () => this.closeRequests,
+        projectState: () => ({ title: this.project.title, unsaved: this.project.unsaved }),
       });
+      this.selfChecking = false;
       console.info('Bridge self-check', report);
     }
+  }
+
+  /** Runs a project command from the toolbar or the keyboard, and reports what goes wrong. */
+  command(which: ProjectCommand): void {
+    const p = this.project;
+    const run = {
+      new: () => p.newProject(),
+      open: () => p.open(),
+      save: () => p.save(),
+      saveAs: () => p.saveAs(),
+      saveAsNew: () => p.saveAsNewProject(),
+      undo: () => p.undo(),
+      redo: () => p.redo(),
+    }[which];
+    run().catch((e: unknown) => this.report('error', `${which}: ${message(e)}`));
+  }
+
+  /** The window was closed with unsaved changes: ask, and quit if the person says so. */
+  private async closeIfAllowed(): Promise<void> {
+    try {
+      if (await this.project.confirmClose()) await this.client.call('quit', { ask: false });
+    } catch (e) {
+      this.report('error', `Closing: ${message(e)}`);
+    }
+  }
+
+  /** The open project changed: the timeline shows it, unless the benchmark's session is on screen. */
+  private showProject(): void {
+    const view = this.project.view;
+    if (this.beforeBenchmark !== undefined) {
+      this.beforeBenchmark = view;
+      return;
+    }
+    if (this.timeline === undefined) return;
+    if (this.timeline.session === view) this.timeline.sessionChanged();
+    else this.timeline.setSession(view);
   }
 
   private receive(frame: Parameters<FrameFeed['receive']>[0]): void {
@@ -323,7 +399,12 @@ export class Shell {
     // Keys without a modifier belong to a control that has focus, such as a device list
     // the person is typing into.
     const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target);
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === ',') {
+    const commandKey = (e.ctrlKey || e.metaKey) && !e.altKey;
+    const project = commandKey ? projectKey(e.key.toLowerCase(), e.shiftKey) : undefined;
+    if (project !== undefined && !(typing(e.target) && (project === 'undo' || project === 'redo'))) {
+      e.preventDefault();
+      this.command(project);
+    } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === ',') {
       e.preventDefault();
       this.toggleAudio();
     } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
@@ -349,6 +430,16 @@ export class Shell {
     console.warn(text);
     void this.client.call('log', { level, message: text }).catch(() => undefined);
   }
+}
+
+/** Ctrl or Cmd with N, O, S, Shift+S, Z and Shift+Z (or Y). */
+function projectKey(key: string, shift: boolean): ProjectCommand | undefined {
+  if (key === 'n' && !shift) return 'new';
+  if (key === 'o' && !shift) return 'open';
+  if (key === 's') return shift ? 'saveAs' : 'save';
+  if (key === 'z') return shift ? 'redo' : 'undo';
+  if (key === 'y' && !shift) return 'redo';
+  return undefined;
 }
 
 /** Whether a key goes to a control that takes text or choices: a field, a list, or editable text. */
