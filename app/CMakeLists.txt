@@ -230,7 +230,9 @@ set_tests_properties(app_realtime PROPERTIES TIMEOUT 180)
 # fades on edits to sounding clips; headroom; and files that cannot be read. Simulated
 # sound cards, no window. `--engine-bench` measures, and is not run here.
 add_test(NAME app_projection COMMAND collabgod --projection-test)
-set_tests_properties(app_projection PROPERTIES TIMEOUT 300)
+# About 30 s here and 3 minutes on CI's Mac runner, mostly the sweeps of edits through the
+# look-ahead.
+set_tests_properties(app_projection PROPERTIES TIMEOUT 480)
 
 # The edit check (#29) that people run on their own machines, kept working: short phases on a
 # simulated sound card whose audio thread is held up now and then, as on a busy machine (CI's
