@@ -18,6 +18,8 @@ namespace collabgod
     namespace
     {
         constexpr double minGainDb = -96.0, maxGainDb = 24.0;
+        /** The shortest part of a clip that fades in after an edit; with less left, it is silent. */
+        constexpr double shortestEntry = 0.002;
         /** How many recent batches the timings and the look-ahead come from. */
         constexpr std::size_t recentBatches = 64;
         /** How often fades are checked while there are some. */
@@ -425,16 +427,31 @@ namespace collabgod
         const auto end = v.start + v.length;
 
         // One that starts after the new graph will be playing starts at its own start.
-        // One too short to fade in after the look-ahead plays as it is.
-        if (v.start >= from || end - from < 2.0 * fadeSeconds)
+        if (v.start >= from)
             return;
 
+        // The rest starts at the look-ahead and fades in there, never wherever the new graph
+        // happens to begin. With too little left for a full fade in and out, what is left fades
+        // in and out over half each; with almost nothing left, it stays silent until the
+        // playhead is past. Playing it as it was came in mid-waveform (found by --edit-check).
         ClipValues entering = v;
         entering.start = from;
-        entering.length = end - from;
         entering.offset = v.offset + (from - v.start);
-        entering.fadeIn = fadeSeconds;
-        entering.fadeOut = std::min (v.fadeOut, entering.length - fadeSeconds);
+        const auto left = end - from;
+        if (left >= 2.0 * fadeSeconds)
+        {
+            entering.length = left;
+            entering.fadeIn = fadeSeconds;
+            entering.fadeOut = std::min (v.fadeOut, left - fadeSeconds);
+        }
+        else
+        {
+            entering.length = std::max (left, shortestEntry);
+            entering.fadeIn = entering.length / 2.0;
+            entering.fadeOut = entering.length / 2.0;
+            if (left < shortestEntry)
+                entering.gainDb = minGainDb;
+        }
         write (clip, entering);
 
         entries[clip.itemID] = { v, n.unlooped, n.unlooped + (from - n.position) + fadeSeconds + 0.005 };

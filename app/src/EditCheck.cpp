@@ -474,7 +474,7 @@ namespace collabgod
 
         /** Where the second difference jumps, in seconds, outside the stretches to ignore. */
         std::vector<double> findClicks (const std::vector<float>& x, std::size_t from, std::size_t to, double rate,
-                                        const std::vector<std::size_t>& stops)
+                                        const std::vector<std::pair<std::size_t, std::size_t>>& stops)
         {
             std::vector<double> out;
             const auto ignore = [&] (std::size_t n)
@@ -482,8 +482,8 @@ namespace collabgod
                 if (static_cast<double> (n) < ignoreAtStartSeconds * rate)
                     return true;
                 const auto around = static_cast<std::size_t> (ignoreAroundStopSeconds * rate);
-                return std::any_of (stops.begin(), stops.end(),
-                                    [&] (std::size_t s) { return n + around >= s && n <= s + around; });
+                return std::any_of (stops.begin(), stops.end(), [&] (const std::pair<std::size_t, std::size_t>& s)
+                                    { return n + around >= s.first && n <= s.second + around; });
             };
             const auto gap = static_cast<std::size_t> (clickGapSeconds * rate);
             std::size_t last = 0;
@@ -627,15 +627,21 @@ namespace collabgod
                 transport.play (false);
                 pumpFor (300);
 
-                std::vector<std::size_t> stops;
+                // From where the transport stopped to where it was playing again, in the recording.
+                std::vector<std::pair<std::size_t, std::size_t>> stops;
                 const auto keepPlaying = [&]
                 {
                     if (transport.isPlaying())
                         return;
                     // Tracktion stops the transport around a MIDI device scan (#101); a person would
-                    // press play again. Counted, and the moment is not searched for clicks.
-                    stops.push_back (tap->size());
+                    // press play again. Counted, and not searched for clicks from the stop until it
+                    // plays again: on a slow machine that took longer than the margin around it.
+                    const auto stoppedAt = tap->size();
                     transport.play (false);
+                    const auto giveUp = juce::Time::getMillisecondCounterHiRes() + 3000.0;
+                    while (! transport.isPlaying() && juce::Time::getMillisecondCounterHiRes() < giveUp)
+                        juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+                    stops.emplace_back (stoppedAt, tap->size());
                 };
 
                 for (int pass = 0; pass < passes; ++pass)
@@ -680,6 +686,7 @@ namespace collabgod
                                     session.edits (playhead, storm ? stormEditsPerFrame : 1, storm, tracks);
                                 if (! dispatch (*bridgeHost, edits))
                                     ++r.refused;
+                                batchMarks.emplace_back (tap->size(), describeBatch (edits));
                                 r.rebuildMs.push_back (projection->lastBatchMs().second);
                                 nextEdit =
                                     std::max (nextEdit + 1000.0 * (storm ? frameSeconds : 1.0 / editsPerSecond), now);
@@ -713,7 +720,12 @@ namespace collabgod
 
                 // Clicks, phase by phase, then what was played, to listen to.
                 for (auto& r : results)
+                {
                     r.clicks = findClicks (tap->samples, r.fromSample, r.toSample, rate, stops);
+                    for (const auto c : r.clicks)
+                        if (clickDetails.size() < 20)
+                            clickDetails.add (describeClick (tap->samples, c));
+                }
                 writeMono (options.out.getChildFile ("output.wav"), tap->samples, tap->size(), rate);
 
                 if (options.stacks)
@@ -842,6 +854,13 @@ namespace collabgod
                         at.add (clock (allClicks[i]));
                     md.add ("Clicks or gaps in output.wav at " + at.joinIntoString (", ")
                             + (allClicks.size() > 20 ? ", and more" : "") + ".");
+                    md.add ("");
+                    md.add ("At a block start, a click is most likely a new playback graph that started where the "
+                            "old one did not leave off; inside a block, the edge of a clip that had no fade. The "
+                            "batch before it is the edit most likely to blame.");
+                    md.add ("");
+                    for (const auto& d : clickDetails)
+                        md.add ("- " + d);
                 }
                 if (! stacks.isEmpty())
                 {
@@ -916,6 +935,40 @@ namespace collabgod
             bool tapFull = false;
             std::vector<Result> results;
             juce::StringArray stacks;
+            /** Where in the recording each batch was sent, and what it held. */
+            std::vector<std::pair<std::size_t, juce::String>> batchMarks;
+            juce::StringArray clickDetails;
+
+            static juce::String describeBatch (const juce::Array<juce::var>& commands)
+            {
+                std::map<juce::String, int> counts;
+                for (const auto& c : commands)
+                    ++counts[c["type"].toString()];
+                juce::StringArray parts;
+                for (const auto& [type, n] : counts)
+                    parts.add (n == 1 ? type : type + " x" + juce::String (n));
+                return parts.joinIntoString (", ");
+            }
+
+            /** A click's time, size, where in its block, and the batch sent before it. */
+            juce::String describeClick (const std::vector<float>& x, double seconds) const
+            {
+                const auto n = static_cast<std::size_t> (std::llround (seconds * rate));
+                const auto d2 = n >= 2 && n < x.size() ? x[n] - 2.0f * x[n - 1] + x[n - 2] : 0.0f;
+                const auto block = static_cast<std::size_t> (std::max (1, status.bufferSize));
+                const auto offset = n % block;
+                juce::String text =
+                    clock (seconds) + ": a step of " + juce::String (std::abs (d2), 3) + ", "
+                    + (offset == 0 ? juce::String ("at a block start")
+                                   : "sample " + juce::String (static_cast<int> (offset)) + " of its block");
+                const auto before =
+                    std::find_if (batchMarks.rbegin(), batchMarks.rend(),
+                                  [n] (const std::pair<std::size_t, juce::String>& m) { return m.first <= n; });
+                if (before != batchMarks.rend())
+                    text << ", " << ms (1000.0 * static_cast<double> (n - before->first) / rate) << " after a batch of "
+                         << before->second;
+                return text;
+            }
         };
     }
 

@@ -792,7 +792,7 @@ namespace collabgod
                     f.play (4);
 
                     // The clip goes in at once (nothing sounds where it starts yet), then is edited.
-                    const auto now = f.host->getEdit().getTransport().getPosition().inSeconds();
+                    const auto now = playhead (f);
                     const auto start = juce::String (now + ahead, 6);
                     f.batch (
                         commands (R"([{"type":"clipAdd","args":{"id":"soon","trackId":"t1","start":)" + start
@@ -802,7 +802,7 @@ namespace collabgod
 
                     auto* d = f.device();
                     d->startRecording (60 * block);
-                    const auto at = f.host->getEdit().getTransport().getPosition().inSeconds();
+                    const auto at = playhead (f);
                     const auto edit = values.isEmpty()
                                           ? juce::String (R"([{"type":"clipRemove","args":{"id":"soon"}}])")
                                           : R"([{"type":"clipSet","args":{"id":"soon","trackId":"t1",)"
@@ -824,6 +824,73 @@ namespace collabgod
                                                 + " ms ahead (the playhead had moved "
                                                 + juce::String ((at - now) * 1000.0, 0) + " ms): largest step "
                                                 + juce::String (step, 4));
+                }
+            }
+        }
+
+        /**
+            A clip the playhead is in that ends just past the look-ahead, edited or added: too
+            little of it is left after the look-ahead to fade in there, so it must not start
+            wherever the new graph happens to begin playing it.
+        */
+        void testEditsEndingSoon (Results& r)
+        {
+            say ("An edit to a clip that ends just past the look-ahead never starts it mid-waveform");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            const auto ramp = writeWav (temp.folder.getChildFile ("ramp.wav"), 4.0, [] (int i)
+                                        { return 0.2f + 0.6f * static_cast<float> (i) / (4.0f * 44100.0f); });
+            const auto hash = juce::String::repeatedString ("b", 64);
+
+            // Every 4 ms from 30 to 150 ms past the playhead: through the look-ahead and the 20 ms after it.
+            for (int endMs = 30; endMs <= 150; endMs += 4)
+            {
+                for (const auto* kind : { "turned down", "added" })
+                {
+                    const juce::String name (kind);
+                    f.stop();
+                    f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}}])"));
+                    f.projection->finishFades();
+                    f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+                    if (! f.start (1.0))
+                        continue;
+                    f.play (4);
+
+                    const auto now = playhead (f);
+                    const auto end = now + endMs / 1000.0;
+                    const auto clip = [&] (const juce::String& type, double gainDb)
+                    {
+                        return R"([{"type":")" + type + R"(","args":{"id":"c","trackId":"t1","start":0.5,"length":)"
+                               + juce::String (end - 0.5, 6) + R"(,"offset":0.5,"gainDb":)" + juce::String (gainDb)
+                               + R"(,"fadeIn":0.01,"fadeOut":0.01)"
+                               + (type == "clipAdd" ? R"(,"sampleHash":")" + hash + R"(","file":)" + fileJson (ramp)
+                                                    : juce::String())
+                               + "}}]";
+                    };
+                    if (name == "turned down")
+                    {
+                        // There before playback, so it is already sounding when edited.
+                        f.stop();
+                        f.batch (commands (clip ("clipAdd", 0.0)));
+                        if (! f.start (now))
+                            continue;
+                    }
+
+                    auto* d = f.device();
+                    d->startRecording (40 * block);
+                    f.batch (commands (name == "added" ? clip ("clipAdd", 0.0) : clip ("clipSet", -12.0)));
+                    f.play (40);
+                    const auto step = largestStep (d->getRecording(), 1, d->getRecording().getNumSamples());
+                    f.play (20);
+                    const auto stopped = ! f.host->getEdit().getTransport().isPlaying();
+                    f.stop();
+                    if (stopped)
+                        continue; // #101
+
+                    r.expect (step < 0.01f, name + ", ending " + juce::String (endMs)
+                                                + " ms past the playhead: largest step " + juce::String (step, 4));
                 }
             }
         }
@@ -912,6 +979,7 @@ namespace collabgod
         testEditsWhilePlaying (r);
         testFadesOnEdits (r);
         testEditsJustAhead (r);
+        testEditsEndingSoon (r);
         testHeadroom (r);
         testFilesThatCannotBeRead (r);
 
