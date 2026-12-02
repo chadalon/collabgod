@@ -5,6 +5,7 @@
 
 #include <JuceHeader.h>
 
+#include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -79,6 +80,9 @@ namespace collabgod
         struct Stats
         {
             juce::int64 batches = 0, commands = 0, refused = 0, fades = 0;
+            /** Fades whose start the audio had already passed when the new graph was ready: the
+                look-ahead was too short, and each may have been heard as a cut. */
+            juce::int64 lateFades = 0;
             int fading = 0;
             juce::String lastRefusal;
             Timing apply, rebuild;
@@ -147,7 +151,7 @@ namespace collabgod
         struct Now
         {
             bool playing = false;
-            double position = 0.0, unlooped = 0.0, lookahead = 0.0;
+            double position = 0.0, unlooped = 0.0, lookahead = 0.0, blockSeconds = 0.01;
         };
         Now now() const;
         static bool sounds (tracktion::Clip&, const Now&);
@@ -192,6 +196,10 @@ namespace collabgod
 
         // Recent apply and rebuild times, for the stats and for how far ahead a fade starts.
         std::vector<double> applyMs, rebuildMs;
+        // How late recent late fades were, in milliseconds; the look-ahead grows by twice the most.
+        std::vector<double> lateMs;
+        // Where the earliest fade made in this batch begins; infinity if none.
+        double earliestFade = std::numeric_limits<double>::infinity();
         double batchStartMs = 0.0;
         juce::int64 commandsThisBatch = 0;
         bool changedThisBatch = false;

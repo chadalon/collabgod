@@ -210,6 +210,7 @@ namespace collabgod
                 }
 
                 timer.callbacks.fetch_add (1, std::memory_order_relaxed);
+                timer.lastEndTicks.store (juce::Time::getHighResolutionTicks(), std::memory_order_relaxed);
                 realtime::leaveAudioThread();
             }
 
@@ -224,6 +225,8 @@ namespace collabgod
         Start start;
         End end;
         std::atomic<juce::int64> late { 0 }, callbacks { 0 };
+        /** When the last callback ended, in high-resolution ticks; 0 before the first. */
+        std::atomic<juce::int64> lastEndTicks { 0 };
 
         /** Each late callback, from the audio thread to the message thread: room for a few
             seconds of them between polls. */
@@ -584,6 +587,15 @@ namespace collabgod
             s.message = lastMessage;
 
         return s;
+    }
+
+    double EngineHost::msSinceLastCallback() const noexcept
+    {
+        const auto last = timing->lastEndTicks.load (std::memory_order_relaxed);
+        if (last == 0)
+            return -1.0;
+        return 1000.0 * static_cast<double> (juce::Time::getHighResolutionTicks() - last)
+               / static_cast<double> (juce::Time::getHighResolutionTicksPerSecond());
     }
 
     juce::int64 EngineHost::lateCallbacks() const noexcept

@@ -21,6 +21,9 @@ namespace collabgod
 
             while (! threadShouldExit())
             {
+                if (const auto ms = device.stallMs.exchange (0); ms > 0)
+                    wait (ms);
+
                 if (! device.renderOne())
                 {
                     wait (5);
@@ -33,8 +36,12 @@ namespace collabgod
 
                 if (ahead >= 1.0)
                     wait (static_cast<int> (ahead));
-                else if (ahead < -100.0)
-                    next = juce::Time::getMillisecondCounterHiRes(); // far behind: do not try to catch up
+                else if (ahead < -2.0 * blockMs)
+                    // Held up: catch up two blocks at most, as a driver with a buffer of two periods
+                    // would, and drop the rest. Rendering a backlog of many blocks back to back is
+                    // something no real driver does, and it moved the playhead far faster than real
+                    // time right after an edit (#29).
+                    next = juce::Time::getMillisecondCounterHiRes() - 2.0 * blockMs;
             }
         }
 

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace te = tracktion;
 
@@ -363,8 +364,16 @@ namespace collabgod
             if (device->getCurrentSampleRate() > 0.0)
                 blockMs = 1000.0 * device->getCurrentBufferSizeSamples() / device->getCurrentSampleRate();
 
+        n.blockSeconds = blockMs / 1000.0;
         const auto rebuild = rebuildMs.empty() ? 20.0 : *std::max_element (rebuildMs.begin(), rebuildMs.end());
-        n.lookahead = juce::jlimit (0.03, 0.5, (2.0 * rebuild + 2.0 * blockMs + 20.0) / 1000.0);
+        const auto late = lateMs.empty() ? 0.0 : *std::max_element (lateMs.begin(), lateMs.end());
+        n.lookahead = juce::jlimit (0.03, 0.5, (2.0 * rebuild + 2.0 * blockMs + 20.0 + 2.0 * late) / 1000.0);
+
+        // An audio thread that has not called back for a while is behind, and will catch up on
+        // what its buffer allows once it runs: the playhead read here is that far out of date.
+        if (host.callsBackOnItsOwn())
+            if (const auto since = host.msSinceLastCallback(); since > blockMs)
+                n.lookahead += std::min (since - blockMs, 500.0) / 1000.0;
         return n;
     }
 
@@ -402,6 +411,7 @@ namespace collabgod
         // kept whole: shortened, a clip that starts just before the look-ahead came in at full
         // level (found by --edit-check).
         const auto fadeEnd = std::max (n.position + n.lookahead + fadeSeconds, start + ownFadeIn + fadeSeconds);
+        earliestFade = std::min (earliestFade, n.position + n.lookahead);
 
         // A clip that ends inside the window ends as it would have; only one that goes on
         // past it is cut there, with a fade.
@@ -455,6 +465,7 @@ namespace collabgod
         write (clip, entering);
 
         entries[clip.itemID] = { v, n.unlooped, n.unlooped + (from - n.position) + fadeSeconds + 0.005 };
+        earliestFade = std::min (earliestFade, from);
         ++counts.fades;
     }
 
@@ -557,6 +568,21 @@ namespace collabgod
             if (changedThisBatch)
                 keepRecent (rebuildMs, rebuilt - applied);
         }
+
+        // The new graph plays from the next block on. If that is already past where a fade made in
+        // this batch begins, the look-ahead was too short and the fade may be heard as a cut: count
+        // it, and make the look-ahead longer by as much from now on.
+        if (std::isfinite (earliestFade))
+        {
+            const auto n = now();
+            const auto audio = n.position + n.blockSeconds;
+            if (n.playing && audio > earliestFade)
+            {
+                ++counts.lateFades;
+                keepRecent (lateMs, 1000.0 * (audio - earliestFade));
+            }
+        }
+        earliestFade = std::numeric_limits<double>::infinity();
         commandsThisBatch = 0;
         changedThisBatch = false;
 

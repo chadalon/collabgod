@@ -420,6 +420,22 @@ namespace collabgod
             return step;
         }
 
+        /** Where in a recording the largest step is, for a failure to say: how far after its start,
+            and where in its block. */
+        juce::String whereLargestStep (const juce::AudioBuffer<float>& b)
+        {
+            int at = 0;
+            float step = 0.0f;
+            for (int i = 1; i < b.getNumSamples(); ++i)
+                if (const auto s = std::abs (b.getSample (0, i) - b.getSample (0, i - 1)); s > step)
+                {
+                    step = s;
+                    at = i;
+                }
+            return "at " + juce::String (1000.0 * at / sampleRate, 1) + " ms, sample " + juce::String (at % block)
+                   + " of its block";
+        }
+
         double playhead (const Fixture& f)
         {
             auto* context = f.host->getEdit().getCurrentPlaybackContext();
@@ -823,7 +839,10 @@ namespace collabgod
                     r.expect (step < 0.01f, name + ", starting " + juce::String (ahead * 1000.0, 0)
                                                 + " ms ahead (the playhead had moved "
                                                 + juce::String ((at - now) * 1000.0, 0) + " ms): largest step "
-                                                + juce::String (step, 4));
+                                                + juce::String (step, 4) + " " + whereLargestStep (d->getRecording())
+                                                + ", " + juce::String (f.projection->stats().lateFades)
+                                                + " late fades, " + juce::String (f.projection->stats().fades)
+                                                + " fades in all");
                 }
             }
         }
@@ -890,7 +909,10 @@ namespace collabgod
                         continue; // #101
 
                     r.expect (step < 0.01f, name + ", ending " + juce::String (endMs)
-                                                + " ms past the playhead: largest step " + juce::String (step, 4));
+                                                + " ms past the playhead: largest step " + juce::String (step, 4) + " "
+                                                + whereLargestStep (d->getRecording()) + ", "
+                                                + juce::String (f.projection->stats().lateFades) + " late fades, "
+                                                + juce::String (f.projection->stats().fades) + " fades in all");
                 }
             }
         }

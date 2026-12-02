@@ -118,6 +118,14 @@ namespace collabgod
         /** Late callbacks so far, timed by the app. Any thread. */
         juce::int64 lateCallbacks() const noexcept;
 
+        /** How long ago the last audio callback ended, in milliseconds; -1 before the first. Any
+            thread. The engine projection uses it to tell how far behind the audio thread is. */
+        double msSinceLastCallback() const noexcept;
+
+        /** Whether the open device calls back on its own: a driver's does, a test's manual one
+            does not, and there the time since the last callback says nothing. */
+        bool callsBackOnItsOwn() const noexcept { return watchForStalls; }
+
         /** Whether the engine has settled since the device last started. False from the moment
             the device changes, before the change message that restarts settling arrives. */
         bool isSettled() const;

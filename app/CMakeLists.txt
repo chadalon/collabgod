@@ -233,10 +233,11 @@ add_test(NAME app_projection COMMAND collabgod --projection-test)
 set_tests_properties(app_projection PROPERTIES TIMEOUT 300)
 
 # The edit check (#29) that people run on their own machines, kept working: short phases on a
-# simulated sound card, no load, no bench. It fails on clicks or refused batches; timing on a
+# simulated sound card whose audio thread is held up now and then, as on a busy machine (CI's
+# Mac found clicks that way), no load, no bench. It fails on clicks or refused batches; timing on a
 # simulated card is informational. Its report goes into the build folder.
 add_test(NAME app_edit_check
-         COMMAND collabgod --edit-check --simulated-audio --seconds 3 --clips 300 --no-load --no-bench
+         COMMAND collabgod --edit-check --simulated-audio --simulated-stalls --seconds 3 --clips 300 --no-load --no-bench
                  --out ${CMAKE_CURRENT_BINARY_DIR}/edit-check)
 set_tests_properties(app_edit_check PROPERTIES TIMEOUT 180)
 
