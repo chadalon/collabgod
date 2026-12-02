@@ -69,6 +69,8 @@ namespace collabgod
             bool bench = true;
             bool stacks = false;
             bool stalls = false;
+            double simulatedRate = 0.0;
+            int simulatedBlock = 0;
             juce::File out;
         };
 
@@ -538,7 +540,9 @@ namespace collabgod
                 say ("");
                 say (passed ? "PASSED" : "FOUND A PROBLEM");
                 say ("Report: " + options.out.getChildFile ("report.md").getFullPathName());
-                say ("Paste report.md into the issue, and listen to output.wav around any click it lists.");
+                say ("Folder: " + options.out.getFullPathName());
+                say ("Paste report.md into the issue, and listen to output.wav (in the same folder) around any click "
+                     "it lists.");
                 return passed ? 0 : 1;
             }
 
@@ -580,6 +584,19 @@ namespace collabgod
                     if (simulatedSettings != nullptr)
                         simulatedSettings->getFile().deleteRecursively();
                 };
+
+                if (options.simulated && (options.simulatedRate > 0.0 || options.simulatedBlock > 0))
+                {
+                    // Another rate or block size on the simulated card: at 48 kHz the 44.1 kHz tones
+                    // are resampled, as on most real machines.
+                    const auto st = host->status();
+                    AudioChoice choice;
+                    choice.type = st.type;
+                    choice.device = st.device;
+                    choice.sampleRate = options.simulatedRate;
+                    choice.bufferSize = options.simulatedBlock;
+                    host->choose (choice);
+                }
 
                 say ("Waiting for the audio output to settle...");
                 const auto settleBy = juce::Time::getMillisecondCounterHiRes() + 15000.0;
@@ -642,6 +659,10 @@ namespace collabgod
                     transport.play (false);
                     const auto giveUp = juce::Time::getMillisecondCounterHiRes() + 3000.0;
                     while (! transport.isPlaying() && juce::Time::getMillisecondCounterHiRes() < giveUp)
+                        juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+                    // Playing again by the transport's account; the first audio can come a little later.
+                    const auto resumed = tap->size() + static_cast<std::size_t> (0.2 * rate);
+                    while (tap->size() < resumed && juce::Time::getMillisecondCounterHiRes() < giveUp + 1000.0)
                         juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
                     stops.emplace_back (stoppedAt, tap->size());
                 };
@@ -833,20 +854,22 @@ namespace collabgod
                         "callbacks | Driver dropouts | Rule breaks per block | Clicks or gaps | Transport stops |");
                 md.add ("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
                 for (const auto& r : results)
-                    md.add ("| " + juce::String (r.loaded ? "busy CPUs" : "as is") + " | " + nameOf (r.phase) + " | "
-                            + juce::String (r.seconds, 1) + " | " + juce::String (r.batches) + " | "
-                            + juce::String (r.commands) + " | " + juce::String (r.fades) + " | "
-                            + juce::String (r.lateFades) + " | "
-                            + (r.rebuildMs.empty()
-                                   ? juce::String ("-")
-                                   : ms (median (r.rebuildMs)) + " (" + ms (largest (r.rebuildMs)) + ")")
-                            + " | " + juce::String (r.late) + " | "
-                            + (r.dropouts < 0 ? juce::String ("not counted") : juce::String (r.dropouts)) + " | "
-                            + juce::String (
-                                juce::roundToInt (static_cast<double> (r.ruleBreaks)
-                                                  / static_cast<double> (std::max<juce::int64> (1, r.callbacks))))
-                            + " | " + juce::String (static_cast<int> (r.clicks.size())) + " | "
-                            + juce::String (r.transportStops) + " |");
+                    md.add (
+                        "| " + juce::String (r.loaded ? "busy CPUs" : "as is") + " | " + nameOf (r.phase) + " | "
+                        + juce::String (r.seconds, 1) + " | " + juce::String (r.batches) + " | "
+                        + juce::String (r.commands) + " | " + juce::String (r.fades) + " | "
+                        + juce::String (r.lateFades) + " | "
+                        + (r.rebuildMs.empty() ? juce::String ("-")
+                                               : ms (median (r.rebuildMs)) + " (" + ms (largest (r.rebuildMs)) + ")")
+                        + " | " + juce::String (r.late) + " | "
+                        + (r.dropouts < 0 ? juce::String ("not counted") : juce::String (r.dropouts)) + " | "
+                        + (realtime::coverage().sees (realtime::Rule::lock)
+                               ? juce::String (
+                                     juce::roundToInt (static_cast<double> (r.ruleBreaks)
+                                                       / static_cast<double> (std::max<juce::int64> (1, r.callbacks))))
+                               : juce::String ("not counted"))
+                        + " | " + juce::String (static_cast<int> (r.clicks.size())) + " | "
+                        + juce::String (r.transportStops) + " |");
                 md.add ("");
                 md.add (
                     "Phases: **still** is " + juce::String (describe (Phase::still)) + "; **edits** "
@@ -854,7 +877,8 @@ namespace collabgod
                     + ". A late fade is one whose start the audio had passed by the time the new graph was ready, so "
                       "the look-ahead was too short for it (the look-ahead then grows); it may be heard as a cut. Late "
                       "callbacks are timed by the app (a callback longer than its block); driver dropouts "
-                      "are the driver's own count, which CoreAudio does not keep. Rule breaks are the engine's "
+                      "are the driver's own count, which CoreAudio does not keep. Rule breaks (counted on Linux only) "
+                      "are the engine's "
                       "known locks and allocations on the audio thread (docs/realtime.md, E1 to E9), per block, to "
                       "compare phases. A click is a step in what the engine played that no tone or fade makes; "
                       "the transport stopping by itself (#101) is not searched.");
@@ -887,11 +911,8 @@ namespace collabgod
                     md.addArray (stacks);
                     md.add ("```");
                 }
-                if (options.bench)
-                {
-                    md.add ("");
-                    md.add ("The engine bench is in bench.md.");
-                }
+                md.add ("");
+                md.add ("Everything this run wrote, output.wav included, is in " + options.out.getFullPathName() + ".");
                 options.out.getChildFile ("report.md")
                     .replaceWithText (md.joinIntoString ("\n") + "\n", false, false, "\n");
                 std::cout << md.joinIntoString ("\n") << std::endl;
@@ -1005,7 +1026,9 @@ namespace collabgod
                "    --realtime-stacks          Also say where the audio thread broke a real-time rule\n"
                "    --simulated-audio          On a simulated sound card; timing is then only informational\n"
                "    --simulated-stalls         With --simulated-audio: hold up its audio thread for 60 ms every 250 "
-               "ms\n";
+               "ms\n"
+               "    --simulated-rate N         With --simulated-audio: its sample rate (48000 resamples the tones)\n"
+               "    --simulated-block N        With --simulated-audio: its block size\n";
     }
 
     int runEditCheck (const juce::StringArray& args, const juce::String& version)
@@ -1016,6 +1039,8 @@ namespace collabgod
         o.bench = ! args.contains ("--no-bench");
         o.stacks = args.contains ("--realtime-stacks");
         o.stalls = args.contains ("--simulated-stalls");
+        o.simulatedRate = valueAfter (args, "--simulated-rate").getDoubleValue();
+        o.simulatedBlock = valueAfter (args, "--simulated-block").getIntValue();
         if (const auto s = valueAfter (args, "--seconds"); s.isNotEmpty())
             o.phaseSeconds = s.getDoubleValue();
         if (const auto c = valueAfter (args, "--clips"); c.isNotEmpty())

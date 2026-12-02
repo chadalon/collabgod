@@ -493,15 +493,24 @@ namespace collabgod
             changed = true;
         }
 
+        // A clip that faded in keeps the values it faded in with until it no longer sounds: writing
+        // its own values while it plays changes where it starts, and Tracktion then reads it from
+        // a new reader, whose resampler starts a little off (docs/realtime.md, "Fades on edits").
+        // Both play the same audio from where it faded in, so nothing is heard until then.
         for (auto it = entries.begin(); it != entries.end();)
         {
-            if (! done (it->second.fromUnlooped, it->second.untilUnlooped))
+            auto* clip = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (edit, it->first));
+            const auto& v = it->second.values;
+            const auto stillSounds = clip != nullptr && (sounds (*clip, n) || sounds (v.start, v.start + v.length, n));
+            const auto seekBack = n.unlooped < it->second.fromUnlooped - 0.05;
+            const auto over = all || seekBack || (n.unlooped >= it->second.untilUnlooped && ! stillSounds);
+            if (! over)
             {
                 ++it;
                 continue;
             }
-            if (auto* clip = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (edit, it->first)))
-                write (*clip, it->second.values);
+            if (clip != nullptr)
+                write (*clip, v);
             it = entries.erase (it);
             changed = true;
         }
@@ -523,6 +532,17 @@ namespace collabgod
         return changed;
     }
 
+    int EngineProjection::fading() const
+    {
+        // Entries stay until their clip stops sounding; only those still fading in count.
+        const auto n = now();
+        auto count = static_cast<int> (tails.size());
+        for (const auto& [id, entry] : entries)
+            if (! n.playing || n.unlooped < entry.untilUnlooped)
+                ++count;
+        return count;
+    }
+
     void EngineProjection::finishFades()
     {
         if (endFades (true))
@@ -534,7 +554,7 @@ namespace collabgod
     {
         if (endFades (false))
             rebuildGraph();
-        if (fading() == 0 && retiredTracks.empty())
+        if (tails.empty() && entries.empty() && retiredTracks.empty())
             stopTimer();
     }
 
@@ -586,7 +606,7 @@ namespace collabgod
         commandsThisBatch = 0;
         changedThisBatch = false;
 
-        if (fading() > 0 || ! retiredTracks.empty())
+        if (! tails.empty() || ! entries.empty() || ! retiredTracks.empty())
             startTimer (fadeTimerMs);
     }
 

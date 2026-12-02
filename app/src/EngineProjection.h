@@ -124,7 +124,7 @@ namespace collabgod
         void finishFades();
 
         /** Clips fading now, out or in. */
-        int fading() const { return static_cast<int> (tails.size() + entries.size()); }
+        int fading() const;
 
         /** How long an edit's fade out and in lasts. */
         static constexpr double fadeSeconds = 0.01;
@@ -181,8 +181,8 @@ namespace collabgod
         };
         std::vector<Tail> tails;
 
-        // A clip fading in: the model's, but starting later than it should; written whole once
-        // the playhead is past its fade.
+        // A clip that faded in: the model's, but starting later than it should; written whole once
+        // the playhead is past its fade and it no longer sounds.
         struct Entry
         {
             ClipValues values;
