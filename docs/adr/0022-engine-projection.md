@@ -43,3 +43,29 @@ The session lives in the page (the interface, in the web view), where the timeli
 - `--projection-test` (ctest's `app_projection`) checks the fades on every kind of edit, the headroom, the files that cannot be read, and that a session sent batch by batch and the same session rebuilt from nothing read back the same and render identical audio.
 - On the Windows desktop and the 4-core Mac, with other apps open: edits while playing give no late callbacks beyond those with no edits, and sound clean on headphones (#29's manual checks). If late callbacks during edits appear, `--realtime-stacks` and `docs/realtime.md` (E1 to E9) say whether it is the engine's own locks.
 - If the look-ahead is too short on a real machine, a fade will be missed and the cut heard. The engine counts fades (`EngineStats.fades`) and the diagnostics panel shows them; a cut heard with a fade counted means the look-ahead must grow.
+
+## Measurements
+
+`--engine-bench` on the cloud machine (Linux, Xeon at 2.3 GHz, 4 CPUs), Release build with GCC 13, 2026-12-02. A simulated sound card in real time at 44.1 kHz with 441-sample blocks, one audio thread, proxies off. Run it on the Windows desktop and the Mac to compare; the spike measured about half these times on the Windows desktop.
+
+**What an edit costs as the session grows** (engine-projection finding 6). Each session is built in one batch on 50 tracks, then 20 single-clip moves are sent, each in its own batch, away from the playhead:
+
+| Clips | Build in one batch: apply, then rebuild | One move: apply | One move: rebuild, median (max) | Readback | Late callbacks |
+| --- | --- | --- | --- | --- | --- |
+| 100 | 7.2 ms, then 2.1 ms | 0.08 ms | 2.3 ms (2.7) | 0.3 ms | 0 |
+| 1,000 | 52 ms, then 12 ms | 0.16 ms | 12 ms (19) | 3.4 ms | 0 |
+| 5,000 | 333 ms, then 63 ms | 0.44 ms | 50 ms (73) | 9.8 ms | 0 |
+
+The rebuild is the cost, not the change to the edit, and it is in line with the spike (4, 13 and about 60 ms). At 5,000 clips the look-ahead for fades comes to about 190 ms. Building a large session in one batch (opening a project) takes a third of a second on the message thread; that is once, not per edit. The 5-second readback costs under 10 ms at 5,000 clips.
+
+**Clips from compressed files and stretched, with proxies off** (finding 4, which the spike did not test). 64 clips on 8 tracks, 8 playing in every block, for 3.8 s. The test times each block on the audio thread (the whole engine), and counts the blocks where every clip's read missed the file cache. WaveNodeRealTime plays silence rather than wait, so a miss is silent rather than late:
+
+| Clips | Heard at | Per block: median (max) | Silent blocks, first second | Silent blocks after |
+| --- | --- | --- | --- | --- |
+| WAV, 24-bit | 220 Hz | 0.10 ms (0.43) | 0 of 100 | 0 of 280 |
+| FLAC | 220 Hz | 0.13 ms (0.66) | 0 of 100 | 0 of 280 |
+| Ogg Vorbis | 220 Hz | 0.12 ms (0.30) | 0 of 100 | 0 of 280 |
+| WAV, sped up 1.25 times (resampled) | 275 Hz | 0.12 ms (0.70) | 0 of 100 | 0 of 280 |
+| WAV, pitched up 2 semitones (SoundTouch) | 247 Hz | 0.10 ms (2.69) | 0 of 100 | 0 of 280 |
+
+Every format plays at the right pitch with no missed reads, and well inside a 10 ms block. SoundTouch's worst block, at 2.7 ms, is the one to watch with many stretched clips on a slower machine. These are 1-second files on a fast disk; a large library on a slow disk is part of the manual checks on #29.
