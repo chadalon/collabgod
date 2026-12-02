@@ -4,8 +4,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { clangFormatArgs, cppSources, parseLintOptions, pruneTidyCache, tidyCacheKey, tidyUnits } from './lint.mjs';
+import {
+  clangFormatArgs,
+  cppSources,
+  parseLintOptions,
+  preprocessForTidy,
+  pruneTidyCache,
+  tidyCacheKey,
+  tidyConfigs,
+  tidyPreprocessCommand,
+  tidyUnits,
+} from './lint.mjs';
 
 test('lint options: defaults, every flag, and what is refused', () => {
   assert.deepEqual(parseLintOptions([]), {
@@ -133,3 +144,66 @@ test("clang-tidy's cache deletes the entries not used for the given days, and on
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test("clang-tidy's cache key reads every .clang-tidy from the root down to the file's folder", () => {
+  const root = fixture();
+  try {
+    writeFileSync(join(root, '.clang-tidy'), "Checks: 'bugprone-*'\n");
+    assert.match(tidyConfigs('app/src/Main.cpp', root), /bugprone/);
+    const before = tidyConfigs('app/src/Main.cpp', root);
+    writeFileSync(join(root, 'app', 'src', '.clang-tidy'), "Checks: '-bugprone-*'\n");
+    const after = tidyConfigs('app/src/Main.cpp', root);
+    assert.notEqual(after, before, 'a nested .clang-tidy changes the key');
+    assert.ok(after.indexOf("'bugprone-*'") < after.indexOf("'-bugprone-*'"), 'root first');
+    assert.equal(tidyConfigs('app/Other.cpp', root), before, 'a file outside that folder is not affected');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** A compiler on the PATH whose --version matches `pattern`, or null. */
+function compiler(name, pattern) {
+  const result = spawnSync(name, ['--version'], { encoding: 'utf8' });
+  return result.status === 0 && pattern.test(result.stdout) ? name : null;
+}
+
+const clang = process.platform === 'win32' ? null : compiler('clang++', /clang/);
+const gcc = process.platform === 'win32' ? null : compiler('g++', /^g\+\+|GCC|Free Software Foundation/m);
+
+test('clang-tidy preprocesses with comments and #define lines kept', () => {
+  assert.match(tidyPreprocessCommand('c++ -c a.cpp'), / -E -C -dD -o -$/);
+});
+
+test(
+  "clang-tidy's cache key changes when only a #define's name does, as bugprone-reserved-identifier reads it",
+  { skip: clang === null && 'no clang++ on the PATH' },
+  async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'collabgod-tidy-define-'));
+    try {
+      writeFileSync(join(folder, 'a.cpp'), '#define MY_GUARD 1\nint x;\n');
+      writeFileSync(join(folder, 'b.cpp'), '#define _MY_GUARD 1\nint x;\n');
+      const a = await preprocessForTidy(`${clang} -std=c++20 -c a.cpp`, folder);
+      const b = await preprocessForTidy(`${clang} -std=c++20 -c b.cpp`, folder);
+      assert.ok(a !== null && b !== null, 'clang output is used');
+      const strip = (text) => text.toString().replaceAll(/^# \d+ .*$/gm, ''); // file names differ
+      assert.notEqual(strip(a), strip(b));
+      assert.match(b.toString(), /^#define _MY_GUARD 1$/m);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "clang-tidy's cache is not used for a file built by GCC, which takes the other side of #if __clang__",
+  { skip: gcc === null && 'no GCC on the PATH' },
+  async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'collabgod-tidy-gcc-'));
+    try {
+      writeFileSync(join(folder, 'a.cpp'), 'int x;\n');
+      assert.equal(await preprocessForTidy(`${gcc} -c a.cpp`, folder), null);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  },
+);

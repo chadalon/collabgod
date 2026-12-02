@@ -112,9 +112,17 @@ export function tidyUnits(database, root = ROOT, folders = CPP_FOLDERS) {
  * clang-tidy's results are cached by what it reads (#168): a file takes about a minute, since
  * each includes all of JUCE and Tracktion Engine, while preprocessing it takes a fraction of a
  * second. A file that passed is not checked again while its key is the same. The key is the
- * file's preprocessed source, comments kept so that a NOLINT counts, every header it includes
- * expanded in it; its compile command; the root .clang-tidy; and clang-tidy's version. Only
- * passes are kept, so a failing file is always checked again and its findings shown.
+ * file's preprocessed source, with every header it includes, its comments, so that a NOLINT
+ * counts, and its #define and #undef lines (-dD), which checks such as
+ * bugprone-reserved-identifier and bugprone-macro-parentheses read and plain -E drops; its
+ * compile command; every .clang-tidy from the root down to its folder; and clang-tidy's version.
+ * Only passes are kept, so a failing file is always checked again and its findings shown.
+ *
+ * The preprocessing is the build's compiler's, so the key is sound only when that is clang:
+ * GCC takes the other side of an `#if __clang__`, and a change there would leave its output,
+ * and a stale pass, unchanged. So a file whose compiler does not define __clang__ (a plain
+ * Linux build uses GCC) is always checked. CI's clang-tidy job configures with clang 15.
+ * Tests that differ by clang version (`__clang_major__`) can still differ from clang-tidy's.
  */
 export const TIDY_CACHE_FOLDER = 'clang-tidy-cache';
 
@@ -141,6 +149,39 @@ export function pruneTidyCache(folder, days = TIDY_CACHE_DAYS, now = Date.now())
     }
   }
   return removed;
+}
+
+/** The command that preprocesses a unit for its cache key, from its compile command; a later -o wins. */
+export function tidyPreprocessCommand(command) {
+  return `${command} -E -C -dD -o -`;
+}
+
+/**
+ * The preprocessed source of a compile command for clang-tidy's cache, or null when it cannot
+ * be made or the compiler is not clang (see TIDY_CACHE_FOLDER). Through the shell, as compile
+ * databases write `command` on Linux and macOS.
+ */
+export async function preprocessForTidy(command, cwd) {
+  if (process.platform === 'win32') return null;
+  const { code, output } = await capture('/bin/sh', ['-c', tidyPreprocessCommand(command)], { cwd, binary: true });
+  if (code !== 0) return null;
+  return output.includes('\n#define __clang__ ') ? output : null;
+}
+
+/** Every .clang-tidy from `root` down to `unit`'s folder, root first, as clang-tidy reads them. */
+export function tidyConfigs(unit, root = ROOT) {
+  const folders = [
+    '',
+    ...unit
+      .split('/')
+      .slice(0, -1)
+      .map((_, i, parts) => parts.slice(0, i + 1).join('/')),
+  ];
+  return folders
+    .map((folder) => join(root, ...folder.split('/').filter(Boolean), '.clang-tidy'))
+    .filter((path) => existsSync(path))
+    .map((path) => `${relative(root, path).split(sep).join('/')}\n${readFileSync(path, 'utf8')}`)
+    .join('\n');
 }
 
 /** Installs the pinned tools from tools/lint's lockfile if they are not there yet. */
@@ -201,10 +242,12 @@ async function tidy({ buildDir, jobs, cache }) {
 
   const failed = [];
   let cached = 0;
+  let uncached = 0;
   const queue = [...units];
   const worker = async () => {
     for (let unit = queue.shift(); unit !== undefined; unit = queue.shift()) {
       const key = await keyOf(unit);
+      if (cache && key === null) uncached += 1;
       const entry = key && join(cacheFolder, key);
       if (entry && existsSync(entry)) {
         const now = new Date();
@@ -229,7 +272,8 @@ async function tidy({ buildDir, jobs, cache }) {
     const removed = pruneTidyCache(cacheFolder);
     console.log(
       `${cached} of ${units.length} files unchanged since they passed, so not checked again` +
-        (removed > 0 ? `; ${removed} old cache entries deleted` : ''),
+        (removed > 0 ? `; ${removed} old cache entries deleted` : '') +
+        (uncached > 0 ? `; ${uncached} could not be cached (only a clang build's files can be)` : ''),
     );
   }
 
@@ -239,26 +283,20 @@ async function tidy({ buildDir, jobs, cache }) {
 
 /**
  * A function from a unit to its cache key, or to null when its key cannot be made, in which
- * case the unit is simply checked. Preprocesses with the unit's own compile command, through
- * the shell as the database writes it (CMake writes `command`, not `arguments`, on Linux and
- * macOS); a later -o wins over the database's own.
+ * case the unit is simply checked. Preprocesses with the unit's own compile command.
  */
 async function tidyCacheKeys(clangTidy, database) {
   const version = (await capture(clangTidy, ['--version'])).output;
-  const config = readFileSync(join(ROOT, '.clang-tidy'), 'utf8');
   const entries = new Map();
   for (const entry of database) {
     entries.set(relative(ROOT, resolve(entry.directory, entry.file)).split(sep).join('/'), entry);
   }
   return async (unit) => {
     const entry = entries.get(unit);
-    if (!entry?.command || process.platform === 'win32') return null;
-    const { code, output } = await capture('/bin/sh', ['-c', `${entry.command} -E -C -o -`], {
-      cwd: entry.directory,
-      binary: true,
-    });
-    if (code !== 0) return null;
-    return tidyCacheKey({ version, config, command: entry.command, unit, preprocessed: output });
+    if (!entry?.command) return null;
+    const preprocessed = await preprocessForTidy(entry.command, entry.directory);
+    if (preprocessed === null) return null;
+    return tidyCacheKey({ version, config: tidyConfigs(unit), command: entry.command, unit, preprocessed });
   };
 }
 
