@@ -9,6 +9,7 @@
 #include "AudioTests.h"
 #include "BridgeHost.h"
 #include "BridgeTests.h"
+#include "EditCheck.h"
 #include "EngineHost.h"
 #include "EngineProjection.h"
 #include "EngineProjectionTests.h"
@@ -66,7 +67,8 @@ namespace collabgod
                    "only how often\n"
                    "                               (slow: for finding the cause; docs/realtime.md)\n"
                    "  --smoke-test                 Check the linked engine without a window or audio device\n"
-                   "  --version                    Print the version and quit\n";
+                   "  --version                    Print the version and quit\n"
+                   + editCheckUsage();
         }
 
         juce::String valueAfter (const juce::StringArray& args, const juce::String& flag)
@@ -214,6 +216,12 @@ namespace collabgod
             if (args.contains ("--engine-bench"))
             {
                 quitWith (runEngineBench());
+                return;
+            }
+
+            if (args.contains ("--edit-check"))
+            {
+                quitWith (runEditCheck (args, versionLine()));
                 return;
             }
 

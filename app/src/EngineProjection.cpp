@@ -386,7 +386,20 @@ namespace collabgod
         const auto p = clip.getPosition();
         const auto start = p.getStart().inSeconds();
         const auto end = p.getEnd().inSeconds();
-        const auto fadeEnd = n.position + n.lookahead + fadeSeconds;
+        const auto ownFadeIn = clip.getFadeIn().inSeconds();
+
+        // One that starts after the new graph will be playing never sounds in the old one: it goes now.
+        if (start >= n.position + n.lookahead)
+        {
+            clip.removeFromParent();
+            return;
+        }
+
+        // The old graph may start it, with its own fade in, before the new one plays, so the new
+        // one plays it the same way up to the look-ahead and fades it out there. The fade in is
+        // kept whole: shortened, a clip that starts just before the look-ahead came in at full
+        // level (found by --edit-check).
+        const auto fadeEnd = std::max (n.position + n.lookahead + fadeSeconds, start + ownFadeIn + fadeSeconds);
 
         // A clip that ends inside the window ends as it would have; only one that goes on
         // past it is cut there, with a fade.
@@ -394,7 +407,7 @@ namespace collabgod
         {
             const auto length = fadeEnd - start;
             const auto fadeOut = std::min (fadeSeconds, length);
-            const auto fadeIn = std::min (clip.getFadeIn().inSeconds(), length - fadeOut);
+            const auto fadeIn = std::min (ownFadeIn, length - fadeOut);
             clip.setPosition (positionOf (start, length, p.getOffset().inSeconds()));
             clip.setFadeIn (te::TimeDuration());
             clip.setFadeOut (te::TimeDuration());

@@ -49,6 +49,8 @@ target_sources(collabgod PRIVATE
     src/BridgeHost.h
     src/BridgeTests.cpp
     src/BridgeTests.h
+    src/EditCheck.cpp
+    src/EditCheck.h
     src/EngineHost.cpp
     src/EngineHost.h
     src/EngineProjection.cpp
@@ -229,6 +231,14 @@ set_tests_properties(app_realtime PROPERTIES TIMEOUT 180)
 # sound cards, no window. `--engine-bench` measures, and is not run here.
 add_test(NAME app_projection COMMAND collabgod --projection-test)
 set_tests_properties(app_projection PROPERTIES TIMEOUT 300)
+
+# The edit check (#29) that people run on their own machines, kept working: short phases on a
+# simulated sound card, no load, no bench. It fails on clicks or refused batches; timing on a
+# simulated card is informational. Its report goes into the build folder.
+add_test(NAME app_edit_check
+         COMMAND collabgod --edit-check --simulated-audio --seconds 3 --clips 300 --no-load --no-bench
+                 --out ${CMAKE_CURRENT_BINARY_DIR}/edit-check)
+set_tests_properties(app_edit_check PROPERTIES TIMEOUT 180)
 
 # Atomic saves (#25): writing, replacing, failing without touching the old file, and a
 # second copy of the app killed again and again while it saves. No window.

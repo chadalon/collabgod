@@ -42,9 +42,12 @@ namespace collabgod
             }
         };
 
+        /** Where say() writes: standard output, or the bench's file in --edit-check. */
+        std::ostream* sayTo = &std::cout;
+
         void say (const juce::String& line)
         {
-            std::cout << line << std::endl;
+            *sayTo << line << std::endl;
         }
 
         struct TempFolder
@@ -749,6 +752,82 @@ namespace collabgod
             }
         }
 
+        /**
+            A clip that has not started yet but starts inside the look-ahead, edited: the edit
+            cannot know whether the old graph will start it before the new one plays, so the old
+            clip stays in the new graph until the look-ahead, and must keep its own fade in.
+            --edit-check found clicks here: the old clip was cut so short that its fade in was
+            shrunk to nothing, and it came in at full level.
+        */
+        void testEditsJustAhead (Results& r)
+        {
+            say ("An edit to a clip about to start, inside the look-ahead, keeps its fade in");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            const auto ramp = writeWav (temp.folder.getChildFile ("ramp.wav"), 4.0, [] (int i)
+                                        { return 0.2f + 0.6f * static_cast<float> (i) / (4.0f * 44100.0f); });
+            const auto hash = juce::String::repeatedString ("b", 64);
+
+            const std::vector<std::pair<juce::String, juce::String>> edits {
+                { "moved later", R"("start":%START+0.3,"length":1,"offset":0,"gainDb":0)" },
+                { "turned down", R"("start":%START,"length":1,"offset":0,"gainDb":-12)" },
+                { "trimmed at its start", R"("start":%START+0.005,"length":0.995,"offset":0.005,"gainDb":0)" },
+                { "removed", "" },
+            };
+
+            // Every 5 ms through the look-ahead (30 to 80 ms here) and past it.
+            for (int aheadMs = 2; aheadMs <= 122; aheadMs += 5)
+            {
+                const auto ahead = aheadMs / 1000.0;
+                for (const auto& [name, values] : edits)
+                {
+                    f.stop();
+                    f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}}])"));
+                    f.projection->finishFades();
+                    f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+                    if (! f.start (1.0))
+                        continue;
+                    f.play (4);
+
+                    // The clip goes in at once (nothing sounds where it starts yet), then is edited.
+                    const auto now = f.host->getEdit().getTransport().getPosition().inSeconds();
+                    const auto start = juce::String (now + ahead, 6);
+                    f.batch (
+                        commands (R"([{"type":"clipAdd","args":{"id":"soon","trackId":"t1","start":)" + start
+                                  + R"(,"length":1,"offset":0,"gainDb":0,"fadeIn":0.01,"fadeOut":0.01,"sampleHash":")"
+                                  + hash + R"(","file":)" + fileJson (ramp) + R"(}}])"));
+                    f.play (1);
+
+                    auto* d = f.device();
+                    d->startRecording (60 * block);
+                    const auto at = f.host->getEdit().getTransport().getPosition().inSeconds();
+                    const auto edit = values.isEmpty()
+                                          ? juce::String (R"([{"type":"clipRemove","args":{"id":"soon"}}])")
+                                          : R"([{"type":"clipSet","args":{"id":"soon","trackId":"t1",)"
+                                                + values.replace ("%START+0.3", juce::String (now + ahead + 0.3, 6))
+                                                      .replace ("%START+0.005", juce::String (now + ahead + 0.005, 6))
+                                                      .replace ("%START", start)
+                                                + R"(,"fadeIn":0.01,"fadeOut":0.01}}])";
+                    f.batch (commands (edit));
+                    f.play (60);
+                    const auto step = largestStep (d->getRecording(), 1, d->getRecording().getNumSamples());
+                    f.play (30);
+                    const auto stopped = ! f.host->getEdit().getTransport().isPlaying();
+                    f.stop();
+                    if (stopped)
+                        continue; // #101: says nothing about fades
+
+                    // A 10 ms fade in on the ramp steps by under 0.002; a cut at its start by 0.2.
+                    r.expect (step < 0.01f, name + ", starting " + juce::String (ahead * 1000.0, 0)
+                                                + " ms ahead (the playhead had moved "
+                                                + juce::String ((at - now) * 1000.0, 0) + " ms): largest step "
+                                                + juce::String (step, 4));
+                }
+            }
+        }
+
         //==============================================================================
         void testHeadroom (Results& r)
         {
@@ -832,6 +911,7 @@ namespace collabgod
         testBothWaysSoundTheSame (r);
         testEditsWhilePlaying (r);
         testFadesOnEdits (r);
+        testEditsJustAhead (r);
         testHeadroom (r);
         testFilesThatCannotBeRead (r);
 
@@ -1109,6 +1189,21 @@ namespace collabgod
 
     int runEngineBench()
     {
+        return runEngineBench (std::cout);
+    }
+
+    int runEngineBench (std::ostream& out)
+    {
+        sayTo = &out;
+        const struct Restore
+        {
+            Restore() = default;
+            Restore (const Restore&) = delete;
+            Restore& operator= (const Restore&) = delete;
+            Restore (Restore&&) = delete;
+            Restore& operator= (Restore&&) = delete;
+            ~Restore() { sayTo = &std::cout; }
+        } restore;
         const TempFolder temp;
         const ScopedSilentLog silent;
         say ("# Engine projection bench\n");

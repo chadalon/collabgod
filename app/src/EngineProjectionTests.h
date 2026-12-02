@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <ostream>
+
 namespace collabgod
 {
     /** `CollabGod --projection-test` (ctest's app_projection, #29): the engine projection on
@@ -17,4 +19,7 @@ namespace collabgod
         to play from compressed files and stretched, with proxies off. Prints Markdown tables.
         Returns 0 unless it could not run. */
     int runEngineBench();
+
+    /** The same, written to `out` instead of standard output (--edit-check's bench.md). */
+    int runEngineBench (std::ostream& out);
 }

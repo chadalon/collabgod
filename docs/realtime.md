@@ -60,8 +60,27 @@ An edit that moves, trims, turns down or removes a clip while it plays would cut
 - The clip as it was stays, without the model's id, cut at the look-ahead plus 10 ms, with a 10 ms fade out at its end. Its node in the new graph takes over its old node's state, so it plays on without a break.
 - The clip as it now is starts at the look-ahead, its offset moved to match, with a 10 ms fade in. Where the two overlap they play the same audio at the same moment, so the sum crosses over smoothly whatever changed.
 - A timer on the message thread, every 20 ms while there are fades, removes the old clip and writes the new one whole once the playhead is past them, or at once when the transport stops or the playhead goes back. A clip the playhead is not near is changed at once, with no fade.
+- A clip that has not started yet but starts inside the look-ahead may or may not be started by the old graph before the new one plays. If it starts after the look-ahead, the old graph never reaches it and it is removed at once. Otherwise it stays until its own fade in is over and 10 ms more, so the new graph plays it exactly as the old one would have up to there. Cutting it at the look-ahead instead shrank its fade in to nothing when it started just before the look-ahead, and it came in at full level: `--edit-check` found it, and `--projection-test` now edits a clip starting every 5 ms through the look-ahead.
 
 `--projection-test` measures it on every kind of edit: the largest step between two samples after an edit must be under a tenth of how far the output moved, where a cut would be all of it. It was under a hundredth in every case on the cloud machine.
+
+## Checking edits on a real machine
+
+Whether edits while playing cause dropouts (NFR-4) is judged on the maintainers' machines, by the app's own late-callback count (`engine-projection` findings 12 and 13). `CollabGod --edit-check` does the whole check and writes down what it found, so it can be run the same way on every machine and again after every change:
+
+1. Build the app (`npm run build`), start it once, and choose the output to test in its audio settings (the check uses that choice and changes nothing). Close it.
+2. Leave open what is usually open (a browser, a chat app), and close nothing on purpose.
+3. Run the check from the repository root and wait about 5 minutes, without using the machine:
+   - Windows (PowerShell): `.\build\app\collabgod_artefacts\Release\CollabGod.exe --edit-check | Out-Host`
+   - macOS: `build/app/collabgod_artefacts/Release/CollabGod.app/Contents/MacOS/CollabGod --edit-check`
+4. It ends with `PASSED` or `FOUND A PROBLEM` and the folder it wrote (`CollabGod edit checks/<date and time>` in the home folder). Paste `report.md` into the issue, and attach `results.json` and `bench.md`.
+5. If it lists clicks, listen to `output.wav` at those times. If it found late callbacks, run it again with `--realtime-stacks` and compare the stacks in the report with E1 to E9 below.
+
+What it does: it plays a session it makes, about 1,000 clips of pure tones on 8 tracks, each clip with 10 ms fades of its own, through the same bridge commands and `EngineProjection` the app uses. Three phases of 20 seconds each: playing with no edits, about ten edits a second as a drag makes, and three edits every display frame at the clips the playhead is in, with tracks removed and added. Then the same three again with every other CPU kept busy. For each phase it counts late callbacks, the driver's own dropouts (not on CoreAudio), fades, batches and graph rebuild times. It also records what the engine played, through Tracktion's output processor hook, and looks for steps no tone or fade makes: a click from an edit, or a gap where a clip's read missed the file cache. It fails on any click, any refused batch, a storm with no fades, or a phase with edits that had more late callbacks or driver dropouts than the same pass with none.
+
+What it cannot see: a click the driver or the sound card adds after the engine (a late callback is counted, but not heard in `output.wav`), and how it sounds on headphones. Listen to a minute of `output.wav`, and to the app on headphones once edits can be made there (#32).
+
+`--seconds`, `--clips`, `--no-load`, `--no-bench` and `--out` change the run; `--help` lists them. ctest's `app_edit_check` runs a short one on a simulated sound card, so the check keeps working; there the timing is only informational.
 
 ## The engine's own code
 
