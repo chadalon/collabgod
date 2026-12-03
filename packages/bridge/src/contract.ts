@@ -19,7 +19,7 @@
 
 import { type Infer, type ObjectSchema, t } from './schema';
 
-export const contractVersion = 3;
+export const contractVersion = 4;
 
 /**
  * Behind the page, in the web view and the window, so nothing flashes white before the
@@ -193,7 +193,7 @@ export const ProbeCommand = t.object(
 // ---------------------------------------------------------------------------- the engine projection
 //
 // The page projects the session onto an engine document and sends the difference as
-// these commands (#29, ADR-0022). The app carries them out on Tracktion's edit and
+// these commands (#29, ADR-0023). The app carries them out on Tracktion's edit and
 // decides nothing. Times are seconds on the edit's timeline; ids are the model's.
 // `file` is a path on this machine: it goes from the page to the app on the same
 // machine and nowhere else, never into the session or over the network (AGENTS.md).
@@ -306,6 +306,166 @@ export const EngineReadback = t.object(
   "What Tracktion's edit holds, read from Tracktion's own objects, in the page's terms",
 );
 
+export const FilePurpose = t.enum(
+  'FilePurpose',
+  ['open', 'save'],
+  'Whether the system file dialog picks a project to open or a place to save one',
+);
+
+export const FileDialog = t.object(
+  'FileDialog',
+  {
+    purpose: FilePurpose,
+    title: t.string('The dialog\'s title, such as "Save as a new project"'),
+    name: t.string('For save, the file name to suggest, without a folder; empty for open'),
+  },
+  'A system file dialog for a project file',
+);
+
+export const ChosenFile = t.object(
+  'ChosenFile',
+  {
+    chosen: t.boolean('False if the person cancelled'),
+    path: t.string('The file chosen, as this machine spells it; empty if none. It never goes into a project'),
+  },
+  'What the person picked in a file dialog',
+);
+
+export const FilePath = t.object('FilePath', { path: t.string('A file on this machine') });
+
+export const ProjectText = t.object(
+  'ProjectText',
+  {
+    text: t.string('The whole file, read as UTF-8'),
+    backupPath: t.string('The backup of the last save beside it, if there is one; empty if not'),
+  },
+  'A project file as read from disk, not yet checked. The page loads it with loadProject',
+);
+
+export const ProjectSave = t.object(
+  'ProjectSave',
+  {
+    path: t.string('Where to save'),
+    text: t.string('The whole file, from saveProject'),
+    keepOriginalOfVersion: t.integer(
+      'When the file at path was migrated from this older format version on open, the app keeps a copy of it before saving over it; 0 when it was not',
+    ),
+    restoresBackup: t.boolean(
+      'The project was opened from the backup because the file at path is damaged: the backup is left as it is instead of being replaced by the damaged file',
+    ),
+  },
+  'A project to save. The app keeps what it replaces as the backup, and writes it atomically, off the message thread',
+);
+
+export const SavedProject = t.object(
+  'SavedProject',
+  {
+    backupPath: t.string('The backup of what this save replaced; empty if nothing was replaced'),
+    originalPath: t.string('The copy kept of a file migrated on open, if one was made by this save; empty if not'),
+  },
+  'Where the app put the files beside a project it saved',
+);
+
+export const AppDataName = t.enum(
+  'AppDataName',
+  ['sampleLocations'],
+  "A file the page keeps in the app's data folder: sampleLocations is sample-locations.json, this install's sample location table",
+);
+
+export const AppDataRead = t.object('AppDataRead', { name: AppDataName });
+
+export const AppDataText = t.object(
+  'AppDataText',
+  {
+    exists: t.boolean('False if the file is not there yet, or cannot be read'),
+    text: t.string('Its text; empty if it does not exist'),
+  },
+  "A file from the app's data folder",
+);
+
+export const AppDataWrite = t.object(
+  'AppDataWrite',
+  { name: AppDataName, text: t.string('Written atomically, off the message thread') },
+  "A file to write in the app's data folder",
+);
+
+export const FileStatsRequest = t.object('FileStatsRequest', {
+  paths: t.array(t.string(), 'Files on this machine, from the sample location table'),
+});
+
+export const FileStatus = t.object(
+  'FileStatus',
+  {
+    exists: t.boolean('False if there is no file at the path'),
+    size: t.integer('Bytes; 0 if it does not exist'),
+    modifiedMs: t.number('Modification time, in milliseconds since 1970; 0 if it does not exist'),
+  },
+  'What the file system says is at a path now',
+);
+
+export const FileStats = t.object('FileStats', {
+  files: t.array(FileStatus, 'One for each path asked about, in the same order'),
+});
+
+export const NewProjectId = t.object('NewProjectId', {
+  projectId: t.string('At least 128 random bits from the system, as an opaque string'),
+});
+
+export const MembershipQuery = t.object('MembershipQuery', {
+  projectId: t.string(),
+  memberIds: t.array(t.string(), 'Every member id in the project, removed ones included'),
+});
+
+export const Membership = t.object(
+  'Membership',
+  { memberId: t.string('The member this install is in the project; empty if it is none of them') },
+  "Which of a project's members this install is, from the table in its data folder",
+);
+
+export const NewMemberRequest = t.object('NewMemberRequest', { projectId: t.string() });
+
+export const NewMember = t.object(
+  'NewMember',
+  {
+    memberId: t.string('New for every project, so one person cannot be linked across projects (#73)'),
+    verifier: t.string(
+      "SHA-256 of the member's secret, 64 lowercase hex digits. The secret stays in the app's data folder",
+    ),
+    name: t.string("A display name from this machine's user name, until first run (#70)"),
+  },
+  'This install as a new member of a project. The app has kept its id and secret, written atomically, before it answers',
+);
+
+export const MembershipShare = t.object(
+  'MembershipShare',
+  {
+    from: t.string('The project id saved as a new project'),
+    to: t.string('The new project id'),
+  },
+  'A project saved as a new one keeps its members, so this install is the same member, with the same secret, in both',
+);
+
+export const ProjectState = t.object(
+  'ProjectState',
+  {
+    title: t.string('What the window title shows, such as "Song - CollabGod"'),
+    unsaved: t.boolean('The project has changes that are not saved'),
+  },
+  'What the app needs to know about the open project: the title, and whether closing must ask first',
+);
+
+export const QuitRequest = t.object('QuitRequest', {
+  ask: t.boolean(
+    'True to quit as the close button does, asking the page first with closeRequested if there are unsaved changes; false to quit now',
+  ),
+});
+
+export const CloseRequest = t.object(
+  'CloseRequest',
+  {},
+  'The person closed the window, or quit, with unsaved changes. The page asks them, and calls quit if it should go ahead',
+);
+
 // ---------------------------------------------------------------------------- messages
 
 /** What a function takes or returns: an object, or nothing. */
@@ -314,6 +474,12 @@ type Value<S extends Shape> = S extends ObjectSchema ? Infer<S> : undefined;
 
 export interface FunctionDef<P extends Shape = Shape, R extends Shape = Shape> {
   readonly doc: string;
+  /**
+   * The app answers later, not before its handler returns: a dialog waits for a person, and
+   * a file is read or written off the message thread. The page waits for it with no time
+   * limit, and the app always answers, with an error if nothing else.
+   */
+  readonly answersLater?: true;
   readonly params: P;
   readonly result: R;
   readonly example: { readonly params: Value<P>; readonly result: Value<R> };
@@ -502,6 +668,133 @@ export const functions = {
     result: null,
     example: { params: { passed: true, checks: 24, failures: [], diagnostics: exampleDiagnostics }, result: undefined },
   }),
+  chooseProjectFile: fn({
+    doc: 'Shows the system file dialog for a project file, and answers when the person has picked one or cancelled',
+    answersLater: true,
+    params: FileDialog,
+    result: ChosenFile,
+    example: {
+      params: { purpose: 'save', title: 'Save As', name: 'Song.collabgod' },
+      result: { chosen: true, path: '/Users/chad/Music/Song.collabgod' },
+    },
+  }),
+  readProjectFile: fn({
+    doc: 'Reads a project file off the message thread, and removes temporary files that crashed saves left beside it some minutes ago',
+    answersLater: true,
+    params: FilePath,
+    result: ProjectText,
+    example: {
+      params: { path: '/Users/chad/Music/Song.collabgod' },
+      result: { text: '{"format":"collabgod.project","version":1}\n', backupPath: '' },
+    },
+  }),
+  writeProjectFile: fn({
+    doc: 'Saves a project off the message thread: keeps what it replaces as the backup, keeps the original of a migrated file, writes atomically, and removes old temporary files beside it',
+    answersLater: true,
+    params: ProjectSave,
+    result: SavedProject,
+    example: {
+      params: {
+        path: '/Users/chad/Music/Song.collabgod',
+        text: '{}\n',
+        keepOriginalOfVersion: 0,
+        restoresBackup: false,
+      },
+      result: { backupPath: '/Users/chad/Music/Song.collabgod.backup', originalPath: '' },
+    },
+  }),
+  readAppData: fn({
+    doc: "Reads a file in the app's data folder, off the message thread",
+    answersLater: true,
+    params: AppDataRead,
+    result: AppDataText,
+    example: {
+      params: { name: 'sampleLocations' },
+      result: {
+        exists: true,
+        text: '{\n  "format": "collabgod.sample-locations",\n  "version": 1,\n  "files": []\n}\n',
+      },
+    },
+  }),
+  writeAppData: fn({
+    doc: "Writes a file in the app's data folder atomically, off the message thread",
+    answersLater: true,
+    params: AppDataWrite,
+    result: null,
+    example: {
+      params: {
+        name: 'sampleLocations',
+        text: '{\n  "format": "collabgod.sample-locations",\n  "version": 1,\n  "files": []\n}\n',
+      },
+      result: undefined,
+    },
+  }),
+  statFiles: fn({
+    doc: 'Says what is at each path now, off the message thread, so the page can check its sample locations',
+    answersLater: true,
+    params: FileStatsRequest,
+    result: FileStats,
+    example: {
+      params: { paths: ['/Users/chad/Samples/kick.wav', '/Volumes/Gone/snare.wav'] },
+      result: {
+        files: [
+          { exists: true, size: 88244, modifiedMs: 1764201600000 },
+          { exists: false, size: 0, modifiedMs: 0 },
+        ],
+      },
+    },
+  }),
+  newProjectId: fn({
+    doc: 'A new random project id, for a new project or for saving one as a new project (ADR-0017, decision 8)',
+    params: null,
+    result: NewProjectId,
+    example: { params: undefined, result: { projectId: 'p-0123456789abcdef0123456789abcdef' } },
+  }),
+  findMembership: fn({
+    doc: "Says which of a project's members this install is, from its membership table",
+    params: MembershipQuery,
+    result: Membership,
+    example: {
+      params: { projectId: 'p-0123456789abcdef0123456789abcdef', memberIds: ['m-3f2a9c', 'm-77b1e0'] },
+      result: { memberId: 'm-3f2a9c' },
+    },
+  }),
+  newMember: fn({
+    doc: 'Makes this install a new member of a project: a random member id and secret, kept in its membership table before it answers',
+    answersLater: true,
+    params: NewMemberRequest,
+    result: NewMember,
+    example: {
+      params: { projectId: 'p-0123456789abcdef0123456789abcdef' },
+      result: {
+        memberId: 'm-9d4c0b7e5a1f2c3d4e5f60718293a4b5',
+        verifier: '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8',
+        name: 'Chad',
+      },
+    },
+  }),
+  shareMembership: fn({
+    doc: "Makes this install's members of one project its members of another too, for a project saved as a new one. Nothing if it is not a member",
+    answersLater: true,
+    params: MembershipShare,
+    result: null,
+    example: {
+      params: { from: 'p-0123456789abcdef0123456789abcdef', to: 'p-fedcba9876543210fedcba9876543210' },
+      result: undefined,
+    },
+  }),
+  setProjectState: fn({
+    doc: 'The open project changed: its title, or whether it has unsaved changes',
+    params: ProjectState,
+    result: null,
+    example: { params: { title: 'Song - CollabGod', unsaved: true }, result: undefined },
+  }),
+  quit: fn({
+    doc: 'Quits the app, or with ask, does what the close button does',
+    params: QuitRequest,
+    result: null,
+    example: { params: { ask: false }, result: undefined },
+  }),
 } as const;
 
 export const events = {
@@ -521,6 +814,11 @@ export const events = {
       message:
         '"Focusrite USB (Focusrite USB Audio)" (Windows Audio) is not available; playing through "Speakers (Realtek(R) Audio)" (Windows Audio) until it is back',
     },
+  }),
+  closeRequested: event({
+    doc: 'The window was closed with unsaved changes. Nothing has closed: the page asks the person, then calls quit',
+    payload: CloseRequest,
+    example: {},
   }),
 } as const;
 

@@ -13,6 +13,7 @@ namespace collabgod
 {
     class EngineHost;
     class EngineProjection;
+    class ProjectHost;
     struct AudioStatus;
 
     struct HostSettings
@@ -49,6 +50,18 @@ namespace collabgod
         void reportDiagnostics (const bridge::Diagnostics&) override;
         void selfCheckDone (const bridge::SelfCheckReport&) override;
         bridge::EngineReadback engineReadback() override;
+        void chooseProjectFile (const bridge::FileDialog&, bridge::Reply<bridge::ChosenFile>) override;
+        void readProjectFile (const bridge::FilePath&, bridge::Reply<bridge::ProjectText>) override;
+        void writeProjectFile (const bridge::ProjectSave&, bridge::Reply<bridge::SavedProject>) override;
+        void readAppData (const bridge::AppDataRead&, bridge::Reply<bridge::AppDataText>) override;
+        void writeAppData (const bridge::AppDataWrite&, bridge::Reply<void>) override;
+        void statFiles (const bridge::FileStatsRequest&, bridge::Reply<bridge::FileStats>) override;
+        bridge::NewProjectId newProjectId() override;
+        bridge::Membership findMembership (const bridge::MembershipQuery&) override;
+        void newMember (const bridge::NewMemberRequest&, bridge::Reply<bridge::NewMember>) override;
+        void shareMembership (const bridge::MembershipShare&, bridge::Reply<void>) override;
+        void setProjectState (const bridge::ProjectState&) override;
+        void quit (const bridge::QuitRequest&) override;
         void probe (const bridge::ProbeCommand&) override;
         void trackAdd (const bridge::TrackAddCommand&) override;
         void trackMove (const bridge::TrackMoveCommand&) override;
@@ -69,6 +82,29 @@ namespace collabgod
             counted and do nothing, and the readback is empty. It must outlive this host, or be
             set back to nullptr first. */
         void setProjection (EngineProjection* p) { projection = p; }
+        /** Where projects are saved and opened, and what this install keeps in its data folder, or
+            nullptr: without it (some contract tests) every project function is refused. It must
+            outlive this host, or be set back to nullptr first. */
+        void setProjects (ProjectHost*);
+
+        /** Called when the page's project changes title or saved state. */
+        std::function<void (const bridge::ProjectState&)> onProjectState;
+
+        /** Called when the page asks to quit: with true to ask first as the close button does, with
+            false to quit now. */
+        std::function<void (bool ask)> onQuit;
+
+        /** Called to send closeRequested to the page. */
+        std::function<void()> onCloseRequested;
+
+        /** Whether closing must ask the page first: it is loaded and says its project has unsaved changes. */
+        bool mustAskBeforeClosing() const { return pageReady && projectState.unsaved; }
+
+        /** The window was closed, or the app asked to quit, with unsaved changes: the page is told and
+            asks the person. It calls quit if it should go ahead. */
+        void requestClose() const;
+
+        const bridge::ProjectState& currentProjectState() const { return projectState; }
 
         /** Called with the audio status whenever it changes, once the page has said hello. */
         std::function<void (const bridge::AudioStatus&)> onAudioChanged;
@@ -80,7 +116,11 @@ namespace collabgod
         bool shouldPush() const { return pageReady && delivery == bridge::FrameDelivery::push; }
 
         /** The page is being reloaded; nothing is pushed until it says hello again. */
-        void pageUnloaded() { pageReady = false; }
+        void pageUnloaded()
+        {
+            pageReady = false;
+            projectState.unsaved = false;
+        }
 
         bridge::FrameDelivery frameDelivery() const { return delivery; }
 
@@ -112,6 +152,8 @@ namespace collabgod
         std::map<juce::String, int> calls;
         EngineHost* engine = nullptr;
         EngineProjection* projection = nullptr;
+        ProjectHost* projects = nullptr;
+        bridge::ProjectState projectState;
 
         JUCE_DECLARE_NON_COPYABLE (BridgeHost)
     };

@@ -58,13 +58,16 @@ export class HostError extends Error {
 interface Pending {
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 type ParamsArgs<N extends FunctionName> = ParamsOf<N> extends undefined ? [] : [params: ParamsOf<N>];
 
 export interface ClientOptions {
-  /** How long to wait for an answer. The app answers in under a millisecond; a stall is a bug. */
+  /**
+   * How long to wait for an answer. The app answers in under a millisecond; a stall is a bug.
+   * A function the contract marks `answersLater` (a dialog, the disk) is waited for without a limit.
+   */
   timeoutMs?: number;
 }
 
@@ -83,7 +86,7 @@ export class BridgeClient {
       if (typeof promiseId !== 'number') return;
       const entry = this.pending.get(promiseId);
       if (entry === undefined) return;
-      clearTimeout(entry.timer);
+      if (entry.timer !== undefined) clearTimeout(entry.timer);
       this.pending.delete(promiseId);
       entry.resolve(result);
     });
@@ -93,7 +96,7 @@ export class BridgeClient {
   async call<N extends FunctionName>(name: N, ...params: ParamsArgs<N>): Promise<ResultOf<N>> {
     const def = functions[name];
     if (def.params !== null) decode(def.params, params[0], `${name}.params`);
-    const answer = await this.invoke(name, params);
+    const answer = await this.invoke(name, params, def.answersLater === true ? undefined : this.timeoutMs);
     const result = unwrap(name, answer);
     if (def.result === null) {
       if (result !== undefined) throw new ContractError(`${name}.result`, 'should be nothing');
@@ -105,7 +108,7 @@ export class BridgeClient {
   /** Sends commands to the engine in one batch. Only CommandQueue should call this. */
   async sendCommands(commands: readonly Command[]): Promise<void> {
     const batch: CommandBatch = { commands };
-    unwrap(commandBatchFunction, await this.invoke(commandBatchFunction, [batch]));
+    unwrap(commandBatchFunction, await this.invoke(commandBatchFunction, [batch], this.timeoutMs));
   }
 
   /**
@@ -132,13 +135,16 @@ export class BridgeClient {
     return this.pending.size;
   }
 
-  private invoke(name: string, params: readonly unknown[]): Promise<unknown> {
+  private invoke(name: string, params: readonly unknown[], timeoutMs: number | undefined): Promise<unknown> {
     const id = this.nextId++;
     return new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new BridgeTimeoutError(name, this.timeoutMs));
-      }, this.timeoutMs);
+      const timer =
+        timeoutMs === undefined
+          ? undefined
+          : setTimeout(() => {
+              this.pending.delete(id);
+              reject(new BridgeTimeoutError(name, timeoutMs));
+            }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       this.backend.emitEvent('__juce__invoke', { name, params, resultId: id });
     });

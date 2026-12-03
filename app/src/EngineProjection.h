@@ -17,7 +17,7 @@ namespace collabgod
     class EngineHost;
 
     /**
-        The engine side of the projection (#29, ADR-0022): carries out the page's engine
+        The engine side of the projection (#29, ADR-0023): carries out the page's engine
         commands on Tracktion's edit and reads back what the edit holds.
 
         It decides nothing about the session. The page projects the session onto an engine

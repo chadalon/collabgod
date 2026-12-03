@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The engine document: what the engine should hold, in the engine's own terms (#29,
-// ADR-0022).
+// ADR-0023).
 //
 // `project` is a pure function from the session to this document, and the only code
 // that knows how the model maps onto the engine: ticks become seconds at the project's

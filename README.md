@@ -2,7 +2,7 @@
 
 A cross-platform desktop DAW where two producers edit the same session at the same time, each running their own plugins and samples locally.
 
-> **Status: Phase 1, the walking skeleton.** Phase 0's throwaway spikes tested the risky ideas and are written up in the [Phase 0 review](docs/phase-0-review.md). The first product code is the session model in [`packages/session`](packages/session). The app in `app/` opens a window with the interface in a web view, connected by a typed bridge ([`packages/bridge`](packages/bridge)). The interface draws the timeline ([`packages/interface`](packages/interface/README.md#the-timeline)), and the engine plays a projection of the session ([ADR-0022](docs/adr/0022-engine-projection.md)), but there is no way to add a clip or start playback yet. See the [milestones](../../milestones) and [issues](../../issues).
+> **Status: Phase 1, the walking skeleton.** Phase 0's throwaway spikes tested the risky ideas and are written up in the [Phase 0 review](docs/phase-0-review.md). The first product code is the session model in [`packages/session`](packages/session). The app in `app/` opens a window with the interface in a web view, connected by a typed bridge ([`packages/bridge`](packages/bridge)). The interface draws the timeline ([`packages/interface`](packages/interface/README.md#the-timeline)), and the engine plays a projection of the session ([ADR-0023](docs/adr/0023-engine-projection.md)), but there is no way to add a clip or start playback yet. See the [milestones](../../milestones) and [issues](../../issues).
 
 ## Why
 

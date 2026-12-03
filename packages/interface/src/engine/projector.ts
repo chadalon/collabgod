@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Keeps the engine a projection of the session (#29, ADR-0022). One way only: the
+// Keeps the engine a projection of the session (#29, ADR-0023). One way only: the
 // session is never read from the engine, and nothing the engine does changes it.
 //
 // - `sessionChanged` marks the projection out of date and asks for a batch. When the

@@ -163,7 +163,7 @@ Instead, each install keeps its own **sample location table**: for each content 
 3. An entry is trusted only while the file at its path still has the size and modification time it had when it was hashed. Otherwise it has changed or gone, and the entry is forgotten.
 4. A sample with no trusted entry is **missing**. The clip shows it as missing, and the project opens anyway. That is not an error.
 
-The table is a cache of what the file system says, so an unreadable one is treated as empty. How it grows into the full sample index of Phase 2 is #42.
+The table is a cache of what the file system says, so an unreadable one is treated as empty. Opening a project writes back a table whose lookups forgot entries. How it grows into the full sample index of Phase 2 is #42.
 
 ### `history`
 
@@ -181,7 +181,7 @@ Each entry is `{"opId": …, "inverse": …}`: the operation it reverses and the
 
 - **Paths of any kind**, as above.
 - **Edits the relay had not confirmed** when the file was saved. Resending them after a reconnect is Phase 2 (LOB-6).
-- **The member's secret, and which member this install is.** Both belong to the install.
+- **The member's secret, and which member this install is.** Both belong to the install, which keeps them in `memberships.json` in its data folder (see [This install's data](#this-installs-data)).
 - **Where a project came from.** A project saved as a new one does not name the one it was copied from.
 - **The log of operations.** See ADR-0017.
 - Mixer, plugins, MIDI and automation: later phases, each a new format version.
@@ -201,7 +201,37 @@ A few things about the file being replaced:
 - **A read-only file is refused** on every system, at once. POSIX would let it be replaced, since that needs only the folder to be writable.
 - **What the new file keeps**: on Linux and macOS its permissions, but not its owner, its ACLs or its extended attributes, such as Finder tags on macOS. On Windows it takes the folder's permissions. This is usual for atomic saves.
 
-A crash can leave a temporary file behind, which is never read; removing old ones is #161. `CollabGod --project-file-test` checks all of this, including links and a writer killed at random moments while it saves, twenty times over.
+### The backup of the last save
+
+Saving over a project first copies the version it replaces to **`<name>.collabgod.backup`** beside it (`Song.collabgod` keeps `Song.collabgod.backup`), then saves the project (#161). There is one backup, of the last save only: the next save replaces it. It lives as long as the project does; the app never removes it, and a person may delete it at any time.
+
+- **Never neither.** The backup is written with the same atomic write, and the project is replaced only once its backup is whole, so a crash at any moment leaves a whole project, a whole backup, or both. `CollabGod --project-file-test` kills a writer saving this way twenty times and checks both files after each kill.
+- **Opening a damaged project.** When a project will not open as `damaged` or `not-a-project` and a backup is beside it, the app says so and offers to open the backup. It never swaps one for the other without asking. A backup opened this way is shown as the project, with unsaved changes, so saving puts it back in the project's place. That first save leaves the backup as it is rather than copying the damaged file over it, so if the save fails there is still one good copy on disk; after it, saves back up as usual. Nor is the damaged file kept as the original of a migrated project.
+- **Through a link**, the backup goes beside the file the link names.
+- **Not part of the format.** A backup is an ordinary project file with another name. It is not sent with the project: a person who sends a project sends one file.
+
+### The original of a migrated file
+
+When a file was migrated on open (see [Changing the format](#changing-the-format)), the first save over it first copies it to **`<name>.version-<N>.collabgod`** beside it, where `N` is the version it was in: `Song.collabgod` saved in version 1 keeps `Song.version-1.collabgod`, which an app of that version still opens. A copy already there is never replaced. Saving the migrated project somewhere else leaves the file it came from as it was, so nothing needs keeping.
+
+### Temporary files left by a crash
+
+A crash in the middle of a save leaves its temporary file, `.<name>.<random>.tmp`, which is never read. Opening or saving a project removes those beside it (and beside its backup) that were last changed more than ten minutes ago (`staleTemporaryAge` in `app/src/ProjectFile.h`). A newer one is left alone, since a second copy of the app may be saving it right now.
+
+### Saving off the message thread
+
+The app writes projects, their backups and its own tables on a thread of its own, one write at a time, so the interface never freezes on a flush or on Windows' rename retries (#161). Quitting waits for every write already given, queued ones included, for up to 30 seconds.
+
+## This install's data
+
+Beside the projects, each install keeps two files of its own in its data folder (`%APPDATA%\CollabGod` on Windows, `~/Library/CollabGod` on macOS, `~/.config/CollabGod` on Linux), each written atomically and never in a project:
+
+| File | Holds |
+| --- | --- |
+| `memberships.json` | For each `projectId`, the members this install is in that project, each with its secret: 256 random bits from the system, as hex. A project's `verifier` is the SHA-256 of the secret's bytes. A project saved as a new one is listed under both ids with the same member and secret. Kept by `Memberships` in `app/src/Memberships.cpp` |
+| `sample-locations.json` | Where each sample is on this machine (see [Samples](#samples)) |
+
+Opening a project looks up which of its members this install is. If it is none of them (someone else's project, or the install lost this file), the project opens all the same, and the install joins it as a new member on its first edit ([ADR-0022](adr/0022-project-file-opens-for-anyone.md)). Neither file is a contract between versions as the project file is: an unreadable one is treated as empty. A `memberships.json` that cannot be read is never written over, since it holds secrets: it is moved aside as `memberships.unreadable-<time>.json` first, and one written by a newer version of the app is left where it is, and this install cannot join projects until that version runs again.
 
 ## Reading
 
@@ -214,7 +244,7 @@ A crash can leave a temporary file behind, which is never read; removing old one
 | `unsupported-version` | An old version with no migration |
 | `damaged` | A field is missing, unknown or out of range, or the objects break a rule, such as a clip on a track that does not exist |
 
-A byte order mark and CRLF line endings are accepted, in case another tool rewrote the file.
+A byte order mark and CRLF line endings are accepted, in case another tool rewrote the file. The app refuses to read a file larger than 512 MB (`largestProjectFile` in `app/src/ProjectFile.h`), far beyond any real project, so opening a huge file by mistake fails with a reason instead of filling memory.
 
 ## Changing the format
 

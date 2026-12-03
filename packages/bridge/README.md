@@ -6,7 +6,7 @@ The contract between the interface (TypeScript, in the web view) and the app (C+
 
 | Kind | Direction | How |
 | --- | --- | --- |
-| Function | page → app → page | `client.call('ping', { sentAtMs })` returns a promise of the answer. The app answers in an envelope, `{ ok, result }` or `{ ok, error }`, which the client unwraps: a refusal becomes a `HostError` with the app's reason |
+| Function | page → app → page | `client.call('ping', { sentAtMs })` returns a promise of the answer. The app answers in an envelope, `{ ok, result }` or `{ ok, error }`, which the client unwraps: a refusal becomes a `HostError` with the app's reason. A function marked `answersLater` (see below) is answered when the app has the answer |
 | Event | app → page | The app calls the generated `bridge::emitFrame (browser, frame)`; the page listens with `client.on('frame', fn, onError)` |
 | Command | page → engine | `queue.push('probe', { id })`. `CommandQueue` sends everything queued in a display frame as one call to the reserved function `commands`, on the next animation frame, or after 100 ms if the page draws no frames. There is no other way to send a command (engine-projection finding 6) |
 
@@ -14,9 +14,13 @@ The contract between the interface (TypeScript, in the web view) and the app (C+
 
 Every value is checked against the contract where it arrives, on both sides: the page checks arguments before sending and answers and events as they come; the app checks arguments before its handler runs. Every field is required and unknown fields are refused. Numbers must be finite and integers whole and within JavaScript's safe range.
 
+## Functions that answer later
+
+Most functions are answered before their handler returns, in well under a millisecond, and the client gives up after 5 seconds. A function marked `answersLater: true` waits for a person (a file dialog) or for the disk, which never happens on the message thread (#161). Its C++ handler takes a `bridge::Reply<Result>` instead of returning, keeps a copy, and calls it on the message thread when it has the answer, or `reply.fail (reason)`. Only the first answer counts, and if every copy of a reply is destroyed unanswered the page gets an error, so it never waits for ever. A handler that throws before replying answers with the error. The client waits for these with no time limit.
+
 ## The messages
 
-The contract file is the reference: each message has a doc comment and an example. Contract version 3:
+The contract file is the reference: each message has a doc comment and an example. Contract version 4:
 
 | Message | Kind | Takes | Gives |
 | --- | --- | --- | --- |
@@ -30,14 +34,26 @@ The contract file is the reference: each message has a doc comment and an exampl
 | `reportDiagnostics` | function | `Diagnostics` | nothing; the app keeps the latest and logs it |
 | `engineReadback` | function | nothing | `EngineReadback`: the tracks and clips Tracktion's edit holds, read from its own objects, and the engine side's counts and timings (#29) |
 | `selfCheckDone` | function | `SelfCheckReport` | nothing; ends `--bridge-check` |
+| `chooseProjectFile` | function, later | `FileDialog` | `ChosenFile`: the system's open or save dialog for a project; `chosen` is false if the person cancelled |
+| `readProjectFile` | function, later | `FilePath` | `ProjectText`: the file's text and the backup beside it, if any. Removes old temporary files left by crashed saves |
+| `writeProjectFile` | function, later | `ProjectSave` | `SavedProject`: saves atomically, keeping what it replaced as the backup, and the original of a migrated file (`docs/project-format.md`, "Writing") |
+| `readAppData`, `writeAppData` | function, later | `AppDataRead`, `AppDataWrite` | the sample location table, `sample-locations.json`, in the app's data folder, written atomically |
+| `statFiles` | function, later | `FileStatsRequest` | `FileStats`: whether each path holds a file, its size and modification time, for the sample location table |
+| `newProjectId` | function | nothing | `NewProjectId`: 128 random bits from the system (ADR-0017, decision 8) |
+| `findMembership` | function | `MembershipQuery` | `Membership`: which of a project's members this install is, from its membership table; empty if none |
+| `newMember` | function, later | `NewMemberRequest` | `NewMember`: a new member id, the verifier of a new secret, and a display name. The secret is kept in the app's data folder before it answers, and never crosses the bridge |
+| `shareMembership` | function, later | `MembershipShare` | nothing; this install is the same member of a project saved as a new one |
+| `setProjectState` | function | `ProjectState` | nothing; sets the window title, and whether closing must ask first |
+| `quit` | function | `QuitRequest` | nothing; quits, or with `ask`, does what the close button does |
 | `frame` | event | | `Frame`, on every display refresh while delivery is push. Carries the late audio callback count |
 | `audioChanged` | event | | `AudioStatus`, when the output changes: chosen, unplugged, back, or the engine settled |
+| `closeRequested` | event | | `CloseRequest`, when the window is closed or the app quit with unsaved changes. Nothing has closed: the page asks the person, then calls `quit` |
 | `probe` | command | `ProbeCommand` | nothing; the next frame's `lastProbe` shows it was carried out |
 | `trackAdd`, `trackMove`, `trackRemove` | command | the track's id, and the track it goes after | nothing; a track refused (an id taken, a track that is not there) throws and ends the batch |
 | `clipAdd`, `clipSet`, `clipRemove` | command | a clip's values in seconds and decibels, and for `clipAdd` its sample's hash and file on this machine | nothing; `clipSet` writes every value at once |
 | `engineReset` | command | why | nothing; removes everything the page made, so the page can send it all again |
 
-The engine commands are how the page keeps the engine a projection of the session ([ADR-0022](../../docs/adr/0022-engine-projection.md)); the page's side is `packages/interface/src/engine`. The app carries them out in `app/src/EngineProjection.cpp` and decides nothing. The app's `Handlers` has `beginCommandBatch` and `endCommandBatch` around every batch, even one a command threw out of, because Tracktion rebuilds its playback graph once per batch.
+The engine commands are how the page keeps the engine a projection of the session ([ADR-0023](../../docs/adr/0023-engine-projection.md)); the page's side is `packages/interface/src/engine`. The app carries them out in `app/src/EngineProjection.cpp` and decides nothing. The app's `Handlers` has `beginCommandBatch` and `endCommandBatch` around every batch, even one a command threw out of, because Tracktion rebuilds its playback graph once per batch.
 
 ## Changing the contract
 
@@ -52,7 +68,7 @@ The contract tests on both sides loop over the contract, so the new message's ex
 
 `node build.mjs` (run by `npm run build`) writes two headers to `dist/cpp/`, which the app's CMake build includes. They are never committed.
 
-- `BridgeContract.h`: an enum class per enum, a struct per object, their JSON codecs, the `Handlers` interface the app implements (one pure virtual function per function and command), `dispatch`, `withHandlers` to register them with the web view, and an `emit` function per event. The hand-written half of the codec is [`app/src/BridgeCodec.h`](../../app/src/BridgeCodec.h).
+- `BridgeContract.h`: an enum class per enum, a struct per object, their JSON codecs, the `Handlers` interface the app implements (one pure virtual function per function and command), `dispatch`, `withHandlers` to register them with the web view, and an `emit` function per event. The hand-written half of the codec, with `Reply`, is [`app/src/BridgeCodec.h`](../../app/src/BridgeCodec.h).
 - `BridgeContractExamples.h`: every example, for the app's contract tests (`CollabGod --bridge-test`).
 
 ## Commands
@@ -67,4 +83,4 @@ Run them from the repository root with `-w @collabgod/bridge`, or use the root `
 
 ## Testing without the app
 
-`FakeHost` answers every function with the contract's example, or with a handler you give it, and records every call and batch. The interface's tests use it.
+`FakeHost` answers every function with the contract's example, or with a handler you give it, and records every call and batch. A handler may return a promise, as the app answers a function marked `answersLater`. The interface's tests use it.

@@ -14,7 +14,9 @@
 #include <JuceHeader.h>
 
 #include <cmath>
+#include <functional>
 #include <initializer_list>
+#include <memory>
 #include <vector>
 
 namespace collabgod::bridge
@@ -205,6 +207,75 @@ namespace collabgod::bridge
         object->setProperty ("error", error);
         return juce::var (object);
     }
+
+    /** Takes the envelope that answers a call. */
+    using Done = std::function<void (const juce::var& answer)>;
+
+    /** What a Reply shares between its copies: the answer goes once, and is never lost. */
+    class ReplyState
+    {
+    public:
+        ReplyState (juce::String functionName, Done doneFn) : name (std::move (functionName)), done (std::move (doneFn))
+        {
+        }
+
+        ~ReplyState()
+        {
+            // Every copy is gone and nothing answered: the page would wait for ever.
+            if (! answered && done)
+                done (failure (name + " was dropped by the app without an answer"));
+        }
+
+        void answer (const juce::var& envelope)
+        {
+            if (answered)
+                return;
+            answered = true;
+            if (done)
+                done (envelope);
+        }
+
+        bool hasAnswered() const { return answered; }
+
+    private:
+        const juce::String name;
+        const Done done;
+        bool answered = false;
+
+        JUCE_DECLARE_NON_COPYABLE (ReplyState)
+    };
+
+    /** The answer to a function the contract marks `answersLater`: the handler keeps a copy and calls
+        it when it has the answer, or `fail` with a reason. Only the first answer counts, and if every
+        copy is destroyed unanswered the page gets an error, so it never waits for ever. Call it on the
+        message thread. */
+    template<typename Result>
+    class Reply
+    {
+    public:
+        Reply (const juce::String& name, Done done) : state (std::make_shared<ReplyState> (name, std::move (done))) {}
+
+        void operator() (const Result& result) const { state->answer (success (write (result))); }
+        void fail (const juce::String& error) const { state->answer (failure (error)); }
+        bool hasAnswered() const { return state->hasAnswered(); }
+
+    private:
+        std::shared_ptr<ReplyState> state;
+    };
+
+    template<>
+    class Reply<void>
+    {
+    public:
+        Reply (const juce::String& name, Done done) : state (std::make_shared<ReplyState> (name, std::move (done))) {}
+
+        void operator()() const { state->answer (success()); }
+        void fail (const juce::String& error) const { state->answer (failure (error)); }
+        bool hasAnswered() const { return state->hasAnswered(); }
+
+    private:
+        std::shared_ptr<ReplyState> state;
+    };
 
     /** Whether two JSON values are the same: numbers by value, objects by their fields in any order. */
     inline bool sameJson (const juce::var& a, const juce::var& b)

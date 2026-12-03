@@ -13,6 +13,7 @@
 #include "BridgeHost.h"
 #include "EngineHost.h"
 #include "Log.h"
+#include "ProjectHost.h"
 #include "SimulatedAudio.h"
 #include "UiFiles.h"
 
@@ -138,6 +139,17 @@ namespace collabgod
         {
             BridgeHost host ({});
 
+            // Project functions work on real files, in a folder of their own, with the disk work done at once.
+            struct Folder
+            {
+                const juce::File file = juce::File::createTempFile ("collabgod-bridge-test");
+                Folder() { file.getChildFile ("projects").createDirectory(); }
+                ~Folder() { file.deleteRecursively(); }
+            } folder;
+            ProjectHost projects (folder.file.getChildFile ("data"), immediately(),
+                                  fixedFileDialogs (folder.file.getChildFile ("projects")));
+            host.setProjects (&projects);
+
             for (const auto* name : bridge::functionNames)
             {
                 const auto* params = findExample ("function", name, "params");
@@ -148,22 +160,34 @@ namespace collabgod
                     args.add (parse (params->json));
 
                 const auto answer = bridge::dispatch (host, name, args);
-                const bool ok = r.expect (static_cast<bool> (answer["ok"]),
-                                          juce::String (name) + " answers ok: " + juce::JSON::toString (answer, true));
 
-                if (! ok)
+                // The examples name files on Chad's Mac, which are not here: the app refuses those with a
+                // reason, but not over their arguments.
+                const auto namesAFile =
+                    juce::String (name) == "readProjectFile" || juce::String (name) == "writeProjectFile";
+                if (namesAFile)
+                    r.expect (static_cast<bool> (answer["ok"])
+                                  || (answer["error"].toString().isNotEmpty()
+                                      && ! answer["error"].toString().contains (".params")),
+                              juce::String (name) + " answers, or refuses a file that is not here with a reason: "
+                                  + juce::JSON::toString (answer, true));
+                else if (! r.expect (static_cast<bool> (answer["ok"]),
+                                     juce::String (name) + " answers ok: " + juce::JSON::toString (answer, true)))
                     continue;
 
-                if (result == nullptr)
+                if (static_cast<bool> (answer["ok"]) && result == nullptr)
                 {
                     r.expect (! answer.hasProperty ("result"), juce::String (name) + " returns nothing");
                     continue;
                 }
 
-                juce::var out;
-                juce::String error;
-                r.expect (ex::roundTrip (result->type, answer["result"], out, error),
-                          juce::String (name) + "'s answer matches the contract: " + error);
+                if (static_cast<bool> (answer["ok"]))
+                {
+                    juce::var out;
+                    juce::String error;
+                    r.expect (ex::roundTrip (result->type, answer["result"], out, error),
+                              juce::String (name) + "'s answer matches the contract: " + error);
+                }
 
                 // Wrong arguments are refused with a reason, and the handler is not called.
                 if (params != nullptr)

@@ -1,4 +1,4 @@
-# ADR-0022: The page projects the session onto the engine, which fades what an edit changes while it sounds
+# ADR-0023: The page projects the session onto the engine, which fades what an edit changes while it sounds
 
 - **Status:** Proposed
 - **Date:** 2026-12-01
