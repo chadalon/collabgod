@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -174,6 +174,20 @@ test('clang-tidy preprocesses with comments and #define lines kept', () => {
   assert.match(tidyPreprocessCommand('c++ -c a.cpp'), / -E -C -dD -o -$/);
 });
 
+test("clang-tidy's preprocessing drops the compile command's own -o, which GCC would write to", () => {
+  const tail = ' -E -C -dD -o -';
+  assert.equal(
+    tidyPreprocessCommand('/usr/bin/c++ -DX=1 -O3 -o CMakeFiles/app.dir/src/A.cpp.o -c /src/A.cpp'),
+    `/usr/bin/c++ -DX=1 -O3 -c /src/A.cpp${tail}`,
+  );
+  assert.equal(tidyPreprocessCommand('c++ -oA.cpp.o -c A.cpp'), `c++ -c A.cpp${tail}`);
+  assert.equal(tidyPreprocessCommand('c++ -c A.cpp -o "out dir/A.cpp.o"'), `c++ -c A.cpp${tail}`);
+  assert.equal(tidyPreprocessCommand("c++ -c A.cpp -o 'out dir/A.cpp.o' -g"), `c++ -c A.cpp -g${tail}`);
+  assert.equal(tidyPreprocessCommand('c++ -c A.cpp -o out\\ dir/A.cpp.o'), `c++ -c A.cpp${tail}`);
+  // Options that only begin with o, and a path that contains -o, are left alone.
+  assert.equal(tidyPreprocessCommand('c++ -I/x-o/y -fomit-frame-pointer -c A.cpp'), `c++ -I/x-o/y -fomit-frame-pointer -c A.cpp${tail}`);
+});
+
 test(
   "clang-tidy's cache key changes when only a #define's name does, as bugprone-reserved-identifier reads it",
   { skip: clang === null && 'no clang++ on the PATH' },
@@ -202,6 +216,24 @@ test(
     try {
       writeFileSync(join(folder, 'a.cpp'), 'int x;\n');
       assert.equal(await preprocessForTidy(`${gcc} -c a.cpp`, folder), null);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  "clang-tidy's preprocessing leaves a GCC build's object file alone",
+  { skip: gcc === null && 'no GCC on the PATH' },
+  async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'collabgod-tidy-gcc-object-'));
+    try {
+      writeFileSync(join(folder, 'a.cpp'), 'int x;\n');
+      const command = `${gcc} -o a.cpp.o -c a.cpp`;
+      assert.equal(spawnSync('/bin/sh', ['-c', command], { cwd: folder }).status, 0);
+      const before = readFileSync(join(folder, 'a.cpp.o'));
+      await preprocessForTidy(command, folder);
+      assert.deepEqual(readFileSync(join(folder, 'a.cpp.o')), before);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
