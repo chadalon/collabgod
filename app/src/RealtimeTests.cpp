@@ -245,7 +245,7 @@ namespace collabgod
                         while (toAudio.pop (next))
                         {
                             // The old one goes back to be deleted. The queue back is as large as
-                            // the queue in, so there is always room.
+                            // the queue in, and the test empties it while waiting, so there is room.
                             if (current != nullptr)
                                 toDelete.push (current);
                             current = next;
@@ -276,7 +276,17 @@ namespace collabgod
                 toDelete.popAll (deleteReturned);
                 std::this_thread::sleep_for (std::chrono::microseconds (200));
             }
-            pumpUntil ([&] { return swaps.load() == sent; }, 2000);
+            // Keep emptying the queue back while waiting: if the audio thread fell behind, swapping
+            // what is still in the queue in fills the queue back, and its last push below needs room.
+            // Read the count before emptying, so every push but that last one is already taken out.
+            pumpUntil (
+                [&]
+                {
+                    const auto allSwapped = swaps.load() == sent;
+                    toDelete.popAll (deleteReturned);
+                    return allSwapped;
+                },
+                2000);
             stop = true;
             audio.join();
             toDelete.popAll (deleteReturned);
