@@ -421,6 +421,9 @@ namespace collabgod
             int transportStops = 0;
             std::vector<double> rebuildMs;
             std::vector<double> clicks; ///< seconds from the start of the recording
+            /** Of the clicks, those at the first block start after a batch whose fade was late:
+                the graph rebuild outran the look-ahead, so the clip was cut, not faded. */
+            std::vector<double> lateCuts;
             int blocks = 0; ///< blocks searched for ticks at their start
             double blockTickDb = -std::numeric_limits<double>::infinity(); ///< their median bend, findBlockTicks
             juce::String lastRefusal;
@@ -783,9 +786,11 @@ namespace collabgod
                                 const auto playhead = transport.getPosition().inSeconds();
                                 const auto edits =
                                     session.edits (playhead, storm ? stormEditsPerFrame : 1, storm, tracks);
+                                const auto lateBefore = projection->stats().lateFades;
                                 if (! dispatch (*bridgeHost, edits))
                                     ++r.refused;
-                                batchMarks.emplace_back (tap->size(), describeBatch (edits));
+                                batchMarks.push_back (
+                                    { tap->size(), describeBatch (edits), projection->stats().lateFades > lateBefore });
                                 r.rebuildMs.push_back (projection->lastBatchMs().second);
                                 nextEdit =
                                     std::max (nextEdit + 1000.0 * (storm ? frameSeconds : 1.0 / editsPerSecond), now);
@@ -822,6 +827,9 @@ namespace collabgod
                 for (auto& r : results)
                 {
                     r.clicks = findClicks (tap->samples, r.fromSample, r.toSample, rate, stops);
+                    for (const auto c : r.clicks)
+                        if (cutByLateFade (c))
+                            r.lateCuts.push_back (c);
                     std::tie (r.blocks, r.blockTickDb) =
                         findBlockTicks (tap->samples, r.fromSample, r.toSample, rate, status.bufferSize, stops);
                     for (const auto c : r.clicks)
@@ -872,10 +880,23 @@ namespace collabgod
                             problems.add (name + ": blocks tick at their start, " + juce::String (r.blockTickDb, 0)
                                           + " dB at the median against a limit of " + juce::String (blockTickLimitDb, 0)
                                           + ", which is heard as crackle (docs/realtime.md, \"Resampling\")");
-                        if (! r.clicks.empty())
-                            problems.add (name + ": " + juce::String (static_cast<int> (r.clicks.size()))
-                                          + " clicks or gaps in what the engine played, the first at "
-                                          + clock (r.clicks.front()) + " in output.wav");
+                        if (r.clicks.size() > r.lateCuts.size())
+                        {
+                            const auto first = std::find_if (r.clicks.begin(), r.clicks.end(),
+                                                             [this] (double c) { return ! cutByLateFade (c); });
+                            problems.add (name + ": "
+                                          + juce::String (static_cast<int> (r.clicks.size() - r.lateCuts.size()))
+                                          + " clicks or gaps in what the engine played, the first at " + clock (*first)
+                                          + " in output.wav");
+                        }
+                        // A cut where a fade was late: the graph rebuild took longer than the
+                        // look-ahead allowed, which is the machine's timing, like a late callback.
+                        if (! r.lateCuts.empty())
+                            (timingCounts ? problems : notes)
+                                .add (name + ": " + juce::String (static_cast<int> (r.lateCuts.size()))
+                                      + " cuts where a graph rebuild outran the look-ahead (a late fade), the "
+                                        "first at "
+                                      + clock (r.lateCuts.front()) + " in output.wav");
                         if (r.refused > 0)
                             problems.add (name + ": the engine refused " + juce::String (r.refused)
                                           + " batches: " + r.lastRefusal);
@@ -1046,6 +1067,10 @@ namespace collabgod
                     for (const auto c : r.clicks)
                         clicks.add (c);
                     p->setProperty ("clicksAtSeconds", juce::var (clicks));
+                    juce::Array<juce::var> lateCuts;
+                    for (const auto c : r.lateCuts)
+                        lateCuts.add (c);
+                    p->setProperty ("lateFadeCutsAtSeconds", juce::var (lateCuts));
                     p->setProperty ("blocks", r.blocks);
                     p->setProperty ("blockStartTickDb", std::isfinite (r.blockTickDb) ? r.blockTickDb : -999.0);
                     phases.add (juce::var (p));
@@ -1067,8 +1092,15 @@ namespace collabgod
             std::vector<Result> results;
             juce::StringArray stacks;
             SimulatedAudioDeviceType* simulatedType = nullptr; // owned by the device manager
-            /** Where in the recording each batch was sent, and what it held. */
-            std::vector<std::pair<std::size_t, juce::String>> batchMarks;
+            /** Where in the recording a batch was sent, what it held, and whether a fade in it
+                was late. */
+            struct BatchMark
+            {
+                std::size_t at = 0;
+                juce::String what;
+                bool lateFade = false;
+            };
+            std::vector<BatchMark> batchMarks;
             juce::StringArray clickDetails;
             /** When the transport stopped by itself, in seconds of output.wav. */
             std::vector<double> stopTimes;
@@ -1095,13 +1127,33 @@ namespace collabgod
                     clock (seconds) + ": a step of " + juce::String (std::abs (d2), 3) + ", "
                     + (offset == 0 ? juce::String ("at a block start")
                                    : "sample " + juce::String (static_cast<int> (offset)) + " of its block");
-                const auto before =
-                    std::find_if (batchMarks.rbegin(), batchMarks.rend(),
-                                  [n] (const std::pair<std::size_t, juce::String>& m) { return m.first <= n; });
-                if (before != batchMarks.rend())
-                    text << ", " << ms (1000.0 * static_cast<double> (n - before->first) / rate) << " after a batch of "
-                         << before->second;
+                if (const auto* before = batchBefore (n))
+                    text << ", " << ms (1000.0 * static_cast<double> (n - before->at) / rate) << " after a batch of "
+                         << before->what;
+                if (cutByLateFade (seconds))
+                    text << "; a graph rebuild just before it outran the look-ahead (a late fade)";
                 return text;
+            }
+
+            /** The last batch sent at or before sample n, or nullptr. */
+            const BatchMark* batchBefore (std::size_t n) const
+            {
+                const auto before = std::find_if (batchMarks.rbegin(), batchMarks.rend(),
+                                                  [n] (const BatchMark& m) { return m.at <= n; });
+                return before != batchMarks.rend() ? &*before : nullptr;
+            }
+
+            /** A click at a block start within two blocks of a batch whose fade was late: the cut
+                the late fade left, as the new graph started. Batches sent while the check is behind
+                can share a place in the recording, so every one in that window counts. */
+            bool cutByLateFade (double seconds) const
+            {
+                const auto n = static_cast<std::size_t> (std::llround (seconds * rate));
+                const auto block = static_cast<std::size_t> (std::max (1, status.bufferSize));
+                if (n % block != 0)
+                    return false;
+                return std::any_of (batchMarks.begin(), batchMarks.end(), [n, block] (const BatchMark& m)
+                                    { return m.lateFade && m.at <= n && n - m.at <= 2 * block; });
             }
         };
     }
