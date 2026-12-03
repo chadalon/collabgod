@@ -25,6 +25,9 @@ namespace collabgod
 
         Background background();
 
+        /** Waits until every piece of work given has run, or `milliseconds` have passed; true if it ran. */
+        bool waitUntilIdle (int milliseconds);
+
     private:
         juce::ThreadPool pool;
         std::shared_ptr<bool> alive;
@@ -81,6 +84,9 @@ namespace collabgod
     private:
         /** Writes the membership table as it is now, then calls `then` with how it went. */
         void saveMemberships (std::function<void (juce::Result)> then);
+
+        /** Writes the table again after a rollback, so the disk matches memory; failures are logged. */
+        void rewriteMemberships();
 
         const juce::File folder;
         const Background background;

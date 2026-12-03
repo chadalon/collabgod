@@ -234,6 +234,9 @@ export const ProjectSave = t.object(
     keepOriginalOfVersion: t.integer(
       'When the file at path was migrated from this older format version on open, the app keeps a copy of it before saving over it; 0 when it was not',
     ),
+    restoresBackup: t.boolean(
+      'The project was opened from the backup because the file at path is damaged: the backup is left as it is instead of being replaced by the damaged file',
+    ),
   },
   'A project to save. The app keeps what it replaces as the backup, and writes it atomically, off the message thread',
 );
@@ -534,7 +537,12 @@ export const functions = {
     params: ProjectSave,
     result: SavedProject,
     example: {
-      params: { path: '/Users/chad/Music/Song.collabgod', text: '{}\n', keepOriginalOfVersion: 0 },
+      params: {
+        path: '/Users/chad/Music/Song.collabgod',
+        text: '{}\n',
+        keepOriginalOfVersion: 0,
+        restoresBackup: false,
+      },
       result: { backupPath: '/Users/chad/Music/Song.collabgod.backup', originalPath: '' },
     },
   }),

@@ -63,13 +63,18 @@ namespace collabgod
         }
 
         /** Reads the table, or says why it cannot. Entries that do not make sense are left out. */
-        juce::Result readTable (const juce::var& json, std::map<juce::String, std::vector<Memberships::Entry>>& out)
+        juce::Result readTable (const juce::var& json, std::map<juce::String, std::vector<Memberships::Entry>>& out,
+                                bool& newer)
         {
+            newer = false;
             if (json["format"].toString() != Memberships::format)
                 return juce::Result::fail ("it is not a membership table");
             if (! json["version"].isInt() || static_cast<int> (json["version"]) != Memberships::version)
+            {
+                newer = json["version"].isInt() && static_cast<int> (json["version"]) > Memberships::version;
                 return juce::Result::fail ("it is version " + json["version"].toString() + ", not "
                                            + juce::String (Memberships::version));
+            }
 
             const auto* projects = json["projects"].getDynamicObject();
             if (projects == nullptr)
@@ -99,12 +104,34 @@ namespace collabgod
             return;
 
         const auto json = juce::JSON::parse (path.loadFileAsString());
-        if (const auto read = readTable (json, projects); read.failed())
+        bool newer = false;
+        const auto read = readTable (json, projects, newer);
+        if (read.wasOk())
+            return;
+
+        projects.clear();
+        problem = path.getFullPathName() + " cannot be read: " + read.getErrorMessage() + ". ";
+
+        // A newer app's table stays where that app looks for it, and this one writes nothing over it.
+        if (newer)
         {
-            projects.clear();
-            problem = path.getFullPathName() + " cannot be read, so this install starts as a new member of "
-                      + "every project: " + read.getErrorMessage();
+            refusal = "the membership table was written by a newer version of CollabGod";
+            problem += "It was written by a newer version of CollabGod, so it is left as it is and this "
+                       "install cannot join projects until that version is used again.";
+            return;
         }
+
+        // Anything else is moved aside before the first write could replace it: it holds secrets.
+        const auto stamp = juce::Time::getCurrentTime().formatted ("%Y%m%d-%H%M%S");
+        const auto aside = folder.getChildFile ("memberships.unreadable-" + stamp + ".json").getNonexistentSibling();
+        if (path.moveFileTo (aside))
+        {
+            problem += "It was kept as " + aside.getFullPathName()
+                       + ", and this install starts as a new member of every project.";
+            return;
+        }
+        refusal = "the membership table cannot be read, and cannot be moved aside to start a new one";
+        problem += "It could not be moved aside either, so this install cannot join projects.";
     }
 
     std::optional<Memberships::Entry> Memberships::find (const juce::String& projectId,
@@ -143,18 +170,22 @@ namespace collabgod
             projects.erase (found);
     }
 
-    bool Memberships::share (const juce::String& from, const juce::String& to)
+    std::vector<Memberships::Entry> Memberships::share (const juce::String& from, const juce::String& to)
     {
         const auto found = projects.find (from);
         if (found == projects.end() || from == to)
-            return false;
+            return {};
 
         const auto entries = found->second;
         auto& list = projects[to];
+        std::vector<Entry> added;
         for (const auto& entry : entries)
             if (std::find (list.begin(), list.end(), entry) == list.end())
+            {
                 list.push_back (entry);
-        return true;
+                added.push_back (entry);
+            }
+        return added;
     }
 
     juce::String Memberships::verifierOf (const Entry& entry)

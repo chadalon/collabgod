@@ -7,6 +7,8 @@
 
 #include "ProjectFile.h"
 
+#include <cstddef>
+
 #if JUCE_WINDOWS
 # include <iterator>
 # include <windows.h>
@@ -342,13 +344,15 @@ namespace collabgod
         }
     }
 
-    ProjectSaved saveProjectFile (const juce::File& target, const juce::String& text, int keepOriginalOfVersion)
+    ProjectSaved saveProjectFile (const juce::File& target, const juce::String& text, int keepOriginalOfVersion,
+                                  BackupRule backup)
     {
         const auto utf8 = text.toUTF8();
-        return saveProjectFile (target, utf8.getAddress(), utf8.sizeInBytes() - 1, keepOriginalOfVersion);
+        return saveProjectFile (target, utf8.getAddress(), utf8.sizeInBytes() - 1, keepOriginalOfVersion, backup);
     }
 
-    ProjectSaved saveProjectFile (const juce::File& target, const void* data, size_t size, int keepOriginalOfVersion)
+    ProjectSaved saveProjectFile (const juce::File& target, const void* data, size_t size, int keepOriginalOfVersion,
+                                  BackupRule backup)
     {
         ProjectSaved saved;
 
@@ -379,11 +383,14 @@ namespace collabgod
 
             // The old project stays where it is until its backup is whole: a crash in between
             // leaves two whole copies, never none.
-            const auto backup = backupFileFor (real);
-            if (saved.result = copyAtomically (real, backup); saved.result.failed())
-                return saved;
-            saved.backup = backup;
-            removeStaleTemporaries (backup, staleTemporaryAge);
+            if (backup == BackupRule::replace)
+            {
+                const auto backupFile = backupFileFor (real);
+                if (saved.result = copyAtomically (real, backupFile); saved.result.failed())
+                    return saved;
+                saved.backup = backupFile;
+                removeStaleTemporaries (backupFile, staleTemporaryAge);
+            }
         }
 
         saved.result = writeFileAtomically (real, data, size);
@@ -391,20 +398,28 @@ namespace collabgod
         return saved;
     }
 
-    juce::Result readProjectFile (const juce::File& target, juce::String& text)
+    juce::Result readProjectFile (const juce::File& target, juce::String& text, juce::int64 largest)
     {
         if (target.isDirectory())
             return juce::Result::fail (target.getFullPathName() + " is a folder, not a project file");
         if (! target.existsAsFile())
             return juce::Result::fail ("There is no file at " + target.getFullPathName());
+        if (target.getSize() > largest)
+            return juce::Result::fail (target.getFullPathName() + " is "
+                                       + juce::File::descriptionOfSizeInBytes (target.getSize())
+                                       + ", far larger than any project, so it is not opened");
 
         juce::FileInputStream in (target);
         if (in.failedToOpen())
             return juce::Result::fail ("Cannot read " + target.getFullPathName() + ": "
                                        + in.getStatus().getErrorMessage());
 
+        // At most one byte past the limit, in case the file grew since its size was read.
         juce::MemoryBlock bytes;
-        in.readIntoMemoryBlock (bytes);
+        in.readIntoMemoryBlock (bytes, static_cast<std::ptrdiff_t> (largest + 1));
+        if ((juce::int64) bytes.getSize() > largest)
+            return juce::Result::fail (target.getFullPathName()
+                                       + " is far larger than any project, so it is not opened");
         if (in.getStatus().failed())
             return juce::Result::fail ("Cannot read " + target.getFullPathName() + ": "
                                        + in.getStatus().getErrorMessage());

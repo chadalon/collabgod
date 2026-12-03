@@ -19,7 +19,23 @@ namespace collabgod
     {
         *alive = false;
         // Let every save already given finish: a person who saves and quits expects the save.
-        pool.removeAllJobs (false, 30000);
+        // removeAllJobs waits only for the job that is running and deletes the queued ones unrun,
+        // so wait for the queue to empty first.
+        if (! waitUntilIdle (30000))
+            collabgod::log ("Quit with saves still waiting after 30 seconds; they are lost");
+        pool.removeAllJobs (true, 1000);
+    }
+
+    bool BackgroundThread::waitUntilIdle (int milliseconds)
+    {
+        const auto deadline = juce::Time::getMillisecondCounter() + (juce::uint32) milliseconds;
+        while (pool.getNumJobs() > 0)
+        {
+            if (juce::Time::getMillisecondCounter() >= deadline)
+                return false;
+            juce::Thread::sleep (5);
+        }
+        return true;
     }
 
     Background BackgroundThread::background()
@@ -73,16 +89,36 @@ namespace collabgod
                 save ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting
                      : juce::FileBrowserComponent::openMode;
 
-            (*current)->launchAsync (flags | juce::FileBrowserComponent::canSelectFiles,
-                                     [current, answer, save] (const juce::FileChooser& chooser)
-                                     {
-                                         auto file = chooser.getResult();
-                                         // A name typed without the extension gets it, so the file opens again.
-                                         if (save && file != juce::File() && ! file.hasFileExtension ("collabgod"))
-                                             file = file.withFileExtension ("collabgod");
-                                         answer ({ file != juce::File(), file.getFullPathName() });
-                                         juce::MessageManager::callAsync ([current] { current->reset(); });
-                                     });
+            (*current)->launchAsync (
+                flags | juce::FileBrowserComponent::canSelectFiles,
+                [current, answer, save] (const juce::FileChooser& chooser)
+                {
+                    const auto picked = chooser.getResult();
+                    juce::MessageManager::callAsync ([current] { current->reset(); });
+
+                    // A name typed without the extension gets it, so the file opens again.
+                    auto file = picked;
+                    if (save && file != juce::File() && ! file.hasFileExtension ("collabgod"))
+                        file = file.withFileExtension ("collabgod");
+
+                    // The dialog asked about replacing the name typed, not this one: ask about this one.
+                    if (file == picked || ! file.exists())
+                    {
+                        answer ({ file != juce::File(), file.getFullPathName() });
+                        return;
+                    }
+                    const auto options = juce::MessageBoxOptions()
+                                             .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                             .withTitle ("Replace " + file.getFileName() + "?")
+                                             .withMessage (file.getFileName() + " already exists in "
+                                                           + file.getParentDirectory().getFileName()
+                                                           + ". Replacing it overwrites what it holds.")
+                                             .withButton ("Replace", 1)
+                                             .withButton ("Cancel", 0);
+                    juce::NativeMessageBox::showForOptionsAsync (
+                        options, [answer, file] (int result)
+                        { answer ({ result == 1, result == 1 ? file.getFullPathName() : juce::String() }); });
+                });
         };
     }
 
@@ -185,9 +221,11 @@ namespace collabgod
         auto saved = std::make_shared<ProjectSaved>();
         const auto file = juce::File (params.path);
         const auto version = static_cast<int> (juce::jlimit<juce::int64> (0, 1000000, params.keepOriginalOfVersion));
+        const auto backup = params.restoresBackup ? BackupRule::keep : BackupRule::replace;
 
         background (
-            [file, text = params.text, version, saved] { *saved = saveProjectFile (file, text, version); },
+            [file, text = params.text, version, backup, saved]
+            { *saved = saveProjectFile (file, text, version, backup); },
             [saved, reply, file]
             {
                 if (saved->result.failed())
@@ -293,30 +331,54 @@ namespace collabgod
                     return;
                 }
                 memberships.remove (projectId, member.memberId);
+                rewriteMemberships();
                 reply.fail ("cannot keep this install's membership: " + result.getErrorMessage());
             });
     }
 
     void ProjectHost::shareMembership (const bridge::MembershipShare& params, const bridge::Reply<void>& reply)
     {
-        if (! memberships.share (params.from, params.to))
+        const auto added = memberships.share (params.from, params.to);
+        if (added.empty())
         {
             reply();
             return;
         }
 
         saveMemberships (
-            [reply] (const juce::Result& result)
+            [this, reply, added, to = params.to] (const juce::Result& result)
             {
                 if (result.wasOk())
+                {
                     reply();
-                else
-                    reply.fail ("cannot keep this install's membership: " + result.getErrorMessage());
+                    return;
+                }
+                for (const auto& entry : added)
+                    memberships.remove (to, entry.memberId);
+                rewriteMemberships();
+                reply.fail ("cannot keep this install's membership: " + result.getErrorMessage());
+            });
+    }
+
+    void ProjectHost::rewriteMemberships()
+    {
+        // A write queued between the change and its rollback holds the change; this one, queued
+        // after both, puts the table on disk back as it is in memory, if the disk lets it.
+        saveMemberships (
+            [] (const juce::Result& result)
+            {
+                if (result.failed())
+                    collabgod::log ("The membership table could not be written back: " + result.getErrorMessage());
             });
     }
 
     void ProjectHost::saveMemberships (std::function<void (juce::Result)> then)
     {
+        if (const auto refused = memberships.refusesWrites(); refused.isNotEmpty())
+        {
+            then (juce::Result::fail (refused));
+            return;
+        }
         auto result = std::make_shared<juce::Result> (juce::Result::ok());
         background (
             [file = memberships.file(), text = memberships.text(), result]

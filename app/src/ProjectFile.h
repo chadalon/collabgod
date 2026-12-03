@@ -54,6 +54,16 @@ namespace collabgod
         over it: `Song.collabgod` gives `Song.version-1.collabgod`, which that version's app opens. */
     juce::File originalFileFor (const juce::File& project, int version);
 
+    /** What a save does with the backup. */
+    enum class BackupRule
+    {
+        /** The file being replaced becomes the backup. */
+        replace,
+        /** The backup is left as it is: the project was opened from it because the file is damaged,
+            and copying the damaged file over it would leave no good copy if the save then failed. */
+        keep,
+    };
+
     struct ProjectSaved
     {
         juce::Result result = juce::Result::ok();
@@ -68,17 +78,26 @@ namespace collabgod
 
         - if `keepOriginalOfVersion` is above 0 and no original of that version is kept yet, the file
           is copied to `originalFileFor`, so an app of that version can still open it;
-        - the file is copied to `backupFileFor`, replacing the backup there.
+        - the file is copied to `backupFileFor`, replacing the backup there, unless `backup` says
+          to keep it.
 
         Each copy and the save itself are atomic, and the project is replaced only once its backup is
         whole, so a crash at any moment leaves a whole project, a whole backup, or both. Old temporary
         files beside both are removed afterwards. Blocks on the disk: never on the message thread. */
-    ProjectSaved saveProjectFile (const juce::File& target, const juce::String& text, int keepOriginalOfVersion);
+    ProjectSaved saveProjectFile (const juce::File& target, const juce::String& text, int keepOriginalOfVersion,
+                                  BackupRule backup = BackupRule::replace);
 
     /** The same, for bytes. The crash test saves through this. */
-    ProjectSaved saveProjectFile (const juce::File& target, const void* data, size_t size, int keepOriginalOfVersion);
+    ProjectSaved saveProjectFile (const juce::File& target, const void* data, size_t size, int keepOriginalOfVersion,
+                                  BackupRule backup = BackupRule::replace);
 
-    /** Read a whole project file as UTF-8, or say in words why it cannot be read. Removes old
-        temporary files beside it. Blocks on the disk: never on the message thread. */
-    juce::Result readProjectFile (const juce::File& target, juce::String& text);
+    /** The largest file readProjectFile reads: far beyond any real project, and well inside what a
+        juce::String holds, so opening a huge file by mistake is refused instead of read whole. */
+    constexpr juce::int64 largestProjectFile = juce::int64 { 512 } * 1024 * 1024;
+
+    /** Read a whole project file as UTF-8, or say in words why it cannot be read. A file larger than
+        `largest` bytes is refused. Removes old temporary files beside it. Blocks on the disk: never on
+        the message thread. */
+    juce::Result readProjectFile (const juce::File& target, juce::String& text,
+                                  juce::int64 largest = largestProjectFile);
 }

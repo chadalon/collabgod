@@ -25,7 +25,7 @@ class MemoryApp implements ProjectApp {
   readonly files = new Map<string, string>();
   /** projectId → member ids this install is. */
   readonly table = new Map<string, string[]>();
-  readonly writes: { path: string; keepOriginalOfVersion: number }[] = [];
+  readonly writes: { path: string; keepOriginalOfVersion: number; restoresBackup: boolean }[] = [];
   readonly calls: string[] = [];
   locations: string | null = null;
   stats = new Map<string, FileStatus>();
@@ -46,14 +46,15 @@ class MemoryApp implements ProjectApp {
     const backupPath = `${path}.backup`;
     return Promise.resolve({ text, backupPath: this.files.has(backupPath) ? backupPath : '' });
   }
-  write(path: string, text: string, keepOriginalOfVersion: number) {
+  write(path: string, text: string, keepOriginalOfVersion: number, restoresBackup: boolean) {
     this.calls.push(`write ${path}`);
     if (this.failWrites) return Promise.reject(new Error(`${path} is read-only`));
-    this.writes.push({ path, keepOriginalOfVersion });
+    this.writes.push({ path, keepOriginalOfVersion, restoresBackup });
     const old = this.files.get(path);
-    if (old !== undefined) this.files.set(`${path}.backup`, old);
+    const backedUp = old !== undefined && !restoresBackup;
+    if (backedUp) this.files.set(`${path}.backup`, old);
     this.files.set(path, text);
-    return Promise.resolve({ backupPath: old === undefined ? '' : `${path}.backup`, originalPath: '' });
+    return Promise.resolve({ backupPath: backedUp ? `${path}.backup` : '', originalPath: '' });
   }
   readSampleLocations(): Promise<string | null> {
     return Promise.resolve(this.locations);
@@ -448,6 +449,17 @@ describe('opening a file that cannot be read', () => {
     expect(project.view.projectId).toBe('p-song');
     expect(project.state.path).toBe('/x/Song.collabgod');
     expect(project.unsaved).toBe(true);
+
+    // Saving over the damaged file leaves the good backup alone: a failed save keeps one good copy.
+    const backup = app.files.get('/x/Song.collabgod.backup');
+    await project.save();
+    expect(app.writes.at(-1)).toEqual({ path: '/x/Song.collabgod', keepOriginalOfVersion: 0, restoresBackup: true });
+    expect(app.files.get('/x/Song.collabgod.backup')).toBe(backup);
+    expect(project.unsaved).toBe(false);
+
+    // Once saved, the file is good again, and the next save backs it up as usual.
+    await project.save();
+    expect(app.writes.at(-1)?.restoresBackup).toBe(false);
   });
 
   it('offers the backup for a file that is not a project at all, but not for one from a newer app', async () => {
@@ -487,7 +499,22 @@ describe('a file migrated on open', () => {
     await project.openPath('/old/Song.collabgod');
     app.pick = ['/new/Song.collabgod'];
     await project.saveAs();
-    expect(app.writes).toEqual([{ path: '/new/Song.collabgod', keepOriginalOfVersion: 0 }]);
+    expect(app.writes).toEqual([{ path: '/new/Song.collabgod', keepOriginalOfVersion: 0, restoresBackup: false }]);
+  });
+
+  it('keeps no original when it was opened from its backup: the file there is the damaged one', async () => {
+    const app = new MemoryApp();
+    const person = new Person();
+    person.openBackup = true;
+    // The damaged file does not load; the backup loads as migrated from version 1.
+    const project = new ProjectController(app, person, {
+      load: (text) => (text === 'damaged' ? loadProject(text) : migratedFrom1(text)),
+    });
+    app.files.set('/old/Song.collabgod', 'damaged');
+    app.files.set('/old/Song.collabgod.backup', othersFile());
+    expect(await project.openPath('/old/Song.collabgod')).toBe(true);
+    await project.save();
+    expect(app.writes).toEqual([{ path: '/old/Song.collabgod', keepOriginalOfVersion: 0, restoresBackup: true }]);
   });
 });
 

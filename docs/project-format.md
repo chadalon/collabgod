@@ -206,7 +206,7 @@ A few things about the file being replaced:
 Saving over a project first copies the version it replaces to **`<name>.collabgod.backup`** beside it (`Song.collabgod` keeps `Song.collabgod.backup`), then saves the project (#161). There is one backup, of the last save only: the next save replaces it. It lives as long as the project does; the app never removes it, and a person may delete it at any time.
 
 - **Never neither.** The backup is written with the same atomic write, and the project is replaced only once its backup is whole, so a crash at any moment leaves a whole project, a whole backup, or both. `CollabGod --project-file-test` kills a writer saving this way twenty times and checks both files after each kill.
-- **Opening a damaged project.** When a project will not open as `damaged` or `not-a-project` and a backup is beside it, the app says so and offers to open the backup. It never swaps one for the other without asking. A backup opened this way is shown as the project, with unsaved changes, so saving puts it back in the project's place.
+- **Opening a damaged project.** When a project will not open as `damaged` or `not-a-project` and a backup is beside it, the app says so and offers to open the backup. It never swaps one for the other without asking. A backup opened this way is shown as the project, with unsaved changes, so saving puts it back in the project's place. That first save leaves the backup as it is rather than copying the damaged file over it, so if the save fails there is still one good copy on disk; after it, saves back up as usual. Nor is the damaged file kept as the original of a migrated project.
 - **Through a link**, the backup goes beside the file the link names.
 - **Not part of the format.** A backup is an ordinary project file with another name. It is not sent with the project: a person who sends a project sends one file.
 
@@ -220,7 +220,7 @@ A crash in the middle of a save leaves its temporary file, `.<name>.<random>.tmp
 
 ### Saving off the message thread
 
-The app writes projects, their backups and its own tables on a thread of its own, one write at a time, so the interface never freezes on a flush or on Windows' rename retries (#161). Quitting waits for a save already started.
+The app writes projects, their backups and its own tables on a thread of its own, one write at a time, so the interface never freezes on a flush or on Windows' rename retries (#161). Quitting waits for every write already given, queued ones included, for up to 30 seconds.
 
 ## This install's data
 
@@ -231,7 +231,7 @@ Beside the projects, each install keeps two files of its own in its data folder 
 | `memberships.json` | For each `projectId`, the members this install is in that project, each with its secret: 256 random bits from the system, as hex. A project's `verifier` is the SHA-256 of the secret's bytes. A project saved as a new one is listed under both ids with the same member and secret. Kept by `Memberships` in `app/src/Memberships.cpp` |
 | `sample-locations.json` | Where each sample is on this machine (see [Samples](#samples)) |
 
-Opening a project looks up which of its members this install is. If it is none of them (someone else's project, or the install lost this file), the project opens all the same, and the install joins it as a new member on its first edit ([ADR-0022](adr/0022-project-file-opens-for-anyone.md)). Neither file is a contract between versions as the project file is: an unreadable one is treated as empty.
+Opening a project looks up which of its members this install is. If it is none of them (someone else's project, or the install lost this file), the project opens all the same, and the install joins it as a new member on its first edit ([ADR-0022](adr/0022-project-file-opens-for-anyone.md)). Neither file is a contract between versions as the project file is: an unreadable one is treated as empty. A `memberships.json` that cannot be read is never written over, since it holds secrets: it is moved aside as `memberships.unreadable-<time>.json` first, and one written by a newer version of the app is left where it is, and this install cannot join projects until that version runs again.
 
 ## Reading
 
@@ -244,7 +244,7 @@ Opening a project looks up which of its members this install is. If it is none o
 | `unsupported-version` | An old version with no migration |
 | `damaged` | A field is missing, unknown or out of range, or the objects break a rule, such as a clip on a track that does not exist |
 
-A byte order mark and CRLF line endings are accepted, in case another tool rewrote the file.
+A byte order mark and CRLF line endings are accepted, in case another tool rewrote the file. The app refuses to read a file larger than 512 MB (`largestProjectFile` in `app/src/ProjectFile.h`), far beyond any real project, so opening a huge file by mistake fails with a reason instead of filling memory.
 
 ## Changing the format
 

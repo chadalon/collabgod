@@ -21,6 +21,7 @@
 #include "ProjectFile.h"
 #include "ProjectHost.h"
 
+#include <atomic>
 #include <iostream>
 
 #if ! JUCE_WINDOWS
@@ -272,6 +273,16 @@ namespace collabgod
             results.expect (temporariesBeside (target) == 0 && temporariesBeside (backup) == 0,
                             "and no temporary file is left");
 
+            // A project opened from its backup because the file is damaged: saving over the damaged
+            // file leaves the good backup, so a failed save cannot leave two damaged copies.
+            target.replaceWithText ("damaged");
+            saved = saveProjectFile (target, "restored\n", 0, BackupRule::keep);
+            results.expect (saved.result.wasOk() && saved.backup == juce::File() && contentsOf (target) == "restored\n"
+                                && contentsOf (backup) == "two\n",
+                            "a save that restores from the backup leaves the backup as it was");
+            saveProjectFile (target, "after\n", 0);
+            results.expect (contentsOf (backup) == "restored\n", "and the next save backs up as usual");
+
             // Through a link, the backup goes beside the file the link names.
             const auto realFolder = folder.getChildFile ("backup-real");
             const auto linkFolder = folder.getChildFile ("backup-links");
@@ -388,6 +399,10 @@ namespace collabgod
             writeFileAtomically (target, written);
             results.expect (readProjectFile (target, text).wasOk() && text == written, "a project is read as UTF-8");
 
+            const auto tooLarge = readProjectFile (target, text, 4);
+            results.expect (tooLarge.failed() && tooLarge.getErrorMessage().contains ("larger than any project"),
+                            "a file larger than the limit is refused, not read whole: " + tooLarge.getErrorMessage());
+
             const char notText[] = { '\xff', '\xfe', 'x', '\0', 'y' };
             target.replaceWithData (notText, sizeof (notText));
             results.expect (readProjectFile (target, text).wasOk(),
@@ -437,9 +452,10 @@ namespace collabgod
             results.expect (table.find (a, { mine.memberId }) == mine && table.find (a, { second.memberId }) == second,
                             "two members of one project, as after copies drifted apart, are both found");
 
-            results.expect (table.share (a, "p-copy") && table.find ("p-copy", { mine.memberId }) == mine,
+            results.expect (table.share (a, "p-copy").size() == 2 && table.find ("p-copy", { mine.memberId }) == mine,
                             "a project saved as a new one keeps the same member and secret");
-            results.expect (! table.share ("p-never", "p-copy2"), "sharing a project it is not in does nothing");
+            results.expect (table.share (a, "p-copy").empty(), "sharing again adds nothing");
+            results.expect (table.share ("p-never", "p-copy2").empty(), "sharing a project it is not in does nothing");
 
             table.remove (b, again.memberId);
             results.expect (! table.find (b, { again.memberId }).has_value(), "an entry can be taken out again");
@@ -451,10 +467,25 @@ namespace collabgod
             results.expect (reread.find (a, { second.memberId }) == second, "and finds the same members");
             results.expect (! table.text().contains (verifier), "the table holds secrets, not verifiers");
 
+            const auto good = table.text();
             table.file().replaceWithText ("{ not json");
             Memberships damaged (data, problem);
             results.expect (problem.isNotEmpty() && ! damaged.find (a, { mine.memberId }).has_value(),
                             "an unreadable table is empty, and says why for the log: " + problem);
+            const auto kept = data.findChildFiles (juce::File::findFiles, false, "memberships.unreadable-*.json");
+            results.expect (kept.size() == 1 && kept[0].loadFileAsString() == "{ not json" && ! table.file().exists()
+                                && damaged.refusesWrites().isEmpty(),
+                            "and is moved aside before anything can be written over it, secrets and all");
+            for (const auto& f : kept)
+                f.deleteFile();
+
+            const auto newer = good.replace ("\"version\":1", "\"version\":2");
+            table.file().replaceWithText (newer, false, false, "\n");
+            Memberships fromNewer (data, problem);
+            results.expect (problem.contains ("newer version") && fromNewer.refusesWrites().isNotEmpty()
+                                && table.file().loadFileAsString() == newer,
+                            "a newer app's table is left where it is, and refuses writes: " + problem);
+            table.file().deleteFile();
         }
 
         /** Answers one call through the bridge, as the web view does, with work done at once. */
@@ -539,8 +570,8 @@ namespace collabgod
             const auto save = [&] (const juce::String& text, int version)
             {
                 return call (host, "writeProjectFile",
-                             "{\"path\":" + quoted (path) + ",\"text\":" + quoted (text)
-                                 + ",\"keepOriginalOfVersion\":" + juce::String (version) + "}");
+                             "{\"path\":" + quoted (path) + ",\"text\":" + quoted (text) + ",\"keepOriginalOfVersion\":"
+                                 + juce::String (version) + ",\"restoresBackup\":false}");
             };
             auto written = save ("first\n", 0);
             results.expect (static_cast<bool> (written["ok"]) && written["result"]["backupPath"].toString().isEmpty(),
@@ -627,6 +658,36 @@ namespace collabgod
                                 .isEmpty(),
                             "and is not kept in memory either");
             blocked.deleteFile();
+
+            // A table from a newer app: never written over, so joining is refused with the reason.
+            const auto newerData = folder.getChildFile ("newer data");
+            newerData.createDirectory();
+            const auto newerTable = newerData.getChildFile (Memberships::fileName);
+            const juce::String newer (R"({"format":"collabgod.memberships","version":2,"projects":{}})");
+            newerTable.replaceWithText (newer);
+            ProjectHost newerProjects (newerData, immediately(), fixedFileDialogs (folder));
+            BridgeHost newerHost ({});
+            newerHost.setProjects (&newerProjects);
+            const auto refusedNewer = call (newerHost, "newMember", R"({"projectId":"p-1"})");
+            results.expect (
+                ! static_cast<bool> (refusedNewer["ok"]) && refusedNewer["error"].toString().contains ("newer version")
+                    && newerTable.loadFileAsString() == newer,
+                "a newer app's table refuses a new member and is left as it was: " + refusedNewer["error"].toString());
+        }
+
+        /** Every piece of work given runs before the worker goes, not only the one running (#161). */
+        void backgroundAtQuit (Results& results)
+        {
+            std::atomic<int> ran { 0 };
+            {
+                BackgroundThread thread;
+                auto background = thread.background();
+                background ([] { juce::Thread::sleep (200); }, [] {});
+                for (int i = 0; i < 3; ++i)
+                    background ([&ran] { ++ran; }, [] {});
+            }
+            results.expect (ran == 3,
+                            "work queued behind a slow save still runs at quit: " + juce::String (ran.load()));
         }
 
         void crashes (Results& results, const juce::File& folder)
@@ -737,6 +798,7 @@ namespace collabgod
         memberships (results, folder);
         projectFunctions (results, folder);
         unwritableTable (results, folder);
+        backgroundAtQuit (results);
         crashes (results, folder);
 
         folder.deleteRecursively();

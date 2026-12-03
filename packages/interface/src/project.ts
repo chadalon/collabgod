@@ -56,10 +56,13 @@ export interface ProjectApp {
   /** The system file dialog. Null if the person cancelled. */
   chooseFile(purpose: 'open' | 'save', title: string, name: string): Promise<string | null>;
   read(path: string): Promise<{ readonly text: string; readonly backupPath: string }>;
+  /** `restoresBackup`: the project was opened from the backup because the file at `path` is damaged,
+   * so the app leaves the backup as it is instead of putting the damaged file over it. */
   write(
     path: string,
     text: string,
     keepOriginalOfVersion: number,
+    restoresBackup: boolean,
   ): Promise<{ readonly backupPath: string; readonly originalPath: string }>;
   readSampleLocations(): Promise<string | null>;
   writeSampleLocations(text: string): Promise<void>;
@@ -270,7 +273,7 @@ export class ProjectController {
       const project = asNewProject(this.currentProject(), projectId);
       // Before the file exists, so this install is never a stranger to it.
       await this.app.shareMembership(before, projectId);
-      if (!(await this.write(path, project, 0))) return false;
+      if (!(await this.write(path, project, 0, false))) return false;
 
       this.adopt(project, path, this.member ?? VIEWER);
       this.report('info', `Saved as a new project, ${projectId}, from ${before}`);
@@ -355,17 +358,25 @@ export class ProjectController {
   private async saveNow(): Promise<boolean> {
     if (this.path === null) return this.saveTo('Save');
     if (this.ownProject) await this.join();
+    return this.write(this.path, this.currentProject(), ...this.overSamePath());
+  }
+
+  /** What a save over the file this project was opened from keeps beside it. */
+  private overSamePath(): [keepOriginalOfVersion: number, restoresBackup: boolean] {
+    // Opened from the backup: the file there is damaged, so it is neither the original of a
+    // migrated file nor a backup worth keeping, and the good backup stays.
+    if (this.fromBackup) return [0, true];
     // A file migrated on open keeps its original, the first time it is saved over.
-    return this.write(this.path, this.currentProject(), this.migratedFrom ?? 0);
+    return [this.migratedFrom ?? 0, false];
   }
 
   private async saveTo(title: string): Promise<boolean> {
     const path = await this.app.chooseFile('save', title, `${this.name}${PROJECT_EXTENSION}`);
     if (path === null) return false;
     if (this.ownProject) await this.join();
-    // A different file: the migrated original, if any, stays where it was, untouched.
-    const keep = path === this.path ? (this.migratedFrom ?? 0) : 0;
-    if (!(await this.write(path, this.currentProject(), keep))) return false;
+    // A different file: the migrated original and the backup, if any, stay where they were, untouched.
+    const [keep, restores] = path === this.path ? this.overSamePath() : [0, false];
+    if (!(await this.write(path, this.currentProject(), keep, restores))) return false;
     this.path = path;
     this.name = projectName(path);
     await this.changed();
@@ -377,11 +388,16 @@ export class ProjectController {
   }
 
   /** Writes `project` to `path`. On success the project counts as saved as of when it was taken. */
-  private async write(path: string, project: Project, keepOriginalOfVersion: number): Promise<boolean> {
+  private async write(
+    path: string,
+    project: Project,
+    keepOriginalOfVersion: number,
+    restoresBackup: boolean,
+  ): Promise<boolean> {
     const editsSaved = this.edits;
     const text = saveProject(project);
     try {
-      const saved = await this.app.write(path, text, keepOriginalOfVersion);
+      const saved = await this.app.write(path, text, keepOriginalOfVersion, restoresBackup);
       if (saved.originalPath !== '')
         this.report('info', `Kept the original of a migrated project as ${saved.originalPath}`);
     } catch (e) {
@@ -585,7 +601,8 @@ export function bridgeProjectApp(call: BridgeClient['call']): ProjectApp {
       return chosen.chosen ? chosen.path : null;
     },
     read: (path) => call('readProjectFile', { path }),
-    write: (path, text, keepOriginalOfVersion) => call('writeProjectFile', { path, text, keepOriginalOfVersion }),
+    write: (path, text, keepOriginalOfVersion, restoresBackup) =>
+      call('writeProjectFile', { path, text, keepOriginalOfVersion, restoresBackup }),
     readSampleLocations: async () => {
       const file = await call('readAppData', { name: 'sampleLocations' });
       return file.exists ? file.text : null;

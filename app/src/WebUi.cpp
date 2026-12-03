@@ -41,6 +41,7 @@ namespace collabgod
 
     WebUi::~WebUi()
     {
+        *pageOpen = false;
         host.onAudioChanged = nullptr;
         host.onCloseRequested = nullptr;
         stopTimer();
@@ -82,7 +83,7 @@ namespace collabgod
                         return std::nullopt;
                     });
 
-        return bridge::withHandlers (options, host);
+        return bridge::withHandlers (options, host, pageOpen);
     }
 
     void WebUi::paint (juce::Graphics& g)
