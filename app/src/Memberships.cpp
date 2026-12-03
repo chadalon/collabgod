@@ -7,8 +7,13 @@
 #include <stdexcept>
 
 #if JUCE_WINDOWS
-# include <bcrypt.h>
+# ifndef NOMINMAX
+#  define NOMINMAX
+# endif
 # include <windows.h>
+
+// After windows.h, which defines the types bcrypt.h uses; a separate block so sorting keeps it there.
+# include <bcrypt.h>
 #else
 # include <unistd.h>
 # if JUCE_MAC
