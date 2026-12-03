@@ -917,6 +917,76 @@ namespace collabgod
             }
         }
 
+        /** The largest second difference in a recording from `from` on: a tone's own is tiny, a
+            tick is not. */
+        float largestCurve (const juce::AudioBuffer<float>& b, int from)
+        {
+            float most = 0.0f;
+            for (int i = std::max (2, from); i < b.getNumSamples(); ++i)
+                most = std::max (
+                    most, std::abs (b.getSample (0, i) - 2.0f * b.getSample (0, i - 1) + b.getSample (0, i - 2)));
+            return most;
+        }
+
+        /**
+            A 44.1 kHz file on a 48 kHz device plays without a tick on every block. Tracktion's
+            Lagrange resampler, its default, starts each block a fraction of a frame from where the
+            last ended; the MacBook heard it as crackle all through #29's edit check, with no edit
+            near. The projection gives a clip whose file is resampled the sinc one, and changes it
+            when the device's rate changes.
+        */
+        void testResampledClips (Results& r)
+        {
+            say ("A clip whose file is at another rate than the device plays without a tick on every block");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            const auto tone = fileJson (writeTone (temp.folder.getChildFile ("tone.wav"), 220.0, 4.0, 0.25f));
+            const auto hash = juce::String::repeatedString ("d", 64);
+            const auto toRate = [&] (double rate)
+            {
+                const auto st = f.host->status();
+                f.host->choose ({ st.type, st.device, rate, 512, 0 });
+                return pumpUntil (
+                    [&] { return f.host->isSettled() && std::abs (f.host->status().sampleRate - rate) < 0.5; }, 8000);
+            };
+            const auto addClip = [&]
+            {
+                f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}},
+                    {"type":"trackAdd","args":{"id":"t1","after":""}},
+                    {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":0.01,"fadeOut":0.01,"sampleHash":")"
+                                   + hash + R"(","file":)" + tone + R"(}}])"));
+                f.projection->finishFades();
+            };
+            const auto listen = [&] (const juce::String& name)
+            {
+                if (! f.start (0.5))
+                    return;
+                // Past the first reads of a new file: with proxies off, a read that misses the file
+                // cache plays silence rather than wait (engine-projection finding 4), and this
+                // sound card plays faster than real time.
+                f.play (50);
+                const auto heard = f.record (100);
+                const auto stopped = ! f.host->getEdit().getTransport().isPlaying();
+                f.stop();
+                if (stopped)
+                    return; // #101
+                // The tone's own curve is about 1e-4 here; Lagrange's ticks were about 5e-3.
+                const auto curve = largestCurve (heard, 2);
+                r.expect (curve < 2e-3f, name + ": the largest curve is " + juce::String (curve, 5));
+            };
+
+            r.expect (toRate (48000.0), "the device runs at 48 kHz");
+            addClip();
+            listen ("added at 48 kHz");
+
+            r.expect (toRate (44100.0), "the device runs at 44.1 kHz");
+            addClip();
+            r.expect (toRate (48000.0), "and again at 48 kHz, with the clip there");
+            listen ("added at 44.1 kHz, then the device changed to 48 kHz");
+        }
+
         //==============================================================================
         void testHeadroom (Results& r)
         {
@@ -1002,6 +1072,7 @@ namespace collabgod
         testFadesOnEdits (r);
         testEditsJustAhead (r);
         testEditsEndingSoon (r);
+        testResampledClips (r);
         testHeadroom (r);
         testFilesThatCannotBeRead (r);
 

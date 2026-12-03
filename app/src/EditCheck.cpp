@@ -18,9 +18,11 @@
 #include <atomic>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <sstream>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace te = tracktion;
@@ -52,6 +54,15 @@ namespace collabgod
         */
         constexpr float clickThreshold = 0.01f;
         constexpr double clickGapSeconds = 0.05;
+        /** Ticks at block starts: the largest fourth difference in a block's first blockTickHead
+            samples, its median over a phase's blocks, in dB. Measured with --simulated-audio, 1,000
+            clips of 44.1 kHz tones, phases still, edits and storm: at 48 kHz, Tracktion's Lagrange
+            resampler -49, -47 and -49 dB, its sinc one -122, -119 and -62 dB; at 44.1 kHz -118,
+            -117 and -72 dB. The storm's comes from graph rebuilds, many a second, and is reported
+            only; Lagrange's is in every block and was heard as crackle. Over blockTickLimitDb in
+            the still or edits phase fails. */
+        constexpr int blockTickHead = 6;
+        constexpr double blockTickLimitDb = -70.0;
         /** Not searched for clicks: the start, and around each time the transport stopped by itself. */
         constexpr double ignoreAtStartSeconds = 0.5, ignoreAroundStopSeconds = 0.3;
 
@@ -410,6 +421,8 @@ namespace collabgod
             int transportStops = 0;
             std::vector<double> rebuildMs;
             std::vector<double> clicks; ///< seconds from the start of the recording
+            int blocks = 0; ///< blocks searched for ticks at their start
+            double blockTickDb = -std::numeric_limits<double>::infinity(); ///< their median bend, findBlockTicks
             juce::String lastRefusal;
         };
 
@@ -473,6 +486,47 @@ namespace collabgod
                     out,
                     juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (1).withBitsPerSample (24)))
                 writer->writeFromAudioSampleBuffer (buffer, 0, n);
+        }
+
+        /**
+            How sharply blocks bend at their start, as the median over the blocks searched, in
+            decibels: as when what plays each block does not quite carry on from the last.
+            Tracktion's Lagrange resampler did that on every block wherever it resampled (#29),
+            each tick too small to count as a click but heard together as crackle. The fourth
+            difference all but cancels the tones, so what is left is the tick. Returns the blocks
+            searched and the median, or -inf for none.
+        */
+        std::pair<int, double> findBlockTicks (const std::vector<float>& x, std::size_t from, std::size_t to,
+                                               double rate, int blockSize,
+                                               const std::vector<std::pair<std::size_t, std::size_t>>& stops)
+        {
+            const auto block = static_cast<std::size_t> (std::max (blockSize, blockTickHead * 2));
+            const auto head = static_cast<std::size_t> (blockTickHead);
+            const auto around = static_cast<std::size_t> (ignoreAroundStopSeconds * rate);
+            const auto d4 = [&x] (std::size_t n)
+            { return std::abs (x[n] - 4.0f * x[n - 1] + 6.0f * x[n - 2] - 4.0f * x[n - 3] + x[n - 4]); };
+            std::vector<double> bends;
+            // Recording starts at the start of a block, so blocks begin at multiples of the size.
+            for (auto start =
+                     (std::max (from, static_cast<std::size_t> (ignoreAtStartSeconds * rate)) / block + 1) * block;
+                 start + block <= std::min (to, x.size()); start += block)
+            {
+                const auto near =
+                    std::any_of (stops.begin(), stops.end(), [&] (const std::pair<std::size_t, std::size_t>& s)
+                                 { return start + block + around >= s.first && start <= s.second + around; });
+                if (near)
+                    continue;
+                float first = 0.0f;
+                for (auto n = start; n < start + head; ++n)
+                    first = std::max (first, d4 (n));
+                bends.push_back (first);
+            }
+            if (bends.empty())
+                return { 0, -std::numeric_limits<double>::infinity() };
+            const auto middle = bends.begin() + static_cast<std::ptrdiff_t> (bends.size() / 2);
+            std::nth_element (bends.begin(), middle, bends.end());
+            return { static_cast<int> (bends.size()),
+                     *middle > 0.0 ? 20.0 * std::log10 (*middle) : -std::numeric_limits<double>::infinity() };
         }
 
         /** Where the second difference jumps, in seconds, outside the stretches to ignore. */
@@ -754,6 +808,8 @@ namespace collabgod
                 for (auto& r : results)
                 {
                     r.clicks = findClicks (tap->samples, r.fromSample, r.toSample, rate, stops);
+                    std::tie (r.blocks, r.blockTickDb) =
+                        findBlockTicks (tap->samples, r.fromSample, r.toSample, rate, status.bufferSize, stops);
                     for (const auto c : r.clicks)
                         if (clickDetails.size() < 20)
                             clickDetails.add (describeClick (tap->samples, c));
@@ -798,6 +854,10 @@ namespace collabgod
                         if (r.loaded != loaded)
                             continue;
                         const juce::String name = juce::String (nameOf (r.phase)) + " (" + where + ")";
+                        if (r.phase != Phase::storm && r.blocks > 0 && r.blockTickDb > blockTickLimitDb)
+                            problems.add (name + ": blocks tick at their start, " + juce::String (r.blockTickDb, 0)
+                                          + " dB at the median against a limit of " + juce::String (blockTickLimitDb, 0)
+                                          + ", which is heard as crackle (docs/realtime.md, \"Resampling\")");
                         if (! r.clicks.empty())
                             problems.add (name + ": " + juce::String (static_cast<int> (r.clicks.size()))
                                           + " clicks or gaps in what the engine played, the first at "
@@ -851,8 +911,10 @@ namespace collabgod
                 md.add ("");
                 md.add ("| Pass | Phase | Seconds | Batches | Commands | Fades | Late fades | Graph rebuild, median "
                         "(max) | Late "
-                        "callbacks | Driver dropouts | Rule breaks per block | Clicks or gaps | Transport stops |");
-                md.add ("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+                        "callbacks | Driver dropouts | Rule breaks per block | Clicks or gaps | Ticks at block starts "
+                        "(dB) | "
+                        "Transport stops |");
+                md.add ("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
                 for (const auto& r : results)
                     md.add (
                         "| " + juce::String (r.loaded ? "busy CPUs" : "as is") + " | " + nameOf (r.phase) + " | "
@@ -869,7 +931,9 @@ namespace collabgod
                                                        / static_cast<double> (std::max<juce::int64> (1, r.callbacks))))
                                : juce::String ("not counted"))
                         + " | " + juce::String (static_cast<int> (r.clicks.size())) + " | "
-                        + juce::String (r.transportStops) + " |");
+                        + (r.blocks == 0 || ! std::isfinite (r.blockTickDb) ? juce::String ("-")
+                                                                            : juce::String (r.blockTickDb, 0))
+                        + " | " + juce::String (r.transportStops) + " |");
                 md.add ("");
                 md.add (
                     "Phases: **still** is " + juce::String (describe (Phase::still)) + "; **edits** "
@@ -880,7 +944,10 @@ namespace collabgod
                       "are the driver's own count, which CoreAudio does not keep. Rule breaks (counted on Linux only) "
                       "are the engine's "
                       "known locks and allocations on the audio thread (docs/realtime.md, E1 to E9), per block, to "
-                      "compare phases. A click is a step in what the engine played that no tone or fade makes; "
+                      "compare phases. A click is a step in what the engine played that no tone or fade makes. Ticks "
+                      "at "
+                      "block starts is how sharply blocks bend at their very start, at the median: each too small to "
+                      "be a click, but heard as crackle when most blocks do, as with Tracktion's default resampler; "
                       "the transport stopping by itself (#101) is not searched.");
 
                 std::vector<double> allClicks;
@@ -955,6 +1022,8 @@ namespace collabgod
                     for (const auto c : r.clicks)
                         clicks.add (c);
                     p->setProperty ("clicksAtSeconds", juce::var (clicks));
+                    p->setProperty ("blocks", r.blocks);
+                    p->setProperty ("blockStartTickDb", std::isfinite (r.blockTickDb) ? r.blockTickDb : -999.0);
                     phases.add (juce::var (p));
                 }
                 root->setProperty ("phases", juce::var (phases));

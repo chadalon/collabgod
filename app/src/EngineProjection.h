@@ -42,7 +42,8 @@ namespace collabgod
 
         Message thread only.
     */
-    class EngineProjection final : private juce::Timer
+    class EngineProjection final : private juce::Timer,
+                                   private juce::ChangeListener
     {
     public:
         /** A command the engine cannot carry out. It ends its batch; the commands before it stay done. */
@@ -135,6 +136,18 @@ namespace collabgod
 
     private:
         void timerCallback() override;
+        /** The audio device changed: a new sample rate changes which clips are resampled. */
+        void changeListenerCallback (juce::ChangeBroadcaster*) override;
+
+        /** How a clip's file is resampled to the device's rate: Tracktion's sinc resampler
+            (libsamplerate) where the two rates differ, its Lagrange one where they are the same.
+            The Lagrange resampler reads a whole number of frames each block and starts each block
+            a fraction of a frame from where the last one ended, which is heard as a tick on every
+            block wherever it actually resamples. The sinc one keeps its read position across
+            blocks, but its filter starts from silence when a clip is read afresh, which an edit
+            does: where nothing is resampled, Lagrange passes samples through untouched. */
+        tracktion::ResamplingQuality resamplingFor (const juce::File&) const;
+        double deviceRate() const;
 
         [[noreturn]] void refuse (const juce::String&);
         void checkValues (const ClipValues&) const;
@@ -146,6 +159,7 @@ namespace collabgod
         tracktion::WaveAudioClip* makeClip (tracktion::AudioTrack&, const ClipValues&, const juce::String& hash,
                                             const juce::String& file);
         static void write (tracktion::WaveAudioClip&, const ClipValues&);
+        double lastDeviceRate = 0.0;
 
         // Fades on edits.
         struct Now

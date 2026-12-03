@@ -74,11 +74,51 @@ namespace collabgod
         // not by assigning a cached value (engine-toolchain finding 5).
         if (auto master = edit.getMasterVolumePlugin())
             master->setVolumeDb (headroomDb);
+
+        lastDeviceRate = deviceRate();
+        host.getDeviceManager().addChangeListener (this);
     }
 
     EngineProjection::~EngineProjection()
     {
+        host.getDeviceManager().removeChangeListener (this);
         stopTimer();
+    }
+
+    double EngineProjection::deviceRate() const
+    {
+        auto* device = host.getDeviceManager().getCurrentAudioDevice();
+        return device != nullptr ? device->getCurrentSampleRate() : 0.0;
+    }
+
+    te::ResamplingQuality EngineProjection::resamplingFor (const juce::File& file) const
+    {
+        const auto fileRate = te::AudioFile (edit.engine, file).getSampleRate();
+        const auto rate = deviceRate();
+        const auto resampled = fileRate > 0.0 && rate > 0.0 && std::abs (fileRate - rate) > 0.5;
+        return resampled ? te::ResamplingQuality::sincMedium : te::ResamplingQuality::lagrange;
+    }
+
+    void EngineProjection::changeListenerCallback (juce::ChangeBroadcaster*)
+    {
+        const auto rate = deviceRate();
+        if (rate <= 0.0 || std::abs (rate - lastDeviceRate) < 0.5)
+            return;
+        lastDeviceRate = rate;
+
+        // Every clip of the model's, fading or not, gets the resampler for the new rate. The
+        // device has just restarted, so nothing is playing through the change.
+        bool changed = false;
+        for (auto* track : te::getAudioTracks (edit))
+            for (auto* clip : track->getClips())
+                if (auto* wave = dynamic_cast<te::WaveAudioClip*> (clip))
+                    if (const auto q = resamplingFor (wave->getOriginalFile()); q != wave->getResamplingQuality())
+                    {
+                        wave->setResamplingQuality (q);
+                        changed = true;
+                    }
+        if (changed)
+            rebuildGraph();
     }
 
     //==============================================================================
@@ -317,6 +357,8 @@ namespace collabgod
 
         // WaveNodeRealTime, which never waits on the file cache (engine-projection finding 4).
         clip->setUsesProxy (false);
+        // Sinc where the file is resampled, Lagrange where it is not (resamplingFor).
+        clip->setResamplingQuality (resamplingFor (juce::File (file)));
         clip->state.setProperty (modelIdProperty, v.id, nullptr);
         clip->state.setProperty (sampleHashProperty, hash, nullptr);
         write (*clip, v);
