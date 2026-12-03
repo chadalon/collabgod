@@ -49,7 +49,11 @@ export const emptyDocument: EngineDocument = Object.freeze({ tracks: Object.free
  */
 export type SampleResolver = (sample: SampleRef) => string | undefined;
 
-/** No sample is on this machine. What the page has until the app can find files (#32, #161). */
+/**
+ * No sample is on this machine. What the engine is given until clips are playable (#32):
+ * the open project finds its samples (`ProjectController.sampleResolutions`, #161), but
+ * the engine does not play them yet.
+ */
 export const noSamples: SampleResolver = () => undefined;
 
 export interface Projection {

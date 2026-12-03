@@ -4,7 +4,6 @@
 // coming (pushed or pulled), draws the timeline, and shows the diagnostics panel.
 
 import { BridgeClient, CommandQueue, type EventName, type JuceBackend } from '@collabgod/bridge';
-import type { SessionView } from '@collabgod/session';
 import { AudioPanel, type AudioStatus } from './audio';
 import { type Diagnostics, formatDiagnostics, type HostInfo, ProbeTracker } from './diagnostics';
 import { noSamples } from './engine/document';
@@ -74,8 +73,13 @@ export class Shell {
   readonly timeline: Timeline | undefined;
   private benchmark: { run: BenchmarkRun; done: (report: BenchmarkReport) => void } | undefined;
   private lastBenchmark: string | undefined;
-  /** What the timeline showed before the benchmark's session replaced it. */
-  private beforeBenchmark: Timeline['session'] | undefined;
+  /** Whether the benchmark's session is on screen in place of the open project's. */
+  private benchmarkOnScreen = false;
+  /**
+   * Whether the engine follows the open project yet. Not until `start` has read back what
+   * the engine holds: a batch sent before that could add tracks an earlier page left there.
+   */
+  private engineFollows = false;
   /** The open project (#161). */
   readonly project: ProjectController;
   private closeRequests = 0;
@@ -133,8 +137,10 @@ export class Shell {
         else this.report('error', `Commands refused: ${message(e)}`);
       },
     });
-    // Nothing finds a clip's file on this machine yet (#32, #161), so every clip is missing
-    // and left out of the engine; the timeline draws it as a placeholder (#31).
+    // The open project finds where its samples are on this machine (`sampleResolutions`,
+    // #161), but the engine is not given them until #32 makes clips playable: every clip is
+    // left out of the engine and listed as missing, and the timeline draws it as a
+    // placeholder (#31).
     this.projector = new EngineProjector(
       {
         push: (command) => this.queue.pushCommand(command),
@@ -195,9 +201,11 @@ export class Shell {
     window.addEventListener('keydown', (e) => this.key(e));
 
     // The engine may still hold what an earlier page sent (a reload in development):
-    // read it back and send what makes it match this page's session. Then check it on a
-    // timer, never from frames, so it goes on while the window is out of sight.
-    this.projector.setSession(this.timeline?.session);
+    // read it back and send what makes it match this page's session. From here on it
+    // follows the open project, as the timeline does. Then check it on a timer, never from
+    // frames, so it goes on while the window is out of sight.
+    this.engineFollows = true;
+    this.projector.setSession(this.project.view);
     await this.projector.reconcile('start').catch((e: unknown) => this.report('error', `Engine: ${message(e)}`));
     setInterval(
       () => void this.projector.check().catch((e: unknown) => this.report('warning', `Engine check: ${message(e)}`)),
@@ -276,16 +284,21 @@ export class Shell {
     }
   }
 
-  /** The open project changed: the timeline shows it, unless the benchmark's session is on screen. */
+  /**
+   * The open project changed: on Open and New it is a new session, on an edit, undo or redo
+   * the same one changed. The engine plays it and the timeline shows it, unless the
+   * benchmark's session is on screen; then both get it when the benchmark ends.
+   */
   private showProject(): void {
     const view = this.project.view;
-    if (this.beforeBenchmark !== undefined) {
-      this.beforeBenchmark = view;
-      return;
+    if (this.benchmarkOnScreen) return;
+    if (this.timeline !== undefined) {
+      if (this.timeline.session === view) this.timeline.sessionChanged();
+      else this.timeline.setSession(view);
     }
-    if (this.timeline === undefined) return;
-    if (this.timeline.session === view) this.timeline.sessionChanged();
-    else this.timeline.setSession(view);
+    if (!this.engineFollows) return;
+    if (this.projector.session === view) this.projector.sessionChanged();
+    else this.projector.setSession(view);
   }
 
   private receive(frame: Parameters<FrameFeed['receive']>[0]): void {
@@ -323,7 +336,7 @@ export class Shell {
 
   private status(): string {
     if (this.benchmark !== undefined) return `Benchmark: ${this.benchmark.run.phaseName}`;
-    if (this.beforeBenchmark !== undefined) return 'Benchmark session · Esc goes back';
+    if (this.benchmarkOnScreen) return 'Benchmark session · Esc goes back';
     return this.host === undefined ? 'Connecting…' : `${this.host.webView} · frames ${this.feed.frameDelivery}`;
   }
 
@@ -354,18 +367,6 @@ export class Shell {
     );
   }
 
-  /** The session to draw and to play from now on. */
-  setSession(view: SessionView): void {
-    this.timeline?.setSession(view);
-    this.projector.setSession(view);
-  }
-
-  /** The session changed: draw and play it as it is now. */
-  sessionChanged(): void {
-    this.timeline?.sessionChanged();
-    this.projector.sessionChanged();
-  }
-
   /**
    * Shows the benchmark's session and runs a plan on it. With `restore`, what was shown
    * before comes back when it is over; otherwise the session stays until Esc.
@@ -374,7 +375,7 @@ export class Shell {
     const timeline = this.timeline;
     if (timeline === undefined) return Promise.reject(new Error('the timeline is not drawn'));
     if (this.benchmark !== undefined) return Promise.reject(new Error('a benchmark is already running'));
-    this.beforeBenchmark ??= timeline.session;
+    this.benchmarkOnScreen = true;
     timeline.setSession(benchmarkSession(this.samples));
     const run = new BenchmarkRun(
       {
@@ -420,9 +421,10 @@ export class Shell {
   }
 
   private endBenchmarkSession(): void {
-    if (this.beforeBenchmark === undefined || this.benchmark !== undefined) return;
-    this.timeline?.setSession(this.beforeBenchmark);
-    this.beforeBenchmark = undefined;
+    if (!this.benchmarkOnScreen || this.benchmark !== undefined) return;
+    this.benchmarkOnScreen = false;
+    // The project may have been opened, or replaced, while the benchmark was on screen.
+    this.showProject();
   }
 
   private async ping(): Promise<void> {
