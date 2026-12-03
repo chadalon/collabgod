@@ -8,7 +8,8 @@
 #
 # To build against a local checkout instead (to debug or patch a dependency),
 # configure with -DFETCHCONTENT_SOURCE_DIR_JUCE=/path/to/JUCE or
-# -DFETCHCONTENT_SOURCE_DIR_TRACKTION=/path/to/tracktion_engine. After the first
+# -DFETCHCONTENT_SOURCE_DIR_TRACKTION=/path/to/tracktion_engine. A local checkout is
+# never patched (cmake/TracktionPatches.cmake). After the first
 # configure, -DFETCHCONTENT_FULLY_DISCONNECTED=ON configures again without the network.
 
 include_guard(GLOBAL)
@@ -55,6 +56,8 @@ collabgod_declare_pinned(tracktion
     SOURCE_SUBDIR do-not-configure)
 
 FetchContent_MakeAvailable(juce tracktion)
+
+include(${_collabgod_cmake_dir}/TracktionPatches.cmake)
 
 add_subdirectory(${tracktion_SOURCE_DIR}/modules ${CMAKE_BINARY_DIR}/tracktion_modules)
 

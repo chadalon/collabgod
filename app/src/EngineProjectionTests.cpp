@@ -1019,6 +1019,50 @@ namespace collabgod
             addClip();
             r.expect (toRate (48000.0), "and again at 48 kHz, with the clip there");
             listen ("added at 44.1 kHz, then the device changed to 48 kHz");
+
+            // Edited while it plays: each edit has Tracktion read the clip afresh (the copy fading
+            // out is cut, so its node gets a new reader, docs/realtime.md "Fades on edits"). A sinc
+            // reader that started from silence was twice as rough there as a clip at the device's
+            // rate; cmake/TracktionPatches.cmake primes it. Measured by the fourth difference,
+            // which all but cancels the tone: at the device's rate 0.0084, resampled with the
+            // patch 0.0067, without it 0.0171.
+            const auto editSixTimes = [&]() -> float
+            {
+                if (! f.start (0.5))
+                    return -1.0f;
+                f.play (50);
+                auto* d = f.device();
+                d->startRecording (120 * block);
+                for (int edit = 0; edit < 6; ++edit)
+                {
+                    f.render (1);
+                    f.batch (commands (
+                        R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":)"
+                        + juce::String (edit % 2 == 0 ? -6 : 0) + R"(,"fadeIn":0.01,"fadeOut":0.01}}])"));
+                    f.play (19);
+                }
+                const auto heard = d->getRecording();
+                const auto stopped = ! f.host->getEdit().getTransport().isPlaying();
+                f.stop();
+                if (stopped)
+                    return -1.0f; // #101
+                float most = 0.0f;
+                for (int i = 4; i < heard.getNumSamples(); ++i)
+                    most = std::max (most, std::abs (heard.getSample (0, i) - 4.0f * heard.getSample (0, i - 1)
+                                                     + 6.0f * heard.getSample (0, i - 2)
+                                                     - 4.0f * heard.getSample (0, i - 3) + heard.getSample (0, i - 4)));
+                return most;
+            };
+            r.expect (toRate (48000.0), "at 48 kHz again");
+            addClip();
+            const auto resampled = editSixTimes();
+            r.expect (toRate (44100.0), "back at 44.1 kHz");
+            addClip();
+            const auto native = editSixTimes();
+            if (resampled >= 0.0f && native > 0.0f)
+                r.expect (resampled < 1.3f * native,
+                          "edits to a resampled clip are no rougher than at the device's rate: "
+                              + juce::String (resampled, 5) + " against " + juce::String (native, 5));
         }
 
         /**
