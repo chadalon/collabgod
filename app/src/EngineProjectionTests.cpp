@@ -1208,6 +1208,95 @@ namespace collabgod
         }
 
         //==============================================================================
+        /**
+            A new graph never costs a block of silence. Every rebuild posts a new graph to
+            Tracktion's graph player, and the player's process gives up and plays nothing for the
+            block if it cannot take its process lock at once. Tracktion took that lock on every
+            post, to check its worker threads, so a callback that came while a rebuild held it,
+            or while the system had paused the thread that held it, was silent: about once in
+            3,000 rebuilds in --edit-check's storm, failing CI. cmake/TracktionPatches.cmake
+            stops the post taking it when the threads are already there.
+
+            Here one thread posts graphs as fast as it can while another plays, as the audio
+            thread would, and every block must have the graph's sound in it. Without the patch,
+            this found hundreds of silent blocks in a second.
+        */
+        void testGraphSwapsKeepPlaying (Results& r)
+        {
+            say ("A new graph never costs a block of silence");
+
+            /** Plays a constant, so a block without it is a block the player left out. */
+            struct Constant final : te::graph::Node
+            {
+                te::graph::NodeProperties getNodeProperties() override
+                {
+                    te::graph::NodeProperties props;
+                    props.hasAudio = true;
+                    props.numberOfChannels = 2;
+                    return props;
+                }
+                bool isReadyToProcess() override { return true; }
+                void process (ProcessContext& pc) override
+                {
+                    auto& audio = pc.buffers.audio;
+                    for (choc::buffer::ChannelCount c = 0; c < audio.getNumChannels(); ++c)
+                        for (choc::buffer::FrameCount i = 0; i < audio.getNumFrames(); ++i)
+                            audio.getSample (c, i) = 0.5f;
+                }
+            };
+
+            constexpr double rate = 44100.0;
+            constexpr int frames = 64;
+            // As the product plays: one audio thread, so no workers (#27).
+            te::graph::LockFreeMultiThreadedNodePlayer player;
+            player.setNumThreads (0);
+            player.setNode (std::make_unique<Constant>(), rate, frames);
+
+            std::atomic<bool> stop { false };
+            std::atomic<int> posted { 0 };
+            std::thread rebuilds (
+                [&]
+                {
+                    while (! stop.load())
+                    {
+                        player.setNode (std::make_unique<Constant>());
+                        posted.fetch_add (1);
+                    }
+                });
+
+            juce::AudioBuffer<float> buffer (2, frames);
+            te::MidiMessageArray midi;
+            juce::int64 at = 0;
+            int blocks = 0, silent = 0;
+            const auto end = juce::Time::getMillisecondCounterHiRes() + 1000.0;
+
+            while (juce::Time::getMillisecondCounterHiRes() < end)
+            {
+                buffer.clear();
+                midi.clear();
+                auto view = choc::buffer::createChannelArrayView (buffer.getArrayOfWritePointers(), 2,
+                                                                  static_cast<choc::buffer::FrameCount> (frames));
+                const te::graph::Node::ProcessContext pc { static_cast<choc::buffer::FrameCount> (frames),
+                                                           juce::Range<int64_t> (at, at + frames),
+                                                           { view, midi } };
+                player.process (pc);
+                at += frames;
+                ++blocks;
+                if (buffer.getSample (0, 0) < 0.25f || buffer.getSample (1, frames - 1) < 0.25f)
+                    ++silent;
+            }
+
+            stop.store (true);
+            rebuilds.join();
+
+            say ("  " + juce::String (posted.load()) + " graphs posted while " + juce::String (blocks)
+                 + " blocks played; " + juce::String (silent) + " silent");
+            r.expect (posted.load() > 1000 && blocks > 1000, "graphs were posted while blocks played");
+            r.expect (silent == 0, "no block was left silent by a new graph: " + juce::String (silent) + " of "
+                                       + juce::String (blocks));
+        }
+
+        //==============================================================================
         void testHeadroom (Results& r)
         {
             say ("The mix has headroom (engine-projection finding 11)");
@@ -1294,6 +1383,7 @@ namespace collabgod
         testEditsEndingSoon (r);
         testResampledClips (r);
         testEditsInLongFades (r);
+        testGraphSwapsKeepPlaying (r);
         testHeadroom (r);
         testFilesThatCannotBeRead (r);
 
