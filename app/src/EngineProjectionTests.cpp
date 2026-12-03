@@ -176,7 +176,14 @@ namespace collabgod
                     audio.join();
                 }
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+                if (! host->getEdit().getTransport().isPlaying())
+                    stoppedSinceStart = true;
             }
+
+            /** Whether the transport stopped at any point since start(): Tracktion stops it by
+                itself around a MIDI device scan (#101), and the gap shows in what was recorded
+                even if it plays again. A test that finds one says nothing, and skips it. */
+            mutable bool stoppedSinceStart = false;
 
             /** Renders in steps of a few blocks, letting timers run between, as real time would. */
             void play (int blocks) const
@@ -206,6 +213,7 @@ namespace collabgod
                 transport.setPosition (te::TimePosition::fromSeconds (fromSeconds));
                 transport.play (false);
                 pumpUntil ([&] { return transport.isPlaying(); }, 3000);
+                stoppedSinceStart = false;
                 // Past the first graph and the first file reads.
                 render (2);
                 return transport.isPlaying();
@@ -632,7 +640,7 @@ namespace collabgod
             f.batch (commands (edit));
             f.play (70);
             const auto heard = d->getRecording();
-            cut.stopped = ! f.host->getEdit().getTransport().isPlaying();
+            cut.stopped = f.stoppedSinceStart || ! f.host->getEdit().getTransport().isPlaying();
 
             const auto level = [&] (int at)
             { return heard.getSample (0, juce::jlimit (0, heard.getNumSamples() - 1, at)); };
@@ -864,10 +872,13 @@ namespace collabgod
                     const auto step = largestStep (d->getRecording(), 1, d->getRecording().getNumSamples());
                     const auto around = step < 0.01f ? juce::String() : aroundLargestStep (d->getRecording(), f);
                     f.play (30);
-                    const auto stopped = ! f.host->getEdit().getTransport().isPlaying();
+                    const auto stopped = f.stoppedSinceStart || ! f.host->getEdit().getTransport().isPlaying();
                     f.stop();
                     if (stopped)
-                        continue; // #101: says nothing about fades
+                    {
+                        say ("  (the transport stopped by itself during a case, #101: skipped)");
+                        continue;
+                    }
 
                     // A 10 ms fade in on the ramp steps by under 0.002; a cut at its start by 0.2.
                     r.expect (step < 0.01f, name + ", starting " + juce::String (ahead * 1000.0, 0)
@@ -936,17 +947,21 @@ namespace collabgod
                     f.batch (commands (name == "added" ? clip ("clipAdd", 0.0) : clip ("clipSet", -12.0)));
                     f.play (40);
                     const auto step = largestStep (d->getRecording(), 1, d->getRecording().getNumSamples());
+                    const auto around = step < 0.01f ? juce::String() : aroundLargestStep (d->getRecording(), f);
                     f.play (20);
-                    const auto stopped = ! f.host->getEdit().getTransport().isPlaying();
+                    const auto stopped = f.stoppedSinceStart || ! f.host->getEdit().getTransport().isPlaying();
                     f.stop();
                     if (stopped)
-                        continue; // #101
+                    {
+                        say ("  (the transport stopped by itself during a case, #101: skipped)");
+                        continue;
+                    }
 
-                    r.expect (step < 0.01f, name + ", ending " + juce::String (endMs)
-                                                + " ms past the playhead: largest step " + juce::String (step, 4) + " "
-                                                + whereLargestStep (d->getRecording()) + ", "
-                                                + juce::String (f.projection->stats().lateFades) + " late fades, "
-                                                + juce::String (f.projection->stats().fades) + " fades in all");
+                    r.expect (step < 0.01f,
+                              name + ", ending " + juce::String (endMs) + " ms past the playhead: largest step "
+                                  + juce::String (step, 4) + " " + whereLargestStep (d->getRecording()) + ", "
+                                  + juce::String (f.projection->stats().lateFades) + " late fades, "
+                                  + juce::String (f.projection->stats().fades) + " fades in all; " + around);
                 }
             }
         }
@@ -1002,7 +1017,7 @@ namespace collabgod
                 // sound card plays faster than real time.
                 f.play (50);
                 const auto heard = f.record (100);
-                const auto stopped = ! f.host->getEdit().getTransport().isPlaying();
+                const auto stopped = f.stoppedSinceStart || ! f.host->getEdit().getTransport().isPlaying();
                 f.stop();
                 if (stopped)
                     return; // #101
@@ -1042,7 +1057,7 @@ namespace collabgod
                     f.play (19);
                 }
                 const auto heard = d->getRecording();
-                const auto stopped = ! f.host->getEdit().getTransport().isPlaying();
+                const auto stopped = f.stoppedSinceStart || ! f.host->getEdit().getTransport().isPlaying();
                 f.stop();
                 if (stopped)
                     return -1.0f; // #101
@@ -1101,6 +1116,8 @@ namespace collabgod
                 double at, fadeIn, fadeOut;
                 juce::String edit; ///< empty: the clip is added at `at` instead of being there already
                 bool removed;
+                /** More edits after the first, about a frame (20 ms) apart, as a slider dragged. */
+                juce::StringArray more;
             };
             const auto set = [] (double gainDb, double fadeIn, double fadeOut)
             {
@@ -1110,11 +1127,25 @@ namespace collabgod
             };
             const juce::String remove = R"([{"type":"clipRemove","args":{"id":"c"}}])";
             const std::vector<Case> cases {
-                { "turned down inside its fade in", 0.3, 1.0, 1.0, set (-6.0, 1.0, 1.0), false },
-                { "removed inside its fade in", 0.3, 1.0, 1.0, remove, true },
-                { "turned down inside its fade out", 3.4, 1.0, 1.0, set (-6.0, 1.0, 1.0), false },
-                { "removed inside its fade out", 3.4, 1.0, 1.0, remove, true },
-                { "added inside its own 2 s fade in", 0.5, 2.0, 0.0, {}, false },
+                { "turned down inside its fade in", 0.3, 1.0, 1.0, set (-6.0, 1.0, 1.0), false, {} },
+                { "removed inside its fade in", 0.3, 1.0, 1.0, remove, true, {} },
+                { "turned down inside its fade out", 3.4, 1.0, 1.0, set (-6.0, 1.0, 1.0), false, {} },
+                { "removed inside its fade out", 3.4, 1.0, 1.0, remove, true, {} },
+                { "added inside its own 2 s fade in", 0.5, 2.0, 0.0, {}, false, {} },
+                { "turned down three times, a frame apart, inside its fade in",
+                  0.3,
+                  1.0,
+                  1.0,
+                  set (-3.0, 1.0, 1.0),
+                  false,
+                  { set (-6.0, 1.0, 1.0), set (-9.0, 1.0, 1.0) } },
+                { "turned down three times, a frame apart, inside its fade out",
+                  3.4,
+                  1.0,
+                  1.0,
+                  set (-3.0, 1.0, 1.0),
+                  false,
+                  { set (-6.0, 1.0, 1.0), set (-9.0, 1.0, 1.0) } },
             };
 
             for (const auto& c : cases)
@@ -1138,12 +1169,20 @@ namespace collabgod
                 d->startRecording (130 * block);
                 f.render (1);
                 f.batch (commands (c.edit.isNotEmpty() ? c.edit : add));
-                f.play (129);
+                for (const auto& next : c.more)
+                {
+                    f.play (2);
+                    f.batch (commands (next));
+                }
+                f.play (129 - 2 * c.more.size());
                 const auto heard = d->getRecording();
-                const auto stopped = ! f.host->getEdit().getTransport().isPlaying();
+                const auto stopped = f.stoppedSinceStart || ! f.host->getEdit().getTransport().isPlaying();
                 f.stop();
                 if (stopped)
-                    continue; // #101
+                {
+                    say ("  (the transport stopped by itself during a case, #101: skipped)");
+                    continue;
+                }
 
                 // Never louder than the clip as it was, a block of timing either way.
                 double over = 0.0;

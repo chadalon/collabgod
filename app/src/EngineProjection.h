@@ -203,6 +203,9 @@ namespace collabgod
         {
             ClipValues values;
             double fromUnlooped = 0.0, untilUnlooped = 0.0;
+            /** Where it starts: where the copy it replaced hands over. An edit before then must
+                not start it sooner, or both play at once (Chad's review). */
+            double from = 0.0;
         };
         std::map<tracktion::EditItemID, Entry> entries;
 

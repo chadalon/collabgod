@@ -2,7 +2,7 @@
 //
 // Random sessions and a fake engine for the engine projection's tests.
 
-import type { Command } from '@collabgod/bridge';
+import { type Command, CommandBatchError } from '@collabgod/bridge';
 import { type Change, type SampleRef, Session, type SessionView, trackPositionAt } from '@collabgod/session';
 import { diff as diffFor, rebuildCommands } from '../src/engine/diff';
 import { type EngineDocument, emptyDocument, project, type SampleResolver } from '../src/engine/document';
@@ -138,14 +138,27 @@ export class FakeEngine {
   /** Whether a file can be read; one that cannot gives a silent clip, as in the app. */
   readable: (file: string) => boolean = () => true;
 
-  /** Carries out a batch. Throws, as the bridge does, if a command is refused. */
+  /** Refuses a command the reference would carry out, with this reason; undefined lets it through. */
+  refuse: (command: Command) => string | undefined = () => undefined;
+
+  /**
+   * Carries out a batch. Throws, as the bridge does, if a command is refused: a
+   * CommandBatchError whose failedAt is that command's index in the batch.
+   */
   apply(batch: readonly Command[]): void {
     this.batches.push([...batch]);
-    const run = this.loseNext ? batch.slice(1) : batch;
+    const skipped = this.loseNext ? 1 : 0;
+    const run = batch.slice(skipped);
     this.loseNext = false;
-    const outcome = applyCommands(this.document, run);
+    const refusedAt = run.findIndex((c) => this.refuse(c) !== undefined);
+    const outcome = applyCommands(this.document, refusedAt < 0 ? run : run.slice(0, refusedAt));
     this.document = outcome.document;
-    if (outcome.error !== undefined) throw new Error(`commands failed: ${outcome.error}`);
+    if (outcome.error !== undefined)
+      throw new CommandBatchError('commandBatch', outcome.error, skipped + (outcome.failedAt ?? 0));
+    if (refusedAt >= 0) {
+      const refused = run[refusedAt] as Command;
+      throw new CommandBatchError('commandBatch', this.refuse(refused) ?? '', skipped + refusedAt);
+    }
   }
 
   readback(): Readback {

@@ -55,6 +55,21 @@ export class HostError extends Error {
   }
 }
 
+/**
+ * The app refused a command in a batch: the commands before it were carried out, and
+ * `failedAt` is its index in the batch. Those after it were not.
+ */
+export class CommandBatchError extends HostError {
+  constructor(
+    name: string,
+    message: string,
+    readonly failedAt: number,
+  ) {
+    super(name, message);
+    this.name = 'CommandBatchError';
+  }
+}
+
 interface Pending {
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
@@ -157,6 +172,11 @@ function unwrap(name: string, answer: unknown): unknown {
   }
   const envelope = answer as Record<string, unknown>;
   if (envelope['ok'] === true) return envelope['result'];
-  if (envelope['ok'] === false && typeof envelope['error'] === 'string') throw new HostError(name, envelope['error']);
+  if (envelope['ok'] === false && typeof envelope['error'] === 'string') {
+    const failedAt = envelope['failedAt'];
+    if (typeof failedAt === 'number' && Number.isInteger(failedAt) && failedAt >= 0)
+      throw new CommandBatchError(name, envelope['error'], failedAt);
+    throw new HostError(name, envelope['error']);
+  }
   throw new ContractError(`${name}.answer`, 'is not an envelope { ok, result } or { ok, error }');
 }

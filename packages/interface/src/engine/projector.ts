@@ -18,7 +18,7 @@
 //
 // Pure apart from the link it is given: no browser or bridge calls of its own.
 
-import type { Command, CommandName, EngineReadback, Infer } from '@collabgod/bridge';
+import { type Command, CommandBatchError, type CommandName, type EngineReadback, type Infer } from '@collabgod/bridge';
 import type { ClipId, SessionView } from '@collabgod/session';
 import { diff, rebuildCommands } from './diff';
 import {
@@ -85,15 +85,17 @@ export class EngineProjector {
   private reconciling: Promise<ReconcileResult> | undefined;
   private refusalsInARow = 0;
   /**
-   * Clips the engine refused on their own, as the projection had them: left out of the
-   * engine and listed as missing until the session changes them, so one command the
-   * engine always refuses cannot hold back the rest (Chad's review of #29).
+   * Clips whose command the engine refused (it says which, `CommandBatchError.failedAt`), as
+   * the projection had them: left out of the engine and listed as missing until the session
+   * changes them or the next check tries them again, so one command the engine always
+   * refuses cannot hold back the rest (Chad's review of #29). A refusal that was not the
+   * clip's fault, such as its track missing, is over by the next check.
    */
   private readonly refusedClips = new Map<ClipId, EngineClip>();
-  /** While true, each command goes in a batch of its own, so a refusal names its command. */
-  private oneByOne = false;
-  /** Clip commands sent alone since the last check, as `type:id`: only their refusal names a clip. */
-  private readonly sentAlone = new Set<string>();
+  /** Clips already reported as refused, so a check that is refused again does not say so again. */
+  private readonly reportedRefusals = new Set<ClipId>();
+  /** The clip whose command was refused last: refused again straight after, it is left out. */
+  private lastRefusedClip: ClipId | undefined;
   private projectionMissing: readonly ClipId[] = [];
   private unplayable: readonly ClipId[] = [];
   private counts = { batches: 0, commands: 0, checks: 0, drifts: 0 };
@@ -197,6 +199,11 @@ export class EngineProjector {
           this.lastDrift = drift;
           if (reason === 'check') this.report('warning', `The engine had drifted from the session: ${drift}`);
         }
+        // Each check tries refused clips again: a refusal may not have been the clip's fault.
+        if (reason === 'check') {
+          this.refusedClips.clear();
+          this.lastRefusedClip = undefined;
+        }
         const { document, missing } = this.projection();
         this.projectionMissing = missing;
         this.dirty = false;
@@ -204,15 +211,7 @@ export class EngineProjector {
           reason === 'rebuild'
             ? rebuildCommands(document, 'rebuild from the session')
             : diff(actual.document, document);
-        // After a refusal, one command a batch: whichever is refused again names itself
-        // (batchRefused) and holds back nothing else.
-        this.sentAlone.clear();
-        this.oneByOne = reason === 'refused';
-        try {
-          this.send(commands, document);
-        } finally {
-          this.oneByOne = false;
-        }
+        this.send(commands, document);
         if (reason !== 'refused') this.refusalsInARow = 0;
         return { reason, drift, commands: commands.length };
       } finally {
@@ -240,24 +239,25 @@ export class EngineProjector {
    */
   batchRefused(error: unknown, batch: readonly Command[] = []): void {
     const text = error instanceof Error ? error.message : String(error);
-    const engineCommands = batch.filter((c) => c.type !== 'probe');
-    const only = engineCommands.length === 1 ? engineCommands[0] : undefined;
-    // Only a command sent alone after a refusal names its clip: a batch that happens to hold
-    // one command can be refused for something else, such as a track gone from the engine.
-    if (
-      only !== undefined &&
-      (only.type === 'clipAdd' || only.type === 'clipSet') &&
-      this.sentAlone.delete(`${only.type}:${only.args.id}`)
-    ) {
-      // A clip refused on its own: leave it out until the session changes it. The engine
-      // does not hold what was sent for it, so neither does `sent`; the next check puts
-      // right whatever it does hold.
-      const id = only.args.id;
-      const clip = this.projectedClip(id);
-      if (clip !== undefined) this.refusedClips.set(id, clip);
-      this.sent = withoutClip(this.sent, id);
-      this.report('warning', `The engine refused clip ${id}, which is left out and listed as missing: ${text}`);
-      this.sessionChanged();
+    // The app says which command it refused. A clip's the first time: the readback's
+    // difference sends everything again, in one batch, since the refusal may not have been
+    // the clip's fault (its track missing, say). The same clip refused again straight after:
+    // leave it out, so the rest goes through, until the session changes it or the next check.
+    const refused = error instanceof CommandBatchError ? batch[error.failedAt] : undefined;
+    if (refused !== undefined && (refused.type === 'clipAdd' || refused.type === 'clipSet')) {
+      const id = refused.args.id;
+      if (this.lastRefusedClip === id) {
+        const clip = this.projectedClip(id);
+        if (clip !== undefined) this.refusedClips.set(id, clip);
+        if (!this.reportedRefusals.has(id)) {
+          this.reportedRefusals.add(id);
+          this.report('warning', `The engine refused clip ${id}, which is left out and listed as missing: ${text}`);
+        }
+      }
+      this.lastRefusedClip = id;
+      this.reconcile('refused').catch((e: unknown) =>
+        this.report('error', `Reading the engine back failed: ${e instanceof Error ? e.message : String(e)}`),
+      );
       return;
     }
     this.refusalsInARow += 1;
@@ -308,19 +308,10 @@ export class EngineProjector {
     for (const command of commands) {
       this.link.push(command);
       this.sentTypes.add(command.type);
-      if (this.oneByOne) {
-        if (command.type === 'clipAdd' || command.type === 'clipSet')
-          this.sentAlone.add(`${command.type}:${command.args.id}`);
-        this.link.flush();
-      }
     }
     this.counts.batches += 1;
     this.counts.commands += commands.length;
   }
-}
-
-function withoutClip(document: EngineDocument, id: ClipId): EngineDocument {
-  return { tracks: document.tracks.map((t) => ({ id: t.id, clips: t.clips.filter((c) => c.id !== id) })) };
 }
 
 /** Whether a batch holds engine commands, as opposed to only probes. */

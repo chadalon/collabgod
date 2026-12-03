@@ -402,6 +402,34 @@ describe('EngineProjector', () => {
     const b = link.engine.document.tracks.flatMap((t) => t.clips).find((c) => c.id === 'b');
     expect(b?.gainDb).toBe(-9);
     expect(p.status().missing).toContain('k');
+    // The app says which command it refused, so recovery goes in whole batches, never one by
+    // one: the session's open, two refused tries, the rest, an edit and two checks.
+    expect(link.engine.batches.length).toBeLessThanOrEqual(8);
+    expect(warnings.filter((w) => w.includes('refused clip k'))).toHaveLength(1);
+  });
+
+  it('tries a refused clip again at the next check, since the refusal may not have been its fault', async () => {
+    const { link, p, session } = projector();
+    let refuseK = true;
+    link.engine.refuse = (c) => (refuseK && c.type === 'clipAdd' && c.args.id === 'k' ? 'once' : undefined);
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 6; i += 1) {
+        link.frame();
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+    };
+    await settle();
+    expect(p.status().missing).toContain('k');
+    const engineClips = (): string[] => link.engine.document.tracks.flatMap((t) => t.clips.map((c) => c.id));
+    expect(engineClips()).not.toContain('k');
+    expect(engineClips()).toContain('b');
+
+    refuseK = false;
+    await p.check();
+    await settle();
+    expect(engineClips()).toContain('k');
+    expect(firstDifference(link.engine.document, project(session, resolver).document)).toBeUndefined();
   });
 
   it('stops resending after batches keep being refused, until the next check', () => {

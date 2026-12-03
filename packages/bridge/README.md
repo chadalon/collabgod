@@ -53,7 +53,7 @@ The contract file is the reference: each message has a doc comment and an exampl
 | `clipAdd`, `clipSet`, `clipRemove` | command | a clip's values in seconds and decibels, and for `clipAdd` its sample's hash and file on this machine | nothing; `clipSet` writes every value at once |
 | `engineReset` | command | why | nothing; removes everything the page made, so the page can send it all again |
 
-The engine commands are how the page keeps the engine a projection of the session ([ADR-0023](../../docs/adr/0023-engine-projection.md)); the page's side is `packages/interface/src/engine`. The app carries them out in `app/src/EngineProjection.cpp` and decides nothing. The app's `Handlers` has `beginCommandBatch` and `endCommandBatch` around every batch, even one a command threw out of, because Tracktion rebuilds its playback graph once per batch.
+The engine commands are how the page keeps the engine a projection of the session ([ADR-0023](../../docs/adr/0023-engine-projection.md)); the page's side is `packages/interface/src/engine`. The app carries them out in `app/src/EngineProjection.cpp` and decides nothing. The app's `Handlers` has `beginCommandBatch` and `endCommandBatch` around every batch, even one a command threw out of, because Tracktion rebuilds its playback graph once per batch. A refused command ends its batch: the answer is `{ ok: false, error, failedAt }`, where `failedAt` is the refused command's index in the batch (the ones before it were carried out), and `BridgeClient` throws it as a `CommandBatchError`.
 
 ## Changing the contract
 

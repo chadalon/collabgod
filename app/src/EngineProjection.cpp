@@ -312,10 +312,16 @@ namespace collabgod
             if (clip->getTrack() != destination && ! clip->moveTo (*destination))
                 refuse ("Tracktion would not move clip " + v.id + " to track " + v.trackId);
             changedThisBatch = true;
+
+            // A copy waiting for the one it replaced to hand over (an edit inside a long fade)
+            // still waits: started sooner, both would play at once.
+            auto from = n.position + n.lookahead;
+            if (const auto entry = entries.find (clip->itemID); entry != entries.end())
+                from = std::max (from, entry->second.from);
             entries.erase (clip->itemID);
             write (*clip, v);
-            if (sounds (v.start, v.start + v.length, n))
-                enter (*clip, v, n, n.position + n.lookahead);
+            if (n.playing && v.start < from && v.start + v.length > n.position)
+                enter (*clip, v, n, from);
         }
     }
 
@@ -535,7 +541,7 @@ namespace collabgod
         }
         write (clip, entering);
 
-        entries[clip.itemID] = { v, n.unlooped, n.unlooped + (from - n.position) + entering.fadeIn + 0.005 };
+        entries[clip.itemID] = { v, n.unlooped, n.unlooped + (from - n.position) + entering.fadeIn + 0.005, from };
         earliestFade = std::min (earliestFade, from);
         ++counts.fades;
     }
