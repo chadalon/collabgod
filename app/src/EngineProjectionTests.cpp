@@ -436,6 +436,39 @@ namespace collabgod
                    + " of its block";
         }
 
+        /** For a failure to say: the level of the blocks either side of the largest step (a copy
+            that appears or vanishes, or the whole output going silent), and every clip Tracktion
+            holds on each track, the model's or fading. */
+        juce::String aroundLargestStep (const juce::AudioBuffer<float>& b, const Fixture& f)
+        {
+            int at = 0;
+            float most = 0.0f;
+            for (int i = 1; i < b.getNumSamples(); ++i)
+                if (const auto s = std::abs (b.getSample (0, i) - b.getSample (0, i - 1)); s > most)
+                {
+                    most = s;
+                    at = i;
+                }
+            const auto level = [&] (int from)
+            {
+                from = juce::jlimit (0, std::max (0, b.getNumSamples() - block), from);
+                return b.getRMSLevel (0, from, std::min (block, b.getNumSamples() - from));
+            };
+            juce::String text = "block level before " + juce::String (level (at - block), 4) + ", after "
+                                + juce::String (level (at), 4) + "; clips now:";
+            for (auto* track : te::getAudioTracks (f.host->getEdit()))
+                for (auto* clip : track->getClips())
+                {
+                    const auto p = clip->getPosition();
+                    auto* wave = dynamic_cast<te::WaveAudioClip*> (clip);
+                    text << " [" << clip->state[EngineProjection::modelIdProperty].toString() << " "
+                         << juce::String (p.getStart().inSeconds(), 3) << "+"
+                         << juce::String (p.getLength().inSeconds(), 3) << " "
+                         << (wave != nullptr ? juce::String (wave->getGainDB(), 0) : juce::String()) << " dB]";
+                }
+            return text;
+        }
+
         double playhead (const Fixture& f)
         {
             auto* context = f.host->getEdit().getCurrentPlaybackContext();
@@ -829,6 +862,7 @@ namespace collabgod
                     f.batch (commands (edit));
                     f.play (60);
                     const auto step = largestStep (d->getRecording(), 1, d->getRecording().getNumSamples());
+                    const auto around = step < 0.01f ? juce::String() : aroundLargestStep (d->getRecording(), f);
                     f.play (30);
                     const auto stopped = ! f.host->getEdit().getTransport().isPlaying();
                     f.stop();
@@ -842,7 +876,7 @@ namespace collabgod
                                                 + juce::String (step, 4) + " " + whereLargestStep (d->getRecording())
                                                 + ", " + juce::String (f.projection->stats().lateFades)
                                                 + " late fades, " + juce::String (f.projection->stats().fades)
-                                                + " fades in all");
+                                                + " fades in all; " + around);
                 }
             }
         }
