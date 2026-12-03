@@ -603,6 +603,15 @@ namespace collabgod
         private:
             static void say (const juce::String& line) { std::cout << line << std::endl; }
 
+            /** The folder, from the home folder on where it is under it: report.md is pasted into a
+                public issue, and the full path holds the person's user name. */
+            juce::String shownFolder() const
+            {
+                const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+                return options.out.isAChildOf (home) ? "~/" + options.out.getRelativePathFrom (home).replace ("\\", "/")
+                                                     : options.out.getFileName();
+            }
+
             static void pumpFor (double ms)
             {
                 const auto end = juce::Time::getMillisecondCounterHiRes() + ms;
@@ -994,7 +1003,7 @@ namespace collabgod
                     md.add ("```");
                 }
                 md.add ("");
-                md.add ("Everything this run wrote, output.wav included, is in " + options.out.getFullPathName() + ".");
+                md.add ("Everything this run wrote, output.wav included, is in " + shownFolder() + ".");
                 options.out.getChildFile ("report.md")
                     .replaceWithText (md.joinIntoString ("\n") + "\n", false, false, "\n");
                 std::cout << md.joinIntoString ("\n") << std::endl;

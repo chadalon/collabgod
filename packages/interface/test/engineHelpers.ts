@@ -175,7 +175,7 @@ export class FakeEngine {
 export class FakeLink implements EngineLink {
   readonly engine = new FakeEngine();
   produce: () => void = () => undefined;
-  onRefused: (error: unknown) => void = () => undefined;
+  onRefused: (error: unknown, batch: readonly Command[]) => void = () => undefined;
   private queued: Command[] = [];
   requested = false;
 
@@ -196,7 +196,7 @@ export class FakeLink implements EngineLink {
     try {
       this.engine.apply(batch);
     } catch (e) {
-      this.onRefused(e);
+      this.onRefused(e, batch);
     }
   }
   /** A display frame: sends the batch if one was asked for. */

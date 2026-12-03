@@ -22,7 +22,7 @@ import {
 } from '@collabgod/bridge';
 import { type Change, Session, type SessionView } from '@collabgod/session';
 import type { Diagnostics, HostInfo, ProbeTracker } from './diagnostics';
-import { firstDifference, fromReadback, noSamples, project, type SampleResolver } from './engine/document';
+import { firstDifference, fromReadback, project, type SampleResolver } from './engine/document';
 import type { EngineProjector } from './engine/projector';
 import type { FrameDelivery, FrameFeed } from './feed';
 import { buildProgram, checkPrograms, controlPrograms, type ShaderGl } from './glsl';
@@ -241,6 +241,7 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
   await step('engine projection', async () => {
     const { projector } = deps;
     const before = projector.lastSent;
+    const resolverBefore = projector.resolver;
     const folder = deps.host.webView === 'WebView2' ? 'C:\\collabgod-self-check\\' : '/collabgod-self-check/';
     const resolve: SampleResolver = (sample) => `${folder}${sample.name}`;
     const session = engineCheckSession();
@@ -274,7 +275,7 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
       await withTimeout(projector.rebuild(), timeout, 'rebuild: no readback');
       await expectMatch('rebuilt from nothing');
     } finally {
-      projector.setResolver(noSamples);
+      projector.setResolver(resolverBefore);
       projector.setSession(original);
       await projector.check();
       for (const type of projector.sentTypes) sent.add(type);

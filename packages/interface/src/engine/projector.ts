@@ -23,12 +23,14 @@ import type { ClipId, SessionView } from '@collabgod/session';
 import { diff, rebuildCommands } from './diff';
 import {
   clipCount,
+  type EngineClip,
   type EngineDocument,
   emptyDocument,
   firstDifference,
   fromReadback,
   project,
   type SampleResolver,
+  sameClip,
 } from './document';
 
 export type Readback = Infer<typeof EngineReadback>;
@@ -82,6 +84,16 @@ export class EngineProjector {
   /** While a readback is on its way, nothing is sent: what to send depends on its answer. */
   private reconciling: Promise<ReconcileResult> | undefined;
   private refusalsInARow = 0;
+  /**
+   * Clips the engine refused on their own, as the projection had them: left out of the
+   * engine and listed as missing until the session changes them, so one command the
+   * engine always refuses cannot hold back the rest (Chad's review of #29).
+   */
+  private readonly refusedClips = new Map<ClipId, EngineClip>();
+  /** While true, each command goes in a batch of its own, so a refusal names its command. */
+  private oneByOne = false;
+  /** Clip commands sent alone since the last check, as `type:id`: only their refusal names a clip. */
+  private readonly sentAlone = new Set<string>();
   private projectionMissing: readonly ClipId[] = [];
   private unplayable: readonly ClipId[] = [];
   private counts = { batches: 0, commands: 0, checks: 0, drifts: 0 };
@@ -95,6 +107,11 @@ export class EngineProjector {
     private resolve: SampleResolver,
     private readonly report: (level: 'info' | 'warning' | 'error', text: string) => void = () => undefined,
   ) {}
+
+  /** Where it finds samples on this machine. */
+  get resolver(): SampleResolver {
+    return this.resolve;
+  }
 
   /** The session it projects, if any. */
   get session(): SessionView | undefined {
@@ -122,7 +139,24 @@ export class EngineProjector {
   /** What the engine should hold now, and the clips left out of it. */
   projection(): { document: EngineDocument; missing: readonly ClipId[] } {
     if (this.view === undefined) return { document: emptyDocument, missing: [] };
-    return project(this.view, this.resolve);
+    const projected = project(this.view, this.resolve);
+    if (this.refusedClips.size === 0) return projected;
+    // A refused clip stays out until the session changes it; changed, it is tried again.
+    const leftOut: ClipId[] = [];
+    const tracks = projected.document.tracks.map((track) => ({
+      id: track.id,
+      clips: track.clips.filter((clip) => {
+        const refused = this.refusedClips.get(clip.id);
+        if (refused === undefined) return true;
+        if (!sameClip(refused, clip)) {
+          this.refusedClips.delete(clip.id);
+          return true;
+        }
+        leftOut.push(clip.id);
+        return false;
+      }),
+    }));
+    return { document: { tracks }, missing: [...projected.missing, ...leftOut].sort() };
   }
 
   /** The command queue's producer: pushes the difference since the last batch, if anything changed. */
@@ -144,8 +178,10 @@ export class EngineProjector {
       // One at a time; a rebuild asked for meanwhile goes after it.
       return reason === 'rebuild' ? this.reconciling.then(() => this.reconcile(reason)) : this.reconciling;
     }
-    // Anything changed goes first, so the readback is compared with all that was sent.
-    this.produce();
+    // Anything changed goes first, so the readback is compared with all that was sent. Not
+    // at start: nothing has been sent, and the engine may hold an earlier page's tracks,
+    // which would refuse them; the readback's difference sends everything instead.
+    if (reason !== 'start') this.produce();
     this.link.flush();
     const expected = this.sent;
     const run = async (): Promise<ReconcileResult> => {
@@ -168,7 +204,15 @@ export class EngineProjector {
           reason === 'rebuild'
             ? rebuildCommands(document, 'rebuild from the session')
             : diff(actual.document, document);
-        this.send(commands, document);
+        // After a refusal, one command a batch: whichever is refused again names itself
+        // (batchRefused) and holds back nothing else.
+        this.sentAlone.clear();
+        this.oneByOne = reason === 'refused';
+        try {
+          this.send(commands, document);
+        } finally {
+          this.oneByOne = false;
+        }
         if (reason !== 'refused') this.refusalsInARow = 0;
         return { reason, drift, commands: commands.length };
       } finally {
@@ -194,9 +238,29 @@ export class EngineProjector {
    * The engine refused a batch: it stopped at the refused command, so what it holds is
    * not what was sent. Reads back and puts it right, unless that keeps being refused.
    */
-  batchRefused(error: unknown): void {
-    this.refusalsInARow += 1;
+  batchRefused(error: unknown, batch: readonly Command[] = []): void {
     const text = error instanceof Error ? error.message : String(error);
+    const engineCommands = batch.filter((c) => c.type !== 'probe');
+    const only = engineCommands.length === 1 ? engineCommands[0] : undefined;
+    // Only a command sent alone after a refusal names its clip: a batch that happens to hold
+    // one command can be refused for something else, such as a track gone from the engine.
+    if (
+      only !== undefined &&
+      (only.type === 'clipAdd' || only.type === 'clipSet') &&
+      this.sentAlone.delete(`${only.type}:${only.args.id}`)
+    ) {
+      // A clip refused on its own: leave it out until the session changes it. The engine
+      // does not hold what was sent for it, so neither does `sent`; the next check puts
+      // right whatever it does hold.
+      const id = only.args.id;
+      const clip = this.projectedClip(id);
+      if (clip !== undefined) this.refusedClips.set(id, clip);
+      this.sent = withoutClip(this.sent, id);
+      this.report('warning', `The engine refused clip ${id}, which is left out and listed as missing: ${text}`);
+      this.sessionChanged();
+      return;
+    }
+    this.refusalsInARow += 1;
     if (this.refusalsInARow > MAX_REFUSALS_IN_A_ROW) {
       this.report(
         'error',
@@ -230,16 +294,33 @@ export class EngineProjector {
     return this.sent;
   }
 
+  /** A clip as the session projects now, before any is left out. */
+  private projectedClip(id: ClipId): EngineClip | undefined {
+    if (this.view === undefined) return undefined;
+    for (const track of project(this.view, this.resolve).document.tracks)
+      for (const clip of track.clips) if (clip.id === id) return clip;
+    return undefined;
+  }
+
   private send(commands: readonly Command[], document: EngineDocument): void {
     this.sent = document;
     if (commands.length === 0) return;
     for (const command of commands) {
       this.link.push(command);
       this.sentTypes.add(command.type);
+      if (this.oneByOne) {
+        if (command.type === 'clipAdd' || command.type === 'clipSet')
+          this.sentAlone.add(`${command.type}:${command.args.id}`);
+        this.link.flush();
+      }
     }
     this.counts.batches += 1;
     this.counts.commands += commands.length;
   }
+}
+
+function withoutClip(document: EngineDocument, id: ClipId): EngineDocument {
+  return { tracks: document.tracks.map((t) => ({ id: t.id, clips: t.clips.filter((c) => c.id !== id) })) };
 }
 
 /** Whether a batch holds engine commands, as opposed to only probes. */

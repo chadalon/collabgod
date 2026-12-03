@@ -15,6 +15,7 @@ import {
   firstDifference,
   noSamples,
   project,
+  type SampleResolver,
 } from '../src/engine/document';
 import { EngineProjector, holdsEngineCommands, MAX_REFUSALS_IN_A_ROW } from '../src/engine/projector';
 import { applyCommands } from '../src/engine/reference';
@@ -284,7 +285,7 @@ function projector(session: Session = smallSession()) {
   const warnings: string[] = [];
   const p = new EngineProjector(link, resolver, (_level, text) => warnings.push(text));
   link.produce = () => p.produce();
-  link.onRefused = (e) => p.batchRefused(e);
+  link.onRefused = (e, batch) => p.batchRefused(e, batch);
   p.setSession(session);
   return { link, p, session, warnings };
 }
@@ -362,6 +363,45 @@ describe('EngineProjector', () => {
     await Promise.resolve();
     link.frame();
     expect(firstDifference(link.engine.document, project(session, resolver).document)).toBeUndefined();
+  });
+
+  it('leaves out a clip the engine always refuses, and every other edit still reaches the engine', async () => {
+    // Clip k's file is one the engine refuses (a relative path); the others are fine.
+    const link = new FakeLink();
+    const warnings: string[] = [];
+    const refusing: SampleResolver = (s) => (s.fileHash === hash(1) ? 'k.wav' : resolver(s));
+    const session = smallSession();
+    const p = new EngineProjector(link, refusing, (_level, text) => warnings.push(text));
+    link.produce = () => p.produce();
+    link.onRefused = (e, batch) => p.batchRefused(e, batch);
+    p.setSession(session);
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 6; i += 1) {
+        link.frame();
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+    };
+    await settle();
+    await p.check();
+    await settle();
+
+    // Everything but k is in the engine; k is listed as missing.
+    const want = project(session, refusing).document;
+    const withoutK = { tracks: want.tracks.map((t) => ({ id: t.id, clips: t.clips.filter((c) => c.id !== 'k') })) };
+    expect(firstDifference(link.engine.document, withoutK)).toBeUndefined();
+    expect(p.status().missing).toContain('k');
+    expect(warnings.some((w) => w.includes('refused clip k'))).toBe(true);
+
+    // An edit to another clip still reaches the engine, through a batch and a check.
+    session.apply({ id: 'g2', author: 'm1', change: { type: 'clip.gain', clipId: 'b', gain: -9 } });
+    p.sessionChanged();
+    await settle();
+    await p.check();
+    await settle();
+    const b = link.engine.document.tracks.flatMap((t) => t.clips).find((c) => c.id === 'b');
+    expect(b?.gainDb).toBe(-9);
+    expect(p.status().missing).toContain('k');
   });
 
   it('stops resending after batches keep being refused, until the next check', () => {

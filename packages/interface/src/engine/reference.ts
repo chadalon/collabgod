@@ -30,6 +30,13 @@ class Refused extends Error {}
 
 const finite = (v: number): boolean => Number.isFinite(v);
 
+/**
+ * Whether a path is absolute, on any platform, as the app requires of a sample's file.
+ * The shared examples write `${samples}` for the absolute folder the app puts their files in.
+ */
+export const isAbsolute = (file: string): boolean =>
+  file.startsWith('${samples}') || file.startsWith('/') || file.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(file);
+
 /** The checks the engine makes on a clip's values, in the order it makes them. */
 export function clipProblem(clip: Omit<EngineClip, 'sampleHash' | 'file'>): string | undefined {
   if (clip.id === '') return 'a clip needs an id';
@@ -104,7 +111,9 @@ export function applyCommands(document: EngineDocument, commands: readonly Comma
           if (clip.sampleHash === '' || clip.file === '')
             throw new Refused(`clip ${clip.id}: needs a sample and a file`);
           if (findClip(clip.id) !== undefined) throw new Refused(`clip ${clip.id} already exists`);
-          trackOf(clip.trackId).clips.push({ ...clip });
+          const track = trackOf(clip.trackId);
+          if (!isAbsolute(clip.file)) throw new Refused(`clip ${clip.id}: the file must be an absolute path`);
+          track.clips.push({ ...clip });
           break;
         }
         case 'clipSet': {

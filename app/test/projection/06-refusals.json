@@ -105,6 +105,26 @@
       ]
     },
     {
+      "what": "a file that is not an absolute path",
+      "commands": [
+        {
+          "type": "clipAdd",
+          "args": {
+            "id": "c2",
+            "trackId": "t1",
+            "start": 0.5,
+            "length": 1,
+            "offset": 0,
+            "gainDb": 0,
+            "fadeIn": 0,
+            "fadeOut": 0,
+            "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "file": "b.wav"
+          }
+        }
+      ]
+    },
+    {
       "what": "a negative start",
       "commands": [
         {

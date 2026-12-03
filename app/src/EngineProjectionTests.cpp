@@ -987,6 +987,109 @@ namespace collabgod
             listen ("added at 44.1 kHz, then the device changed to 48 kHz");
         }
 
+        /**
+            Edits to a clip whose own fades are longer than the look-ahead, made inside those
+            fades (Chad's review of #29). Every other test uses fades of 0 or 10 ms. The clip is
+            the ramp from 0 to 4 s with a 1 s fade in and a 1 s fade out; each case edits or
+            removes it with the playhead inside one of them, and checks that the output never
+            steps and never goes louder than the clip as it was, faded as it was.
+        */
+        void testEditsInLongFades (Results& r)
+        {
+            say ("An edit inside a clip's own long fade in or fade out keeps that fade");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            constexpr double seconds = 4.0;
+            const auto ramp = writeWav (temp.folder.getChildFile ("ramp.wav"), seconds, [] (int i)
+                                        { return 0.2f + 0.6f * static_cast<float> (i) / (4.0f * 44100.0f); });
+            const auto hash = juce::String::repeatedString ("e", 64);
+            const auto master = juce::Decibels::decibelsToGain (EngineProjection::headroomDb);
+
+            // The clip as the model has it before the edit: ramp, gain 0 dB, faded in and out over fadeS.
+            const auto level = [&] (double t, double fadeInS, double fadeOutS)
+            {
+                if (t < 0.0 || t >= seconds)
+                    return 0.0;
+                const auto env = std::min (
+                    { 1.0, fadeInS > 0.0 ? t / fadeInS : 1.0, fadeOutS > 0.0 ? (seconds - t) / fadeOutS : 1.0 });
+                return (0.2 + 0.6 * t / seconds) * env * master;
+            };
+
+            struct Case
+            {
+                juce::String name;
+                double at, fadeIn, fadeOut;
+                juce::String edit; ///< empty: the clip is added at `at` instead of being there already
+                bool removed;
+            };
+            const auto set = [] (double gainDb, double fadeIn, double fadeOut)
+            {
+                return R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":)"
+                       + juce::String (gainDb) + R"(,"fadeIn":)" + juce::String (fadeIn) + R"(,"fadeOut":)"
+                       + juce::String (fadeOut) + "}}]";
+            };
+            const juce::String remove = R"([{"type":"clipRemove","args":{"id":"c"}}])";
+            const std::vector<Case> cases {
+                { "turned down inside its fade in", 0.3, 1.0, 1.0, set (-6.0, 1.0, 1.0), false },
+                { "removed inside its fade in", 0.3, 1.0, 1.0, remove, true },
+                { "turned down inside its fade out", 3.4, 1.0, 1.0, set (-6.0, 1.0, 1.0), false },
+                { "removed inside its fade out", 3.4, 1.0, 1.0, remove, true },
+                { "added inside its own 2 s fade in", 0.5, 2.0, 0.0, {}, false },
+            };
+
+            for (const auto& c : cases)
+            {
+                f.stop();
+                f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}}])"));
+                f.projection->finishFades();
+                const auto add =
+                    R"([{"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":)"
+                    + juce::String (c.fadeIn) + R"(,"fadeOut":)" + juce::String (c.fadeOut) + R"(,"sampleHash":")"
+                    + hash + R"(","file":)" + fileJson (ramp) + "}}]";
+                f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+                if (c.edit.isNotEmpty())
+                    f.batch (commands (add));
+                if (! f.start (c.at))
+                    continue;
+                f.play (4); // past the first reads of the file
+
+                auto* d = f.device();
+                const auto t0 = playhead (f);
+                d->startRecording (130 * block);
+                f.render (1);
+                f.batch (commands (c.edit.isNotEmpty() ? c.edit : add));
+                f.play (129);
+                const auto heard = d->getRecording();
+                const auto stopped = ! f.host->getEdit().getTransport().isPlaying();
+                f.stop();
+                if (stopped)
+                    continue; // #101
+
+                // Never louder than the clip as it was, a block of timing either way.
+                double over = 0.0;
+                for (int i = 0; i < heard.getNumSamples(); ++i)
+                {
+                    const auto t = t0 + i / sampleRate;
+                    const auto allowed =
+                        std::max (level (t - 0.01, c.fadeIn, c.fadeOut), level (t + 0.01, c.fadeIn, c.fadeOut));
+                    over = std::max (over, std::abs (static_cast<double> (heard.getSample (0, i))) - allowed);
+                }
+                const auto step = largestStep (heard, 1, heard.getNumSamples());
+                r.expect (over < 0.01,
+                          c.name + ": never louder than the clip was, by at most " + juce::String (over, 4));
+                r.expect (step < 0.01f, c.name + ": no step; the largest is " + juce::String (step, 4) + " "
+                                            + whereLargestStep (heard));
+                if (c.removed)
+                {
+                    f.play (100); // the fade it keeps is at most a second
+                    r.expect (f.bridge->engineReadback().tracks.front().clips.empty(),
+                              c.name + ": and it is gone from the readback");
+                }
+            }
+        }
+
         //==============================================================================
         void testHeadroom (Results& r)
         {
@@ -1073,6 +1176,7 @@ namespace collabgod
         testEditsJustAhead (r);
         testEditsEndingSoon (r);
         testResampledClips (r);
+        testEditsInLongFades (r);
         testHeadroom (r);
         testFilesThatCannotBeRead (r);
 

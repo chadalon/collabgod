@@ -132,7 +132,7 @@ namespace collabgod
         /** Gain on the master bus, so overlapping clips do not go over full scale (finding 11). */
         static constexpr float headroomDb = -6.0f;
         /** The property on Tracktion's tracks and clips that holds the model's id. */
-        static const juce::Identifier modelIdProperty, sampleHashProperty;
+        static const juce::Identifier modelIdProperty, sampleHashProperty, fileProperty;
 
     private:
         void timerCallback() override;
@@ -170,11 +170,13 @@ namespace collabgod
         Now now() const;
         static bool sounds (tracktion::Clip&, const Now&);
         static bool sounds (double start, double end, const Now&);
-        /** The clip stops being the model's and fades out where it is. */
-        void retire (tracktion::WaveAudioClip&, const Now&);
-        /** The clip's values, but starting where the playhead will be when the new graph plays,
-            fading in from there; written whole once the fade is past. */
-        void enter (tracktion::WaveAudioClip&, const ClipValues&, const Now&);
+        /** The clip stops being the model's and fades out where it is. Returns where a copy that
+            replaces it may start: where it hands over. */
+        double retire (tracktion::WaveAudioClip&, const Now&);
+        /** The clip's values, but starting at `from` (where the copy it replaces hands over, or
+            where the playhead will be when the new graph plays), fading in from there and
+            keeping its own fades; written whole once it no longer sounds. */
+        void enter (tracktion::WaveAudioClip&, const ClipValues&, const Now&, double from);
         void removeOrRetireTrack (tracktion::AudioTrack&, const Now&);
         /** Ends the fades the playhead has passed, or all of them. Returns whether anything changed. */
         bool endFades (bool all);

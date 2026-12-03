@@ -15,6 +15,7 @@ namespace collabgod
 {
     const juce::Identifier EngineProjection::modelIdProperty ("collabgodId");
     const juce::Identifier EngineProjection::sampleHashProperty ("collabgodSampleHash");
+    const juce::Identifier EngineProjection::fileProperty ("collabgodFile");
 
     namespace
     {
@@ -96,7 +97,7 @@ namespace collabgod
         const auto fileRate = te::AudioFile (edit.engine, file).getSampleRate();
         const auto rate = deviceRate();
         const auto resampled = fileRate > 0.0 && rate > 0.0 && std::abs (fileRate - rate) > 0.5;
-        return resampled ? te::ResamplingQuality::sincMedium : te::ResamplingQuality::lagrange;
+        return resampled ? te::ResamplingQuality::sincFast : te::ResamplingQuality::lagrange;
     }
 
     void EngineProjection::changeListenerCallback (juce::ChangeBroadcaster*)
@@ -274,19 +275,21 @@ namespace collabgod
             refuse ("clip " + v.id + ": the file must be an absolute path");
 
         auto* clip = makeClip (*track, v, sampleHash, file);
+        changedThisBatch = true;
         const auto n = now();
         if (sounds (v.start, v.start + v.length, n))
-            enter (*clip, v, n);
-        changedThisBatch = true;
+            enter (*clip, v, n, n.position + n.lookahead);
     }
 
     void EngineProjection::clipSet (const ClipValues& v)
     {
         ++commandsThisBatch;
-        checkValues (v);
+        // In the reference's order (packages/interface/src/engine/reference.ts): the clip, its
+        // values, then the track. Nothing changes until nothing more can be refused.
         auto* clip = findClip (v.id);
         if (clip == nullptr)
             refuse ("no clip " + v.id);
+        checkValues (v);
         auto* destination = findTrack (v.trackId);
         if (destination == nullptr)
             refuse ("no track " + v.trackId);
@@ -295,24 +298,25 @@ namespace collabgod
 
         if (sounds (*clip, n))
         {
-            // What sounds now plays on and fades out; the new values fade in beside it.
-            const auto hash = clip->state[sampleHashProperty].toString();
-            const auto file = clip->getOriginalFile().getFullPathName();
-            retire (*clip, n);
-            auto* replacement = makeClip (*destination, v, hash, file);
-            if (sounds (v.start, v.start + v.length, n))
-                enter (*replacement, v, n);
+            // What sounds now plays on and fades out; the new values fade in where it hands over.
+            // The new copy is made first, since making it can be refused.
+            auto* replacement = makeClip (*destination, v, clip->state[sampleHashProperty].toString(),
+                                          clip->state[fileProperty].toString());
+            changedThisBatch = true;
+            const auto handoff = retire (*clip, n);
+            if (n.playing && v.start + v.length > n.position)
+                enter (*replacement, v, n, handoff);
         }
         else
         {
-            entries.erase (clip->itemID);
             if (clip->getTrack() != destination && ! clip->moveTo (*destination))
                 refuse ("Tracktion would not move clip " + v.id + " to track " + v.trackId);
+            changedThisBatch = true;
+            entries.erase (clip->itemID);
             write (*clip, v);
             if (sounds (v.start, v.start + v.length, n))
-                enter (*clip, v, n);
+                enter (*clip, v, n, n.position + n.lookahead);
         }
-        changedThisBatch = true;
     }
 
     void EngineProjection::clipRemove (const juce::String& id)
@@ -361,6 +365,8 @@ namespace collabgod
         clip->setResamplingQuality (resamplingFor (juce::File (file)));
         clip->state.setProperty (modelIdProperty, v.id, nullptr);
         clip->state.setProperty (sampleHashProperty, hash, nullptr);
+        // As the page gave it, so the readback compares exactly (juce::File writes paths its own way).
+        clip->state.setProperty (fileProperty, file, nullptr);
         write (*clip, v);
         clips[v.id] = clip->itemID;
         return clip.get();
@@ -430,9 +436,12 @@ namespace collabgod
         return sounds (p.getStart().inSeconds(), p.getEnd().inSeconds(), n);
     }
 
-    void EngineProjection::retire (te::WaveAudioClip& clip, const Now& n)
+    double EngineProjection::retire (te::WaveAudioClip& clip, const Now& n)
     {
-        clips.erase (clip.state[modelIdProperty].toString());
+        // Its model id may already belong to the copy that replaces it.
+        if (const auto it = clips.find (clip.state[modelIdProperty].toString());
+            it != clips.end() && it->second == clip.itemID)
+            clips.erase (it);
         entries.erase (clip.itemID);
         clip.state.removeProperty (modelIdProperty, nullptr);
 
@@ -440,73 +449,93 @@ namespace collabgod
         const auto start = p.getStart().inSeconds();
         const auto end = p.getEnd().inSeconds();
         const auto ownFadeIn = clip.getFadeIn().inSeconds();
+        const auto ownFadeOut = clip.getFadeOut().inSeconds();
+        const auto lookaheadEnd = n.position + n.lookahead;
 
         // One that starts after the new graph will be playing never sounds in the old one: it goes now.
-        if (start >= n.position + n.lookahead)
+        if (start >= lookaheadEnd)
         {
             clip.removeFromParent();
-            return;
+            return lookaheadEnd;
         }
 
-        // The old graph may start it, with its own fade in, before the new one plays, so the new
-        // one plays it the same way up to the look-ahead and fades it out there. The fade in is
-        // kept whole: shortened, a clip that starts just before the look-ahead came in at full
-        // level (found by --edit-check).
-        const auto fadeEnd = std::max (n.position + n.lookahead + fadeSeconds, start + ownFadeIn + fadeSeconds);
-        earliestFade = std::min (earliestFade, n.position + n.lookahead);
+        // Up to where it is cut, the new graph must play it exactly as the old one would: so not
+        // before the look-ahead, nor before its own fade in is over. A fade in shortened to fit
+        // jumps in level when the new graph takes over (found by --edit-check, and in Chad's
+        // review with fades longer than the look-ahead).
+        const auto cut = std::max (lookaheadEnd + fadeSeconds, start + ownFadeIn + fadeSeconds);
+        earliestFade = std::min (earliestFade, lookaheadEnd);
 
-        // A clip that ends inside the window ends as it would have; only one that goes on
-        // past it is cut there, with a fade.
-        if (end > fadeEnd)
+        double handoff = 0.0, silentFrom = 0.0;
+        if (end - ownFadeOut < cut)
         {
-            const auto length = fadeEnd - start;
-            const auto fadeOut = std::min (fadeSeconds, length);
-            const auto fadeIn = std::min (ownFadeIn, length - fadeOut);
+            // Fading out by then, or ended: it plays to its own end with its own fade out. Cut
+            // with a new fade out, it would go back up to full level.
+            handoff = std::max (lookaheadEnd, end - std::min (fadeSeconds, ownFadeOut));
+            silentFrom = end;
+        }
+        else
+        {
+            const auto length = cut - start;
             clip.setPosition (positionOf (start, length, p.getOffset().inSeconds()));
             clip.setFadeIn (te::TimeDuration());
             clip.setFadeOut (te::TimeDuration());
-            clip.setFadeIn (te::TimeDuration::fromSeconds (fadeIn));
-            clip.setFadeOut (te::TimeDuration::fromSeconds (fadeOut));
+            clip.setFadeIn (te::TimeDuration::fromSeconds (ownFadeIn));
+            clip.setFadeOut (te::TimeDuration::fromSeconds (fadeSeconds));
+            handoff = cut - fadeSeconds;
+            silentFrom = cut;
         }
 
-        tails.push_back ({ clip.itemID, n.unlooped, n.unlooped + (std::min (end, fadeEnd) - n.position) + 0.005 });
+        tails.push_back ({ clip.itemID, n.unlooped, n.unlooped + (silentFrom - n.position) + 0.005 });
         ++counts.fades;
+        return handoff;
     }
 
-    void EngineProjection::enter (te::WaveAudioClip& clip, const ClipValues& v, const Now& n)
+    void EngineProjection::enter (te::WaveAudioClip& clip, const ClipValues& v, const Now& n, double from)
     {
-        const auto from = n.position + n.lookahead;
         const auto end = v.start + v.length;
 
-        // One that starts after the new graph will be playing starts at its own start.
+        // One that starts after the new graph will be playing, and after the old copy has handed
+        // over, starts at its own start.
         if (v.start >= from)
             return;
 
-        // The rest starts at the look-ahead and fades in there, never wherever the new graph
-        // happens to begin. With too little left for a full fade in and out, what is left fades
-        // in and out over half each; with almost nothing left, it stays silent until the
-        // playhead is past. Playing it as it was came in mid-waveform (found by --edit-check).
+        // The rest starts at `from` and fades in there, never wherever the new graph happens to
+        // begin, which came in mid-waveform (found by --edit-check). Its own fades still hold:
+        // inside its fade in, it fades in over what is left of that; inside its fade out, it is
+        // turned down to where its fade out has got to and fades out along the same line. With
+        // almost nothing left, it stays silent until the playhead is past.
         ClipValues entering = v;
         entering.start = from;
         entering.offset = v.offset + (from - v.start);
         const auto left = end - from;
-        if (left >= 2.0 * fadeSeconds)
+        entering.length = std::max (left, shortestEntry);
+
+        if (left < shortestEntry)
         {
-            entering.length = left;
-            entering.fadeIn = fadeSeconds;
-            entering.fadeOut = std::min (v.fadeOut, left - fadeSeconds);
+            entering.fadeIn = entering.fadeOut = entering.length / 2.0;
+            entering.gainDb = minGainDb;
+        }
+        else if (v.fadeOut > 0.0 && from + std::min (fadeSeconds, left / 2.0) > end - v.fadeOut)
+        {
+            // In its fade out: in over fadeIn, then out along its own line from `from` to its end.
+            entering.fadeIn = std::min (fadeSeconds, left / 2.0);
+            entering.fadeOut = left - entering.fadeIn;
+            const auto level = entering.fadeOut / v.fadeOut;
+            entering.gainDb = level > 0.0 ? std::max (minGainDb, v.gainDb + 20.0 * std::log10 (level)) : minGainDb;
+        }
+        else if (left < 2.0 * fadeSeconds)
+        {
+            entering.fadeIn = entering.fadeOut = left / 2.0;
         }
         else
         {
-            entering.length = std::max (left, shortestEntry);
-            entering.fadeIn = entering.length / 2.0;
-            entering.fadeOut = entering.length / 2.0;
-            if (left < shortestEntry)
-                entering.gainDb = minGainDb;
+            entering.fadeIn = std::max (fadeSeconds, v.start + v.fadeIn - from);
+            entering.fadeOut = std::min (v.fadeOut, left - entering.fadeIn);
         }
         write (clip, entering);
 
-        entries[clip.itemID] = { v, n.unlooped, n.unlooped + (from - n.position) + fadeSeconds + 0.005 };
+        entries[clip.itemID] = { v, n.unlooped, n.unlooped + (from - n.position) + entering.fadeIn + 0.005 };
         earliestFade = std::min (earliestFade, from);
         ++counts.fades;
     }
@@ -545,7 +574,13 @@ namespace collabgod
             const auto& v = it->second.values;
             const auto stillSounds = clip != nullptr && (sounds (*clip, n) || sounds (v.start, v.start + v.length, n));
             const auto seekBack = n.unlooped < it->second.fromUnlooped - 0.05;
-            const auto over = all || seekBack || (n.unlooped >= it->second.untilUnlooped && ! stillSounds);
+            // A loop that went back to before where it now starts: written whole, its start plays
+            // on the next pass instead of staying silent on every one. Looping is otherwise not
+            // handled yet (docs/realtime.md, "Fades on edits").
+            const auto loopedBack = clip != nullptr && n.unlooped >= it->second.untilUnlooped
+                                    && n.position < clip->getPosition().getStart().inSeconds() - 0.05;
+            const auto over =
+                all || seekBack || loopedBack || (n.unlooped >= it->second.untilUnlooped && ! stillSounds);
             if (! over)
             {
                 ++it;
@@ -648,7 +683,9 @@ namespace collabgod
         commandsThisBatch = 0;
         changedThisBatch = false;
 
-        if (! tails.empty() || ! entries.empty() || ! retiredTracks.empty())
+        // Not restarted while it runs: restarting it after every batch, with an edit every frame,
+        // kept it from ever firing (Chad's review), and faded clips and tracks piled up.
+        if ((! tails.empty() || ! entries.empty() || ! retiredTracks.empty()) && ! isTimerRunning())
             startTimer (fadeTimerMs);
     }
 
@@ -692,7 +729,7 @@ namespace collabgod
                 c.values.trackId = trackId;
                 c.sampleHash = clip->state[sampleHashProperty].toString();
                 const auto file = wave->getOriginalFile();
-                c.file = file.getFullPathName();
+                c.file = clip->state.getProperty (fileProperty, file.getFullPathName()).toString();
                 c.playable = te::AudioFile (edit.engine, file).isValid();
                 t.clips.push_back (std::move (c));
             }

@@ -94,7 +94,7 @@ export class Shell {
     }
     this.queue = new CommandQueue((batch) => this.client.sendCommands(batch), {
       onError: (e, batch) => {
-        if (holdsEngineCommands(batch)) this.projector.batchRefused(e);
+        if (holdsEngineCommands(batch)) this.projector.batchRefused(e, batch);
         else this.report('error', `Commands refused: ${message(e)}`);
       },
     });
