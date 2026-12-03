@@ -10,6 +10,7 @@ import {
   contractVersion,
   type EventName,
   FakeHost,
+  type FakeHandlers,
   functions,
 } from '@collabgod/bridge';
 import { describe, expect, it } from 'vitest';
@@ -54,6 +55,59 @@ const slowBenchmark: BenchmarkReport = {
   ],
 };
 
+/**
+ * The app's project functions, on files kept in memory: what `--bridge-check` does on a
+ * temporary folder. `closeRequested` is sent when quit asks with unsaved changes.
+ */
+export function memoryProjects(emitClose: () => void, options: { keepNoBackup?: boolean } = {}): FakeHandlers {
+  const files = new Map<string, string>();
+  const table = new Map<string, string[]>();
+  const data = new Map<string, string>();
+  let unsaved = false;
+  let ids = 0;
+  let last = '';
+  const id = (prefix: string): string => `${prefix}${(++ids).toString(16).padStart(32, '0')}`;
+  return {
+    chooseProjectFile: (p) => {
+      if (p.purpose === 'save') last = `/check/${p.name}`;
+      return { chosen: last !== '', path: last };
+    },
+    readProjectFile: (p) => {
+      const text = files.get(p.path);
+      if (text === undefined) throw new Error(`There is no file at ${p.path}`);
+      return { text, backupPath: files.has(`${p.path}.backup`) ? `${p.path}.backup` : '' };
+    },
+    writeProjectFile: (p) => {
+      const old = files.get(p.path);
+      if (old !== undefined && options.keepNoBackup !== true) files.set(`${p.path}.backup`, old);
+      files.set(p.path, p.text);
+      return { backupPath: old === undefined ? '' : `${p.path}.backup`, originalPath: '' };
+    },
+    readAppData: (p) => ({ exists: data.has(p.name), text: data.get(p.name) ?? '' }),
+    writeAppData: (p) => void data.set(p.name, p.text),
+    statFiles: (p) => ({
+      files: p.paths.map((path) => {
+        const text = files.get(path);
+        return { exists: text !== undefined, size: text?.length ?? 0, modifiedMs: text === undefined ? 0 : 1 };
+      }),
+    }),
+    newProjectId: () => ({ projectId: id('p-') }),
+    findMembership: (p) => ({
+      memberId: [...(table.get(p.projectId) ?? [])].reverse().find((m) => p.memberIds.includes(m)) ?? '',
+    }),
+    newMember: (p) => {
+      const memberId = id('m-');
+      table.set(p.projectId, [...(table.get(p.projectId) ?? []), memberId]);
+      return Promise.resolve({ memberId, verifier: memberId.slice(2).padStart(64, '0'), name: 'Check' });
+    },
+    shareMembership: (p) => void table.set(p.to, [...(table.get(p.to) ?? []), ...(table.get(p.from) ?? [])]),
+    setProjectState: (p) => void (unsaved = p.unsaved),
+    quit: (p) => {
+      if (p.ask && unsaved) setTimeout(emitClose, 1);
+    },
+  };
+}
+
 /** A fake app that pushes a frame every few milliseconds while delivery is push, and carries out probes. */
 function setup(
   options: {
@@ -73,6 +127,10 @@ function setup(
     drawFailures?: string[];
     /** No timeline to run the benchmark on. */
     noTimeline?: boolean;
+    /** Saving over a project keeps no backup. */
+    keepNoBackup?: boolean;
+    /** quit never sends closeRequested. */
+    neverAsks?: boolean;
   } = {},
 ) {
   let seq = 0;
@@ -95,8 +153,12 @@ function setup(
   };
   let audioEvents = 0;
 
-  const host = new FakeHost({
+  let closeRequests = 0;
+  const host: FakeHost = new FakeHost({
     handlers: {
+      ...memoryProjects(() => (options.neverAsks === true ? undefined : host.emit('closeRequested', {})), {
+        keepNoBackup: options.keepNoBackup ?? false,
+      }),
       hello: () => ({ ...functions.hello.example.result, selfCheck: true, contractVersion }),
       ping: (p) => ({ sentAtMs: p.sentAtMs, hostTimeMs: 1 }),
       pullFrame: () => makeFrame(),
@@ -138,6 +200,14 @@ function setup(
     () => {
       eventsSeen.add('audioChanged');
       audioEvents += 1;
+    },
+    () => undefined,
+  );
+  client.on(
+    'closeRequested',
+    () => {
+      eventsSeen.add('closeRequested');
+      closeRequests += 1;
     },
     () => undefined,
   );
@@ -192,6 +262,8 @@ function setup(
       ...(options.shaderPrograms === undefined ? {} : { shaderPrograms: options.shaderPrograms }),
       peakComputer: options.peakComputer ?? workerLike(new InlinePeakComputer()),
       drawTimeline: () => Promise.resolve(options.drawFailures ?? []),
+      closeRequests: () => closeRequests,
+      projectState: () => ({ title: 'Untitled - CollabGod', unsaved: false }),
       benchmark: options.noTimeline
         ? undefined
         : () => {
@@ -320,6 +392,20 @@ describe('runSelfCheck', () => {
     const { run } = setup({ peakComputer: new InlinePeakComputer() });
     const report = await run();
     expect(report.failures).toEqual(['peak worker: no worker started, so waveform peaks are built on the main thread']);
+  });
+
+  it('saves and opens a project through the app, and fails when a save keeps no backup', async () => {
+    const good = await setup().run();
+    expect(good.failures).toEqual([]);
+    const { run } = setup({ keepNoBackup: true });
+    const report = await run();
+    expect(report.failures).toEqual(['readProjectFile: saving over a project kept no backup beside it']);
+  });
+
+  it('fails when closing with unsaved changes does not ask the page', async () => {
+    const { run } = setup({ neverAsks: true });
+    const report = await run();
+    expect(report.failures).toEqual(['closing: timed out', 'the page never received closeRequested']);
   });
 
   it('fails when the worker never answers', async () => {

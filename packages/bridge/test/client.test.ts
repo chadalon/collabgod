@@ -102,6 +102,18 @@ describe('BridgeClient', () => {
     expect(client.pendingCount).toBe(0);
   });
 
+  it('waits without a limit for a function that answers later, such as a file dialog', async () => {
+    vi.useFakeTimers();
+    const { backend, answer } = manualBackend();
+    const client = new BridgeClient(backend, { timeoutMs: 100 });
+    const call = client.call('chooseProjectFile', { purpose: 'open', title: 'Open', name: '' });
+    vi.advanceTimersByTime(60 * 60 * 1000);
+    expect(client.pendingCount).toBe(1);
+    answer(0, { ok: true, result: { chosen: false, path: '' } });
+    expect(await call).toEqual({ chosen: false, path: '' });
+    expect(client.pendingCount).toBe(0);
+  });
+
   it('sends commands as one batch through the reserved function', async () => {
     const host = new FakeHost();
     await new BridgeClient(host).sendCommands([

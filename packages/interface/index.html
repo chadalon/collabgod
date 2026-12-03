@@ -68,6 +68,49 @@
         background: rgb(42 66 112);
         border-color: rgb(79 140 255);
       }
+      #toolbar .group {
+        display: flex;
+        gap: 4px;
+        margin-right: 8px;
+      }
+      /* The project's questions (#161), until the design system (#33) restyles them. */
+      #prompt {
+        max-width: 420px;
+        padding: 16px 18px;
+        color: #d8dde8;
+        background: rgb(20 23 31);
+        border: 1px solid rgb(48 55 70);
+        border-radius: 6px;
+      }
+      #prompt::backdrop {
+        background: rgb(0 0 0 / 45%);
+      }
+      #prompt h2 {
+        margin: 0 0 8px;
+        font-size: 14px;
+      }
+      #prompt p {
+        margin: 0 0 14px;
+        line-height: 1.45;
+        user-select: text;
+      }
+      #prompt .buttons {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      #prompt button {
+        font: inherit;
+        padding: 3px 12px;
+        color: rgb(216 221 232);
+        background: rgb(30 35 46);
+        border: 1px solid rgb(48 55 70);
+        border-radius: 4px;
+      }
+      #prompt button.primary {
+        background: rgb(42 66 112);
+        border-color: rgb(79 140 255);
+      }
       #no-webgl {
         position: fixed;
         top: 40%;
@@ -118,10 +161,30 @@
     <pre id="diagnostics" hidden></pre>
     <p id="no-webgl" hidden>This web view has no WebGL2, so the timeline cannot be drawn.</p>
     <div id="toolbar">
+      <div class="group" role="group" aria-label="Project">
+        <button type="button" data-project="new" title="A new, empty project (Ctrl+N or Cmd+N)">New</button>
+        <button type="button" data-project="open" title="Open a project file (Ctrl+O or Cmd+O)">Open…</button>
+        <button type="button" data-project="save" title="Save this project (Ctrl+S or Cmd+S)">Save</button>
+        <button
+          type="button"
+          data-project="saveAs"
+          title="Save another copy of this same project somewhere else (Ctrl+Shift+S or Cmd+Shift+S)"
+        >
+          Save As…
+        </button>
+        <button
+          type="button"
+          data-project="saveAsNew"
+          title="Save a copy that becomes a different project, to start another song or use as a template"
+        >
+          Save as New Project…
+        </button>
+      </div>
       <button id="snap-button" type="button" aria-pressed="true" title="Snap to the grid on screen">Snap</button>
       <button id="audio-button" type="button" title="Audio settings (Ctrl+, or Cmd+,)">Audio</button>
     </div>
     <section id="audio" hidden></section>
+    <dialog id="prompt"></dialog>
     <script type="module" src="app.js"></script>
   </body>
 </html>

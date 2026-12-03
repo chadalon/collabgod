@@ -12,6 +12,7 @@
 #include "EngineHost.h"
 #include "Log.h"
 #include "ProjectFileTests.h"
+#include "ProjectHost.h"
 #include "RealtimeCheck.h"
 #include "RealtimeTests.h"
 #include "SimulatedAudio.h"
@@ -50,7 +51,9 @@ namespace collabgod
                    "  --bridge-test                Run the bridge contract tests without a window\n"
                    "  --audio-test                 Run the audio output tests on simulated sound cards, without a "
                    "window\n"
-                   "  --project-file-test          Run the atomic save tests, crashes included, without a window\n"
+                   "  --project-file-test          Run the project file tests (atomic saves, crashes, backups, "
+                   "memberships)\n"
+                   "                               without a window\n"
                    "  --realtime-test              Run the audio thread's rule tests (docs/realtime.md) on simulated "
                    "sound cards,\n"
                    "                               without a window\n"
@@ -77,6 +80,13 @@ namespace collabgod
 #else
             return juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile ("ui");
 #endif
+        }
+
+        /** Where this install keeps what is its own: settings, the log on Windows, its membership and
+            sample location tables. %APPDATA%\\CollabGod, ~/Library/CollabGod or ~/.config/CollabGod. */
+        juce::File appDataFolder()
+        {
+            return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("CollabGod");
         }
 
         /** The interface's build output in the source tree, which `npm run dev` rebuilds on change. */
@@ -278,6 +288,37 @@ namespace collabgod
             host = std::make_unique<BridgeHost> (hostSettings);
             host->setEngine (engine.get());
 
+            // Projects. The bridge check saves and opens real files, in a folder of its own, with no
+            // dialog to answer and no table of this person's memberships to change.
+            auto dataFolder = appDataFolder();
+            FileDialogs dialogs = systemFileDialogs();
+            if (hostSettings.selfCheck)
+            {
+                checkFolder = std::make_unique<juce::TemporaryFile> ("collabgod-bridge-check");
+                dataFolder = checkFolder->getFile().getChildFile ("data");
+                dialogs = fixedFileDialogs (checkFolder->getFile().getChildFile ("projects"));
+                checkFolder->getFile().getChildFile ("projects").createDirectory();
+                log ("Bridge check: projects and the data folder are in " + checkFolder->getFile().getFullPathName());
+            }
+            files = std::make_unique<BackgroundThread>();
+            projects = std::make_unique<ProjectHost> (dataFolder, files->background(), std::move (dialogs));
+            host->setProjects (projects.get());
+            log ("Data folder: " + dataFolder.getFullPathName());
+
+            host->onProjectState = [this] (const bridge::ProjectState& state)
+            {
+                if (mainWindow != nullptr)
+                    mainWindow->setName (state.title.isEmpty() ? juce::String (JUCE_APPLICATION_NAME_STRING)
+                                                               : state.title);
+            };
+            host->onQuit = [this] (bool ask)
+            {
+                if (ask)
+                    systemRequestedQuit();
+                else
+                    quit();
+            };
+
             if (hostSettings.selfCheck)
                 startBridgeCheck();
 
@@ -293,14 +334,32 @@ namespace collabgod
             }
         }
 
+        /** The close button, Cmd+Q, or the system: with unsaved changes the page asks the person first,
+            and calls quit if it should go ahead. A page that is not loaded has nothing to lose. */
+        void systemRequestedQuit() override
+        {
+            if (host != nullptr && host->mustAskBeforeClosing())
+            {
+                host->requestClose();
+                return;
+            }
+            quit();
+        }
+
         void shutdown() override
         {
             if (host == nullptr)
                 return; // --version and the tests open nothing and log nothing
 
             mainWindow.reset();
+            host->setProjects (nullptr);
+            files.reset(); // finishes any save in progress
+            projects.reset();
             host.reset();
             engine.reset();
+            if (checkFolder != nullptr)
+                checkFolder->getFile().deleteRecursively();
+            checkFolder.reset();
             if (simulatedSettings != nullptr)
                 simulatedSettings->getFile().deleteRecursively();
             simulatedSettings.reset();
@@ -346,7 +405,10 @@ namespace collabgod
         }
 
         std::unique_ptr<juce::TemporaryFile> simulatedSettings;
+        std::unique_ptr<juce::TemporaryFile> checkFolder;
         std::unique_ptr<EngineHost> engine;
+        std::unique_ptr<BackgroundThread> files;
+        std::unique_ptr<ProjectHost> projects;
         std::unique_ptr<BridgeHost> host;
         std::unique_ptr<MainWindow> mainWindow;
     };

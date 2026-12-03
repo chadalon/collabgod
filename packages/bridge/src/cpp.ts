@@ -89,6 +89,10 @@ const RESERVED = new Set([
   'describe',
   'expectObject',
   'toString',
+  'Reply',
+  'Done',
+  'reply',
+  'done',
 ]);
 
 function cppName(name: string, what: string): string {
@@ -195,6 +199,8 @@ function enumCode(e: EnumSchema): string[] {
 function structCode(o: ObjectSchema): string[] {
   const fields = Object.entries(o.fields);
   const fieldList = fields.map(([f]) => `"${f}"`).join(', ');
+  // An object with no fields reads and writes nothing of its own.
+  const unused = fields.length === 0 ? '[[maybe_unused]] ' : '';
   return [
     ...comment(o.doc, '    '),
     `    struct ${o.name}`,
@@ -207,7 +213,7 @@ function structCode(o: ObjectSchema): string[] {
     `        bool operator== (const ${o.name}&) const = default;`,
     '    };',
     '',
-    `    inline bool read (const juce::var& v, ${o.name}& out, const juce::String& path, juce::String& error)`,
+    `    inline bool read (const juce::var& v, ${unused}${o.name}& out, const juce::String& path, juce::String& error)`,
     '    {',
     `        if (! expectObject (v, { ${fieldList} }, "${o.name}", path, error))`,
     '            return false;',
@@ -222,7 +228,7 @@ function structCode(o: ObjectSchema): string[] {
           .join('\n') + ';',
     '    }',
     '',
-    `    inline juce::var write (const ${o.name}& in)`,
+    `    inline juce::var write (${unused}const ${o.name}& in)`,
     '    {',
     '        auto* object = new juce::DynamicObject();',
     ...fields.map(([f]) => `        object->setProperty ("${f}", write (in.${f}));`),
@@ -234,19 +240,47 @@ function structCode(o: ObjectSchema): string[] {
 
 const paramSig = (def: FunctionDef): string => (def.params === null ? '' : `const ${def.params.name}& params`);
 const resultType = (def: FunctionDef): string => (def.result === null ? 'void' : def.result.name);
+const later = (def: FunctionDef): boolean => def.answersLater === true;
+
+/** A handler's declaration. One that answers later takes a Reply and returns nothing. */
+function handlerSig(name: string, def: FunctionDef): string {
+  if (later(def)) {
+    const reply = `Reply<${resultType(def)}> reply`;
+    return `virtual void ${name} (${def.params === null ? '' : `${paramSig(def)}, `}${reply}) = 0;`;
+  }
+  return `virtual ${resultType(def)} ${name}${def.params === null ? '()' : ` (${paramSig(def)})`} = 0;`;
+}
 
 function dispatchCase(name: string, def: FunctionDef): string[] {
-  const call = def.params === null ? `handlers.${name}()` : `handlers.${name} (params)`;
-  const answer =
-    def.result === null
-      ? [`                ${call};`, '                return success();']
-      : [`                return success (write (${call}));`];
+  const indent = '                ';
+  let answer: string[];
+  if (later(def)) {
+    const args = def.params === null ? 'reply' : 'params, reply';
+    answer = [
+      `${indent}const Reply<${resultType(def)}> reply ("${name}", done);`,
+      `${indent}try`,
+      `${indent}{`,
+      `${indent}    handlers.${name} (${args});`,
+      `${indent}}`,
+      `${indent}catch (const std::exception& e)`,
+      `${indent}{`,
+      `${indent}    reply.fail ("${name} failed: " + juce::String (e.what()));`,
+      `${indent}}`,
+      `${indent}return;`,
+    ];
+  } else {
+    const call = def.params === null ? `handlers.${name}()` : `handlers.${name} (params)`;
+    answer =
+      def.result === null
+        ? [`${indent}${call};`, `${indent}return done (success());`]
+        : [`${indent}return done (success (write (${call})));`];
+  }
   if (def.params === null) {
     return [
       `            if (name == "${name}")`,
       '            {',
       '                if (! args.isEmpty())',
-      `                    return failure ("${name} takes no arguments");`,
+      `                    return done (failure ("${name} takes no arguments"));`,
       ...answer,
       '            }',
       '',
@@ -258,9 +292,9 @@ function dispatchCase(name: string, def: FunctionDef): string[] {
     `                ${def.params.name} params;`,
     '                juce::String error;',
     '                if (args.size() != 1)',
-    `                    return failure ("${name} takes one argument, not " + juce::String (args.size()));`,
+    `                    return done (failure ("${name} takes one argument, not " + juce::String (args.size())));`,
     `                if (! read (args[0], params, "${name}.params", error))`,
-    '                    return failure (error);',
+    '                    return done (failure (error));',
     ...answer,
     '            }',
     '',
@@ -285,6 +319,7 @@ export function generateContractHeader(contract: Contract): string {
     '#include "BridgeCodec.h"',
     '',
     '#include <array>',
+    '#include <atomic>',
     '#include <exception>',
     '#include <variant>',
     '#include <vector>',
@@ -317,11 +352,8 @@ export function generateContractHeader(contract: Contract): string {
     '    public:',
     '        virtual ~Handlers() = default;',
     '',
-    '        // Functions: the page calls, the app answers.',
-    ...fns.flatMap(([name, def]) => [
-      ...comment(def.doc, '        '),
-      `        virtual ${resultType(def)} ${name}${def.params === null ? '()' : ` (${paramSig(def)})`} = 0;`,
-    ]),
+    '        // Functions: the page calls, the app answers. One that takes a Reply answers through it, later.',
+    ...fns.flatMap(([name, def]) => [...comment(def.doc, '        '), `        ${handlerSig(name, def)}`]),
     '',
     '        // Commands: the page sends them to the engine, in one batch per display frame.',
     ...cmds.flatMap(([name, def]) => [
@@ -389,9 +421,10 @@ export function generateContractHeader(contract: Contract): string {
     ),
     '    }',
     '',
-    '    /** Answers a call from the page: checks its arguments, calls the handler and wraps the',
-    '        answer in the envelope the page expects, { ok, result } or { ok, error }. */',
-    '    inline juce::var dispatch (Handlers& handlers, const juce::String& name, const juce::Array<juce::var>& args)',
+    '    /** Answers a call from the page: checks its arguments, calls the handler and gives `done` the',
+    '        answer in the envelope the page expects, { ok, result } or { ok, error }. A function the',
+    '        contract marks answersLater calls `done` when its handler replies, which may be after this returns. */',
+    '    inline void dispatch (Handlers& handlers, const juce::String& name, const juce::Array<juce::var>& args, const Done& done)',
     '    {',
     '        try',
     '        {',
@@ -401,32 +434,52 @@ export function generateContractHeader(contract: Contract): string {
     '                std::vector<Command> batch;',
     '                juce::String error;',
     '                if (args.size() != 1)',
-    `                    return failure ("${commandBatchFunction} takes one argument, not " + juce::String (args.size()));`,
+    `                    return done (failure ("${commandBatchFunction} takes one argument, not " + juce::String (args.size())));`,
     '                if (! readBatch (args[0], batch, error))',
-    '                    return failure (error);',
+    '                    return done (failure (error));',
     '                for (const auto& command : batch)',
     '                    run (handlers, command);',
-    '                return success();',
+    '                return done (success());',
     '            }',
     '',
-    '            return failure ("there is no function named " + name);',
+    '            return done (failure ("there is no function named " + name));',
     '        }',
     '        catch (const std::exception& e)',
     '        {',
-    '            return failure (name + " failed: " + e.what());',
+    '            return done (failure (name + " failed: " + e.what()));',
     '        }',
     '    }',
     '',
+    '    /** The same, answered before it returns: for tests, and for functions that answer at once. A',
+    '        function that answers later and has not answered by the time its handler returns gets an',
+    '        error here, and its later answer goes nowhere. */',
+    '    inline juce::var dispatch (Handlers& handlers, const juce::String& name, const juce::Array<juce::var>& args)',
+    '    {',
+    '        auto answer = std::make_shared<juce::var>();',
+    '        dispatch (handlers, name, args, [answer] (const juce::var& a) { *answer = a; });',
+    '        if (answer->isVoid())',
+    '            return failure (name + " answers later, and had not answered when its handler returned");',
+    '        return *answer;',
+    '    }',
+    '',
     '    /** Registers every function and the command batch with the web view, each answered by dispatch.',
-    '        `handlers` must outlive the web view. */',
-    '    inline juce::WebBrowserComponent::Options withHandlers (juce::WebBrowserComponent::Options options, Handlers& handlers)',
+    '        `handlers` must outlive the web view. An answer given once `pageOpen` is false is dropped:',
+    '        the owner clears it before the web view goes, so a reply that outlives the window (one',
+    '        dropped unanswered at quit, say) never reaches a web view that no longer exists. */',
+    '    inline juce::WebBrowserComponent::Options withHandlers (juce::WebBrowserComponent::Options options,',
+    '                                                            Handlers& handlers,',
+    '                                                            std::shared_ptr<const std::atomic<bool>> pageOpen)',
     '    {',
     '        const auto add = [&] (const char* name)',
     '        {',
-    '            options = options.withNativeFunction (name, [&handlers, n = juce::String (name)] (const juce::Array<juce::var>& args,',
-    '                                                                                           juce::WebBrowserComponent::NativeFunctionCompletion done)',
+    '            options = options.withNativeFunction (name, [&handlers, pageOpen, n = juce::String (name)] (const juce::Array<juce::var>& args,',
+    '                                                                                                    juce::WebBrowserComponent::NativeFunctionCompletion done)',
     '            {',
-    '                done (dispatch (handlers, n, args));',
+    '                dispatch (handlers, n, args, [done = std::move (done), pageOpen] (const juce::var& answer)',
+    '                {',
+    '                    if (pageOpen->load())',
+    '                        done (answer);',
+    '                });',
     '            });',
     '        };',
     '',

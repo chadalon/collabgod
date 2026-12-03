@@ -20,8 +20,9 @@ import {
 } from './contract';
 import { decode } from './schema';
 
+/** A handler may answer at once, or later with a promise, as the app does for `answersLater` functions. */
 export type FakeHandlers = {
-  [N in FunctionName]?: (params: ParamsOf<N>) => ResultOf<N>;
+  [N in FunctionName]?: (params: ParamsOf<N>) => ResultOf<N> | Promise<ResultOf<N>>;
 };
 
 export type FakeCommandHandlers = {
@@ -64,9 +65,10 @@ export class FakeHost implements JuceBackend {
     const { name, params, resultId } = payload as { name: string; params: unknown[]; resultId: number };
     this.calls.push({ name, params });
     const answer = this.answer(name, params);
-    const complete = (): void => this.send('__juce__complete', { promiseId: resultId, result: answer });
-    if (this.async) setTimeout(complete, 0);
-    else complete();
+    const complete = (result: unknown): void => this.send('__juce__complete', { promiseId: resultId, result });
+    if (answer instanceof Promise) void answer.then(complete);
+    else if (this.async) setTimeout(() => complete(answer), 0);
+    else complete(answer);
   }
 
   /** Sends an event to the page, as the app's generated emit functions do. */
@@ -80,6 +82,7 @@ export class FakeHost implements JuceBackend {
   }
 
   private answer(name: string, params: unknown[]): unknown {
+    const fail = (e: unknown): unknown => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
     try {
       if (name === commandBatchFunction) {
         const batch = (params[0] as { commands: Command[] }).commands;
@@ -95,9 +98,10 @@ export class FakeHost implements JuceBackend {
       const input = def.params === null ? undefined : decode(def.params, params[0], `${name}.params`);
       const handler = this.handlers[fname] as ((p: unknown) => unknown) | undefined;
       const result = handler !== undefined ? handler(input) : def.example.result;
-      return result === undefined ? { ok: true } : { ok: true, result };
+      const wrap = (value: unknown): unknown => (value === undefined ? { ok: true } : { ok: true, result: value });
+      return result instanceof Promise ? result.then(wrap, fail) : wrap(result);
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      return fail(e);
     }
   }
 }

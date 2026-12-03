@@ -6,6 +6,9 @@
 #include "BridgeHost.h"
 #include "UiFiles.h"
 
+#include <atomic>
+#include <memory>
+
 namespace collabgod
 {
     struct UiSettings
@@ -41,6 +44,8 @@ namespace collabgod
         BridgeHost& host;
         const UiSettings settings;
         std::unique_ptr<FolderWatcher> watcher;
+        /** Cleared before the web view goes, so a late answer to the page is dropped (bridge::withHandlers). */
+        std::shared_ptr<std::atomic<bool>> pageOpen = std::make_shared<std::atomic<bool>> (true);
         std::unique_ptr<juce::WebBrowserComponent> browser;
         std::unique_ptr<juce::VBlankAttachment> vblank;
 

@@ -5,7 +5,8 @@
 
 import { findJuce } from '@collabgod/bridge';
 import peakWorkerSource from 'virtual:peak-worker';
-import { Shell } from './shell';
+import { PagePrompts } from './prompts';
+import { type ProjectCommand, Shell } from './shell';
 import { Surface } from './surface';
 import { benchmarkSession } from './timeline/benchmark';
 import { GeneratedSamples } from './timeline/generated';
@@ -46,8 +47,15 @@ if (juce === undefined) {
     requestAnimationFrame(frame);
   }
 } else {
-  const shell = new Shell(juce.backend, surface, panel, audioPanel, { peakWorkerSource, snapButton });
+  const prompt = document.getElementById('prompt') as HTMLDialogElement;
+  const shell = new Shell(juce.backend, surface, panel, audioPanel, {
+    peakWorkerSource,
+    snapButton,
+    prompts: new PagePrompts(prompt),
+  });
   document.getElementById('audio-button')?.addEventListener('click', () => shell.toggleAudio());
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-project]'))
+    button.addEventListener('click', () => shell.command(button.dataset['project'] as ProjectCommand));
   window.addEventListener('error', (e) => shell.report('error', `${e.message} (${e.filename}:${e.lineno})`));
   window.addEventListener('unhandledrejection', (e) => shell.report('error', `Unhandled: ${String(e.reason)}`));
   shell
