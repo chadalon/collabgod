@@ -719,6 +719,9 @@ namespace collabgod
                     while (tap->size() < resumed && juce::Time::getMillisecondCounterHiRes() < giveUp + 1000.0)
                         juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
                     stops.emplace_back (stoppedAt, tap->size());
+                    stopTimes.push_back (static_cast<double> (stoppedAt) / rate);
+                    say ("  " + clock (static_cast<double> (stoppedAt) / rate)
+                         + " the transport stopped by itself (#101); playing again");
                 };
 
                 for (int pass = 0; pass < passes; ++pass)
@@ -734,8 +737,10 @@ namespace collabgod
 
                     for (const auto phase : { Phase::still, Phase::edits, Phase::storm })
                     {
-                        say (juce::String ("  ") + (loaded ? "busy CPUs, " : "") + nameOf (phase) + ": "
-                             + describe (phase) + ", " + juce::String (options.phaseSeconds, 0) + " s");
+                        // Where it starts in output.wav, so a sound heard now can be found there.
+                        say (juce::String ("  ") + clock (static_cast<double> (tap->size()) / rate) + " "
+                             + (loaded ? "busy CPUs, " : "") + nameOf (phase) + ": " + describe (phase) + ", "
+                             + juce::String (options.phaseSeconds, 0) + " s");
                         Result r;
                         r.phase = phase;
                         r.loaded = loaded;
@@ -953,6 +958,16 @@ namespace collabgod
                 std::vector<double> allClicks;
                 for (const auto& r : results)
                     allClicks.insert (allClicks.end(), r.clicks.begin(), r.clicks.end());
+                if (! stopTimes.empty())
+                {
+                    juce::StringArray at;
+                    for (const auto t : stopTimes)
+                        at.add (clock (t));
+                    md.add ("");
+                    md.add ("The transport stopped by itself (#101) at " + at.joinIntoString (", ")
+                            + " in output.wav, and the check played it again. The gap and the restart can be heard "
+                              "there; they are not searched for clicks.");
+                }
                 if (! allClicks.empty())
                 {
                     md.add ("");
@@ -1046,6 +1061,8 @@ namespace collabgod
             /** Where in the recording each batch was sent, and what it held. */
             std::vector<std::pair<std::size_t, juce::String>> batchMarks;
             juce::StringArray clickDetails;
+            /** When the transport stopped by itself, in seconds of output.wav. */
+            std::vector<double> stopTimes;
 
             static juce::String describeBatch (const juce::Array<juce::var>& commands)
             {
