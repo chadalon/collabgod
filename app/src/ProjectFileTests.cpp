@@ -675,6 +675,22 @@ namespace collabgod
                 "a newer app's table refuses a new member and is left as it was: " + refusedNewer["error"].toString());
         }
 
+        /** The extension a save adds to a name typed without it. */
+        void extensions (Results& results, const juce::File& folder)
+        {
+            const auto named = [&] (const char* name) { return withProjectExtension (folder.getChildFile (name)); };
+            results.expect (named ("Song") == folder.getChildFile ("Song.collabgod"), "a bare name gets .collabgod");
+            results.expect (named ("Song v1.2") == folder.getChildFile ("Song v1.2.collabgod"),
+                            "a name with a dot keeps all of it: " + named ("Song v1.2").getFileName());
+            results.expect (named ("Song.wav") == folder.getChildFile ("Song.wav.collabgod"),
+                            "another extension is kept, not replaced");
+            results.expect (named ("Song.collabgod") == folder.getChildFile ("Song.collabgod"),
+                            "a name that already ends in .collabgod is left as it is");
+            results.expect (named ("Song.COLLABGOD") == folder.getChildFile ("Song.COLLABGOD"),
+                            "in any case of letters");
+            results.expect (withProjectExtension ({}) == juce::File(), "no file stays no file");
+        }
+
         /** Every piece of work given runs before the worker goes, not only the one running (#161). */
         void backgroundAtQuit (Results& results)
         {
@@ -798,6 +814,7 @@ namespace collabgod
         memberships (results, folder);
         projectFunctions (results, folder);
         unwritableTable (results, folder);
+        extensions (results, folder);
         backgroundAtQuit (results);
         crashes (results, folder);
 

@@ -44,6 +44,10 @@ namespace collabgod
     /** The system's own file dialogs, through juce::FileChooser. */
     FileDialogs systemFileDialogs();
 
+    /** `file` with `.collabgod` added after its whole name, unless it already ends in it: a name
+        typed in the save dialog without the extension, so the file opens again. */
+    juce::File withProjectExtension (const juce::File& file);
+
     /** No dialog: saving picks `name` in `folder`, and opening picks the file last picked for saving.
         For the bridge self-check and the tests, which have nobody to answer a dialog. */
     FileDialogs fixedFileDialogs (const juce::File& folder);

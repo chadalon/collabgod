@@ -96,10 +96,7 @@ namespace collabgod
                     const auto picked = chooser.getResult();
                     juce::MessageManager::callAsync ([current] { current->reset(); });
 
-                    // A name typed without the extension gets it, so the file opens again.
-                    auto file = picked;
-                    if (save && file != juce::File() && ! file.hasFileExtension ("collabgod"))
-                        file = file.withFileExtension ("collabgod");
+                    const auto file = save ? withProjectExtension (picked) : picked;
 
                     // The dialog asked about replacing the name typed, not this one: ask about this one.
                     if (file == picked || ! file.exists())
@@ -120,6 +117,14 @@ namespace collabgod
                         { answer ({ result == 1, result == 1 ? file.getFullPathName() : juce::String() }); });
                 });
         };
+    }
+
+    juce::File withProjectExtension (const juce::File& file)
+    {
+        // Added, never swapped: "Song v1.2" is "Song v1.2.collabgod", not "Song v1.collabgod".
+        if (file == juce::File() || file.hasFileExtension ("collabgod"))
+            return file;
+        return file.getSiblingFile (file.getFileName() + ".collabgod");
     }
 
     FileDialogs fixedFileDialogs (const juce::File& folder)
