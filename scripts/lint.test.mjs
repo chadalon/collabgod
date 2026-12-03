@@ -185,7 +185,10 @@ test("clang-tidy's preprocessing drops the compile command's own -o, which GCC w
   assert.equal(tidyPreprocessCommand("c++ -c A.cpp -o 'out dir/A.cpp.o' -g"), `c++ -c A.cpp -g${tail}`);
   assert.equal(tidyPreprocessCommand('c++ -c A.cpp -o out\\ dir/A.cpp.o'), `c++ -c A.cpp${tail}`);
   // Options that only begin with o, and a path that contains -o, are left alone.
-  assert.equal(tidyPreprocessCommand('c++ -I/x-o/y -fomit-frame-pointer -c A.cpp'), `c++ -I/x-o/y -fomit-frame-pointer -c A.cpp${tail}`);
+  assert.equal(
+    tidyPreprocessCommand('c++ -I/x-o/y -fomit-frame-pointer -c A.cpp'),
+    `c++ -I/x-o/y -fomit-frame-pointer -c A.cpp${tail}`,
+  );
 });
 
 test(
