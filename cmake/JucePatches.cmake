@@ -22,14 +22,18 @@ set(_juce_devices "${juce_SOURCE_DIR}/modules/juce_audio_devices")
 #    running, and nothing ever marks it running: getXRunCount() is always -1, so the app and
 #    --edit-check said "not counted" on every Mac. The MacBook heard crackle, pops and silence
 #    in --edit-check's storm while what the engine played was clean, which is what these
-#    count. The patch marks the processor running when it starts, in two one-line changes,
-#    since JUCE's source has Windows line endings.
+#    count. The patch marks the processor running when it starts, in one replacement, so it
+#    applies whole or not at all.
 #    Upstream: to be reported (#182).
 collabgod_patch_source("${_juce_devices}/native/juce_CoreAudio_mac.cpp"
-    "        return created"
-    "        running = created // CollabGod patch (cmake/JucePatches.cmake): so overloads are counted"
-    "mark CoreAudio's processor running (#29)")
-collabgod_patch_source("${_juce_devices}/native/juce_CoreAudio_mac.cpp"
-    "AudioDeviceStart (device.getId(), processorId)); }, 3);"
-    "AudioDeviceStart (device.getId(), processorId)); }, 3); return running;"
-    "count CoreAudio's overloads (#29)")
+    "        return created
+            && device.isAlive()
+            && tryMultiple ([&] { return checkStatus (AudioDeviceStart (device.getId(), processorId)); }, 3);
+"
+    "        // CollabGod patch (cmake/JucePatches.cmake): mark it running, so overloads are counted.
+        running = created
+            && device.isAlive()
+            && tryMultiple ([&] { return checkStatus (AudioDeviceStart (device.getId(), processorId)); }, 3);
+        return running;
+"
+    "mark CoreAudio's processor running, so overloads are counted (#29)")
