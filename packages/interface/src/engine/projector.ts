@@ -92,7 +92,11 @@ export class EngineProjector {
    * clip's fault, such as its track missing, is over by the next check.
    */
   private readonly refusedClips = new Map<ClipId, EngineClip>();
-  /** Clips already reported as refused, so a check that is refused again does not say so again. */
+  /**
+   * Clips already reported as refused, so a check that is refused again does not say so again.
+   * A clip is forgotten once the engine holds it, and every clip when the session is another
+   * one, so a clip refused, put right and refused again later is reported again.
+   */
   private readonly reportedRefusals = new Set<ClipId>();
   /** The clip whose command was refused last: refused again straight after, it is left out. */
   private lastRefusedClip: ClipId | undefined;
@@ -122,6 +126,12 @@ export class EngineProjector {
 
   /** The session to project from now on. Call `sessionChanged` after each change to it. */
   setSession(view: SessionView | undefined): void {
+    if (view !== this.view) {
+      // Another project's clips: what was refused or reported in the last one says nothing here.
+      this.refusedClips.clear();
+      this.reportedRefusals.clear();
+      this.lastRefusedClip = undefined;
+    }
     this.view = view;
     this.sessionChanged();
   }
@@ -193,6 +203,9 @@ export class EngineProjector {
         this.engineStats = readback.stats;
         this.unplayable = actual.unplayable;
         this.counts.checks += 1;
+        if (this.reportedRefusals.size > 0)
+          for (const track of actual.document.tracks)
+            for (const clip of track.clips) this.reportedRefusals.delete(clip.id);
         const drift = firstDifference(actual.document, expected);
         if (drift !== undefined && reason !== 'refused') {
           this.counts.drifts += 1;

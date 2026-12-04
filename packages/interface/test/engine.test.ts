@@ -408,6 +408,44 @@ describe('EngineProjector', () => {
     expect(warnings.filter((w) => w.includes('refused clip k'))).toHaveLength(1);
   });
 
+  it('reports a clip refused again after the engine took it, and in another project', async () => {
+    const { link, p, session, warnings } = projector();
+    let refuseK = true;
+    link.engine.refuse = (c) =>
+      refuseK && (c.type === 'clipAdd' || c.type === 'clipSet') && c.args.id === 'k' ? 'no' : undefined;
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 6; i += 1) {
+        link.frame();
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+    };
+    const reports = (): number => warnings.filter((w) => w.includes('refused clip k')).length;
+    await settle();
+    await p.check();
+    await settle();
+    expect(reports()).toBe(1);
+
+    // Put right: the engine takes it, and the next check sees it there.
+    refuseK = false;
+    await p.check();
+    await settle();
+    await p.check();
+    expect(p.status().missing).not.toContain('k');
+
+    // Refused again later: said again.
+    refuseK = true;
+    session.apply({ id: 'gk', author: 'm1', change: { type: 'clip.gain', clipId: 'k', gain: -3 } });
+    p.sessionChanged();
+    await settle();
+    expect(reports()).toBe(2);
+
+    // Another project with a clip k the engine refuses: said again there.
+    p.setSession(smallSession());
+    await settle();
+    expect(reports()).toBe(3);
+  });
+
   it('tries a refused clip again at the next check, since the refusal may not have been its fault', async () => {
     const { link, p, session } = projector();
     let refuseK = true;
