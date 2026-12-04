@@ -141,3 +141,56 @@ void LockFreeMultiThreadedNodePlayer::createThreads()
     threadsCreated = numThreads;
 }"
     "a new graph does not take the process lock (#29)")
+
+# 3. Keep a clip's reader when only its end changes (#29).
+#
+#    A new graph keeps a clip's file reader only if the clip's state hash is unchanged, and the
+#    hash held its end. Otherwise WaveNodeRealTime starts a new reader and blends it in over 10
+#    samples from the old one's last sample, held still: a bend at the start of the block, and
+#    another where the blend ends. A fade on an edit cuts the old copy at the look-ahead, which
+#    changes its end while it sounds, so every edit to a sounding clip bent a block: about 24
+#    a second in --edit-check's storm, heard as crackle on the MacBook. The reader used the end
+#    only to clear what comes after it, so the patch leaves the end out of the hash, gives the
+#    reader no end, and clears after the end in the node, with the node's own. Nothing the old
+#    graph shares with the new one changes. --projection-test shortens a clip while it plays
+#    and fails without it.
+#    Upstream: to be reported (#29).
+collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
+"    hash_combine (stateHash, removeRoundingError (editPositionTime.getStart()));
+    hash_combine (stateHash, removeRoundingError (editPositionTime.getEnd()));
+"
+"    hash_combine (stateHash, removeRoundingError (editPositionTime.getStart()));
+    // CollabGod patch (cmake/TracktionPatches.cmake): not the end, so a new graph keeps the reader
+    // when only the end changed; processSection clears after it.
+"
+    "keep a clip's reader when only its end changes (#29)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
+"        auto editToClipTimeReader = std::make_unique<EditToClipTimeReader> (std::move (timeRangeReader), editPositionTime, offsetTime, speedRatio);"
+"        // CollabGod patch (cmake/TracktionPatches.cmake): the reader does not stop at the clip's end, which
+        // processSection clears, so a new graph keeps it when only the end changed.
+        const TimeRange openEnded (editPositionTime.getStart(), TimePosition::fromSeconds (1.0e12));
+        auto editToClipTimeReader = std::make_unique<EditToClipTimeReader> (std::move (timeRangeReader), openEnded, offsetTime, speedRatio);"
+    "give a clip's reader no end (#29)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
+"        lastSampleFadeLength = std::min (numFrames, 40u);
+        isFirstBlock = true; // Fade in the next block to avoid clicks
+    }
+"
+"        lastSampleFadeLength = std::min (numFrames, 40u);
+        isFirstBlock = true; // Fade in the next block to avoid clicks
+    }
+
+    // CollabGod patch (cmake/TracktionPatches.cmake): clear after the clip's end here, as the reader did
+    // when the end was its own.
+    if (editReader->isTimeBased() && sectionEditTime.contains (editPositionTime.getEnd()))
+    {
+        const auto timeToClearAtEnd = sectionEditTime.getEnd() - editPositionTime.getEnd();
+
+        if (timeToClearAtEnd > 0_td)
+        {
+            const auto numSamplesToClearAtEnd = static_cast<choc::buffer::FrameCount> (numFrames * (timeToClearAtEnd / sectionEditTime.getLength()) + 0.5);
+            pc.buffers.audio.getEnd (numSamplesToClearAtEnd).clear();
+        }
+    }
+"
+    "clear after a clip's end in its node (#29)")

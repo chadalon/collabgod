@@ -1035,12 +1035,15 @@ namespace collabgod
             r.expect (toRate (48000.0), "and again at 48 kHz, with the clip there");
             listen ("added at 44.1 kHz, then the device changed to 48 kHz");
 
-            // Edited while it plays: each edit has Tracktion read the clip afresh (the copy fading
-            // out is cut, so its node gets a new reader, docs/realtime.md "Fades on edits"). A sinc
-            // reader that started from silence was twice as rough there as a clip at the device's
-            // rate; cmake/TracktionPatches.cmake primes it. Measured by the fourth difference,
-            // which all but cancels the tone: at the device's rate 0.0084, resampled with the
-            // patch 0.0067, without it 0.0171.
+            // Edited while it plays: each edit cuts the copy fading out at the look-ahead, which
+            // changes its end while it sounds (docs/realtime.md "Fades on edits"). Tracktion gave
+            // it a new reader then, blended in from the old one's last sample held still, a bend
+            // at a block start on every edit, heard as crackle in --edit-check's storm. A sinc
+            // reader that started from silence was rougher still. cmake/TracktionPatches.cmake
+            // keeps the reader when only the end changes, and primes the sinc one when it is
+            // new. Measured by the fourth difference, which all but cancels the tone: with both
+            // patches 0.00028 at the device's rate and 0.00026 resampled; with only the priming
+            // 0.0084 and 0.0067; with neither, resampled, 0.0171.
             const auto editSixTimes = [&]() -> float
             {
                 if (! f.start (0.5))
@@ -1074,10 +1077,128 @@ namespace collabgod
             r.expect (toRate (44100.0), "back at 44.1 kHz");
             addClip();
             const auto native = editSixTimes();
+            if (native >= 0.0f)
+                r.expect (native < 2e-3f, "edits to a clip at the device's rate do not bend a block (Tracktion keeps "
+                                          "its reader): "
+                                              + juce::String (native, 5));
+            if (resampled >= 0.0f)
+                r.expect (resampled < 2e-3f, "nor to a resampled clip: " + juce::String (resampled, 5));
             if (resampled >= 0.0f && native > 0.0f)
                 r.expect (resampled < 1.3f * native,
                           "edits to a resampled clip are no rougher than at the device's rate: "
                               + juce::String (resampled, 5) + " against " + juce::String (native, 5));
+        }
+
+        /**
+            A clip whose end changes while it plays stops exactly at its new end, or plays on past
+            its old one. Tracktion keeps the clip's reader when only its end changes, and the
+            clip's node, not the reader, clears what comes after the end
+            (cmake/TracktionPatches.cmake, patch 3); before, the reader cleared it and a new one
+            was made. The clip is a ramp whose sign flips every 64 frames: its level says roughly
+            where in the file it stopped, whatever the gain, and the last flip before says exactly.
+        */
+        void testEndChangesWhilePlaying (Results& r)
+        {
+            say ("A clip whose end changes while it plays stops at its new end, to the sample");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            constexpr double fileRate = 44100.0;
+            constexpr int flip = 64;
+            const auto ramp = writeWav (temp.folder.getChildFile ("ramp.wav"), 4.0,
+                                        [] (int i)
+                                        {
+                                            const auto level = 0.2f + 0.6f * static_cast<float> (i) / (4.0f * 44100.0f);
+                                            return (i / flip) % 2 == 0 ? level : -level;
+                                        });
+            const auto hash = juce::String::repeatedString ("e", 64);
+            // The output is the ramp times the projection's headroom gain, which its slope gives
+            // well enough to say which run of 64 frames; the last sign flip says where in it.
+            const auto frameAt = [&] (const juce::AudioBuffer<float>& b, int i)
+            {
+                constexpr int span = 4 * flip;
+                const auto level = [&] (int n) { return static_cast<double> (std::abs (b.getSample (0, n))); };
+                const auto gain = (level (i) - level (i - span)) / span * 4.0 * fileRate / 0.6;
+                const auto rough = (level (i) / gain - 0.2) / 0.6 * 4.0 * fileRate;
+                int sinceFlip = 0;
+                while (sinceFlip < flip
+                       && (b.getSample (0, i - sinceFlip) > 0.0f) == (b.getSample (0, i - sinceFlip - 1) > 0.0f))
+                    ++sinceFlip;
+                return std::round ((rough - sinceFlip) / flip) * flip + sinceFlip;
+            };
+            const auto sounds = [] (float x) { return std::fpclassify (x) != FP_ZERO; };
+            const auto clip = [&] (const juce::String& type, double length)
+            {
+                return R"([{"type":")" + type + R"(","args":{"id":"c","trackId":"t1","start":0,"length":)"
+                       + juce::String (length, 6) + R"(,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0)"
+                       + (type == "clipAdd" ? R"(,"sampleHash":")" + hash + R"(","file":)" + fileJson (ramp)
+                                            : juce::String())
+                       + "}}]";
+            };
+            if (std::abs (f.host->status().sampleRate - fileRate) > 0.5)
+            {
+                r.expect (false, "the simulated device runs at the file's rate");
+                return;
+            }
+
+            for (const auto* kind : { "shortened", "lengthened" })
+            {
+                const juce::String name (kind);
+                f.stop();
+                f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}},
+                    {"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+                // Lengthened: it first ends 0.3 s after where playback starts, before the edit.
+                f.batch (commands (clip ("clipAdd", name == "shortened" ? 4.0 : 1.3)));
+                f.projection->finishFades();
+                if (! f.start (1.0))
+                    continue;
+                f.play (4);
+                // An end mid-block, past the look-ahead.
+                const auto end = std::floor ((playhead (f) + 0.4) * fileRate) / fileRate + 0.123 / fileRate;
+                auto* d = f.device();
+                d->startRecording (90 * block);
+                f.batch (commands (clip ("clipSet", name == "shortened" ? end : 3.0)));
+                f.play (90);
+                const auto heard = d->getRecording();
+                const auto stopped = f.stoppedSinceStart || ! f.host->getEdit().getTransport().isPlaying();
+                f.stop();
+                if (stopped)
+                {
+                    say ("  (the transport stopped by itself during a case, #101: skipped)");
+                    continue;
+                }
+
+                int lastSounding = -1, silentAfter = 0;
+                for (int i = 0; i < heard.getNumSamples(); ++i)
+                    if (sounds (heard.getSample (0, i)))
+                        lastSounding = i;
+                for (int i = lastSounding + 1; i < heard.getNumSamples(); ++i)
+                    silentAfter += sounds (heard.getSample (0, i)) ? 0 : 1;
+                if (name == "shortened")
+                {
+                    r.expect (lastSounding > 0 && lastSounding < heard.getNumSamples() - block,
+                              name + ": it stopped while recorded, at sample " + juce::String (lastSounding));
+                    if (lastSounding > 8 * flip)
+                    {
+                        // The last frame it plays is the one before its end.
+                        const auto stoppedAt = frameAt (heard, lastSounding) + 1.0;
+                        r.expect (std::abs (stoppedAt - end * fileRate) < 1.5,
+                                  name + ": it stopped at frame " + juce::String (stoppedAt, 1)
+                                      + " of the file, its end is at " + juce::String (end * fileRate, 1));
+                    }
+                }
+                else
+                {
+                    r.expect (lastSounding == heard.getNumSamples() - 1,
+                              name + ": it plays on past its old end, the last silent run " + juce::String (silentAfter)
+                                  + " samples");
+                    int gaps = 0;
+                    for (int i = 0; i < heard.getNumSamples(); ++i)
+                        gaps += sounds (heard.getSample (0, i)) ? 0 : 1;
+                    r.expect (gaps == 0, name + ": without a gap: " + juce::String (gaps) + " silent samples");
+                }
+            }
         }
 
         /**
@@ -1382,6 +1503,7 @@ namespace collabgod
         testEditsJustAhead (r);
         testEditsEndingSoon (r);
         testResampledClips (r);
+        testEndChangesWhilePlaying (r);
         testEditsInLongFades (r);
         testGraphSwapsKeepPlaying (r);
         testHeadroom (r);

@@ -63,12 +63,25 @@ namespace collabgod
             the still or edits phase fails. */
         constexpr int blockTickHead = 6;
         constexpr double blockTickLimitDb = -70.0;
+        /** Blocks bent at their start: blocks whose first bentHead samples hold a fourth difference
+            over bentLimitDb. A new reader for a clip whose end an edit changed was blended in over
+            10 samples from the old one's last sample, held still, which bent the block at its start
+            and where the blend ended (#29). The median above did not see it, since the storm bent
+            about 29 % of its blocks and the edits phase 2 %, on the cloud machine and the MacBook
+            alike, heard as crackle. With cmake/TracktionPatches.cmake keeping the reader, 0 to
+            0.05 %; the tones' own fourth difference is under -100 dB and a 10 ms fade's corner about
+            -80 dB. Over bentBlocksLimitPercent in any phase fails. */
+        constexpr int bentHead = 12;
+        constexpr double bentLimitDb = -70.0;
+        constexpr double bentBlocksLimitPercent = 0.5;
         /** Not searched for clicks: the start, and around each time the transport stopped by itself. */
         constexpr double ignoreAtStartSeconds = 0.5, ignoreAroundStopSeconds = 0.3;
 
         constexpr double editsPerSecond = 10.0;
         constexpr double frameSeconds = 1.0 / 60.0;
         constexpr int stormEditsPerFrame = 3;
+        /** Clips the storm keeps under the playhead, so that edits at random never leave it silent. */
+        constexpr int minSounding = 4;
         constexpr double stormTrackEditSeconds = 3.0;
 
         struct Options
@@ -296,6 +309,20 @@ namespace collabgod
                     return;
                 }
 
+                // Edits at random can leave nothing under the playhead, which the MacBook heard as the
+                // output going silent: then a clip is added there instead.
+                if (near)
+                {
+                    const auto sounding = std::count_if (
+                        clips.begin(), clips.end(), [&] (const auto& entry)
+                        { return entry.second.start <= playhead && entry.second.end() > playhead + 0.1; });
+                    if (sounding < minSounding)
+                    {
+                        out.add (addClip (playhead - 0.5 * random.nextDouble(), randomTrack()));
+                        return;
+                    }
+                }
+
                 // The clips the playhead is in, or is about to be.
                 std::vector<Clip*> candidates;
                 if (near)
@@ -426,8 +453,14 @@ namespace collabgod
             std::vector<double> lateCuts;
             int blocks = 0; ///< blocks searched for ticks at their start
             double blockTickDb = -std::numeric_limits<double>::infinity(); ///< their median bend, findBlockTicks
+            int bentBlocks = 0; ///< of them, those bent at their start, findBlockTicks
             juce::String lastRefusal;
         };
+
+        double bentPercent (const Result& r)
+        {
+            return r.blocks > 0 ? 100.0 * r.bentBlocks / r.blocks : 0.0;
+        }
 
         double median (std::vector<double> v)
         {
@@ -499,16 +532,24 @@ namespace collabgod
             difference all but cancels the tones, so what is left is the tick. Returns the blocks
             searched and the median, or -inf for none.
         */
-        std::pair<int, double> findBlockTicks (const std::vector<float>& x, std::size_t from, std::size_t to,
-                                               double rate, int blockSize,
-                                               const std::vector<std::pair<std::size_t, std::size_t>>& stops)
+        struct BlockTicks
         {
-            const auto block = static_cast<std::size_t> (std::max (blockSize, blockTickHead * 2));
+            int blocks = 0;
+            double medianDb = -std::numeric_limits<double>::infinity();
+            int bent = 0; ///< blocks with a fourth difference over bentLimitDb in their first bentHead samples
+        };
+
+        BlockTicks findBlockTicks (const std::vector<float>& x, std::size_t from, std::size_t to, double rate,
+                                   int blockSize, const std::vector<std::pair<std::size_t, std::size_t>>& stops)
+        {
+            const auto block = static_cast<std::size_t> (std::max (blockSize, bentHead * 2));
             const auto head = static_cast<std::size_t> (blockTickHead);
             const auto around = static_cast<std::size_t> (ignoreAroundStopSeconds * rate);
             const auto d4 = [&x] (std::size_t n)
             { return std::abs (x[n] - 4.0f * x[n - 1] + 6.0f * x[n - 2] - 4.0f * x[n - 3] + x[n - 4]); };
             std::vector<double> bends;
+            const auto bentLimit = static_cast<float> (std::pow (10.0, bentLimitDb / 20.0));
+            int bent = 0;
             // Recording starts at the start of a block, so blocks begin at multiples of the size.
             for (auto start =
                      (std::max (from, static_cast<std::size_t> (ignoreAtStartSeconds * rate)) / block + 1) * block;
@@ -519,17 +560,22 @@ namespace collabgod
                                  { return start + block + around >= s.first && start <= s.second + around; });
                 if (near)
                     continue;
-                float first = 0.0f;
-                for (auto n = start; n < start + head; ++n)
-                    first = std::max (first, d4 (n));
+                float first = 0.0f, most = 0.0f;
+                for (auto n = start; n < start + static_cast<std::size_t> (bentHead); ++n)
+                {
+                    most = std::max (most, d4 (n));
+                    if (n < start + head)
+                        first = most;
+                }
                 bends.push_back (first);
+                bent += most > bentLimit ? 1 : 0;
             }
             if (bends.empty())
-                return { 0, -std::numeric_limits<double>::infinity() };
+                return {};
             const auto middle = bends.begin() + static_cast<std::ptrdiff_t> (bends.size() / 2);
             std::nth_element (bends.begin(), middle, bends.end());
             return { static_cast<int> (bends.size()),
-                     *middle > 0.0 ? 20.0 * std::log10 (*middle) : -std::numeric_limits<double>::infinity() };
+                     *middle > 0.0 ? 20.0 * std::log10 (*middle) : -std::numeric_limits<double>::infinity(), bent };
         }
 
         /** Where the second difference jumps, in seconds, outside the stretches to ignore. */
@@ -830,8 +876,11 @@ namespace collabgod
                     for (const auto c : r.clicks)
                         if (cutByLateFade (c))
                             r.lateCuts.push_back (c);
-                    std::tie (r.blocks, r.blockTickDb) =
+                    const auto ticks =
                         findBlockTicks (tap->samples, r.fromSample, r.toSample, rate, status.bufferSize, stops);
+                    r.blocks = ticks.blocks;
+                    r.blockTickDb = ticks.medianDb;
+                    r.bentBlocks = ticks.bent;
                     for (const auto c : r.clicks)
                         if (clickDetails.size() < 20)
                             clickDetails.add (describeClick (tap->samples, c));
@@ -880,6 +929,13 @@ namespace collabgod
                             problems.add (name + ": blocks tick at their start, " + juce::String (r.blockTickDb, 0)
                                           + " dB at the median against a limit of " + juce::String (blockTickLimitDb, 0)
                                           + ", which is heard as crackle (docs/realtime.md, \"Resampling\")");
+                        if (r.blocks > 0 && bentPercent (r) > bentBlocksLimitPercent)
+                            problems.add (
+                                name + ": " + juce::String (bentPercent (r), 1)
+                                + " % of blocks bent at their start, against a limit of "
+                                + juce::String (bentBlocksLimitPercent, 1)
+                                + " %: a clip read afresh by a new graph, heard as crackle (docs/realtime.md, "
+                                  "\"Fades on edits\")");
                         if (r.clicks.size() > r.lateCuts.size())
                         {
                             const auto first = std::find_if (r.clicks.begin(), r.clicks.end(),
@@ -947,9 +1003,9 @@ namespace collabgod
                 md.add ("| Pass | Phase | Seconds | Batches | Commands | Fades | Late fades | Graph rebuild, median "
                         "(max) | Late "
                         "callbacks | Driver dropouts | Rule breaks per block | Clicks or gaps | Ticks at block starts "
-                        "(dB) | "
+                        "(dB) | Blocks bent at their start | "
                         "Transport stops |");
-                md.add ("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+                md.add ("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
                 for (const auto& r : results)
                     md.add (
                         "| " + juce::String (r.loaded ? "busy CPUs" : "as is") + " | " + nameOf (r.phase) + " | "
@@ -968,6 +1024,7 @@ namespace collabgod
                         + " | " + juce::String (static_cast<int> (r.clicks.size())) + " | "
                         + (r.blocks == 0 || ! std::isfinite (r.blockTickDb) ? juce::String ("-")
                                                                             : juce::String (r.blockTickDb, 0))
+                        + " | " + (r.blocks == 0 ? juce::String ("-") : juce::String (bentPercent (r), 2) + " %")
                         + " | " + juce::String (r.transportStops) + " |");
                 md.add ("");
                 md.add (
@@ -983,8 +1040,10 @@ namespace collabgod
                       "compare phases. A click is a step in what the engine played that no tone or fade makes. Ticks "
                       "at "
                       "block starts is how sharply blocks bend at their very start, at the median: each too small to "
-                      "be a click, but heard as crackle when most blocks do, as with Tracktion's default resampler; "
-                      "the transport stopping by itself (#101) is not searched.");
+                      "be a click, but heard as crackle when most blocks do, as with Tracktion's default resampler. "
+                      "Blocks bent at their start is the share with a bend over -70 dB in their first 12 samples: "
+                      "as when a new graph reads a clip afresh, heard as crackle when it is many a second. Neither "
+                      "searches where the transport stopped by itself (#101).");
 
                 std::vector<double> allClicks;
                 for (const auto& r : results)
@@ -1074,6 +1133,7 @@ namespace collabgod
                     p->setProperty ("lateFadeCutsAtSeconds", juce::var (lateCuts));
                     p->setProperty ("blocks", r.blocks);
                     p->setProperty ("blockStartTickDb", std::isfinite (r.blockTickDb) ? r.blockTickDb : -999.0);
+                    p->setProperty ("blocksBentAtStart", r.bentBlocks);
                     phases.add (juce::var (p));
                 }
                 root->setProperty ("phases", juce::var (phases));
