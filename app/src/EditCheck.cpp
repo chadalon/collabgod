@@ -957,14 +957,35 @@ namespace collabgod
                         if (r.refused > 0)
                             problems.add (name + ": the engine refused " + juce::String (r.refused)
                                           + " batches: " + r.lastRefusal);
-                        if (r.phase != Phase::still && r.late > still->late)
-                            (timingCounts ? problems : notes)
-                                .add (name + ": " + juce::String (r.late) + " late callbacks, against "
-                                      + juce::String (still->late) + " with no edits");
-                        if (r.phase != Phase::still && r.dropouts > still->dropouts && still->dropouts >= 0)
-                            (timingCounts ? problems : notes)
-                                .add (name + ": the driver reported " + juce::String (r.dropouts)
-                                      + " dropouts, against " + juce::String (still->dropouts) + " with no edits");
+                        // With nothing else running, any late callback or dropout fails, with or
+                        // without edits. With busy CPUs the load makes some by itself, so only more
+                        // with edits than chance would give fails (editCheckChance).
+                        if (! loaded)
+                        {
+                            if (r.late > 0)
+                                (timingCounts ? problems : notes)
+                                    .add (name + ": " + juce::String (r.late) + " late callbacks");
+                            if (r.dropouts > 0)
+                                (timingCounts ? problems : notes)
+                                    .add (name + ": the driver reported " + juce::String (r.dropouts) + " dropouts");
+                        }
+                        else if (r.phase != Phase::still)
+                        {
+                            const auto chance = [&] (juce::int64 withEdits, juce::int64 without)
+                            { return editCheckChance (withEdits, without, r.seconds, still->seconds); };
+                            if (chance (r.late, still->late) < editCheckChanceLimit)
+                                (timingCounts ? problems : notes)
+                                    .add (name + ": " + juce::String (r.late) + " late callbacks, against "
+                                          + juce::String (still->late)
+                                          + " with no edits, more than chance would give (p = "
+                                          + juce::String (chance (r.late, still->late), 3) + ")");
+                            if (still->dropouts >= 0 && chance (r.dropouts, still->dropouts) < editCheckChanceLimit)
+                                (timingCounts ? problems : notes)
+                                    .add (name + ": the driver reported " + juce::String (r.dropouts)
+                                          + " dropouts, against " + juce::String (still->dropouts)
+                                          + " with no edits, more than chance would give (p = "
+                                          + juce::String (chance (r.dropouts, still->dropouts), 3) + ")");
+                        }
                         if (r.phase == Phase::storm && r.fades == 0)
                             problems.add (name + ": no edit faded, so the check did not test fades");
                     }
@@ -1238,6 +1259,26 @@ namespace collabgod
                "ms\n"
                "    --simulated-rate N         With --simulated-audio: its sample rate (48000 resamples the tones)\n"
                "    --simulated-block N        With --simulated-audio: its block size\n";
+    }
+
+    double editCheckChance (juce::int64 withEdits, juce::int64 still, double editSeconds, double stillSeconds)
+    {
+        if (withEdits <= 0)
+            return 1.0;
+        const auto n = withEdits + std::max<juce::int64> (still, 0);
+        const auto q = editSeconds > 0.0 && stillSeconds > 0.0 ? editSeconds / (editSeconds + stillSeconds) : 0.5;
+        // The chance of withEdits or more of n, each in the phase with edits with chance q: the
+        // binomial terms from k = 0, in logs so that a large n does not underflow.
+        const auto ratio = std::log (q) - std::log1p (-q);
+        auto logTerm = static_cast<double> (n) * std::log1p (-q);
+        double p = 0.0;
+        for (juce::int64 k = 0; k <= n; ++k)
+        {
+            if (k >= withEdits)
+                p += std::exp (logTerm);
+            logTerm += std::log (static_cast<double> (n - k)) - std::log (static_cast<double> (k + 1)) + ratio;
+        }
+        return std::min (1.0, p);
     }
 
     int runEditCheck (const juce::StringArray& args, const juce::String& version)

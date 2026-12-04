@@ -35,6 +35,19 @@ namespace collabgod
     */
     int runEditCheck (const juce::StringArray& args, const juce::String& version);
 
+    /**
+        How likely a phase with edits would be to have at least `withEdits` of the
+        `withEdits + still` late callbacks (or dropouts) it and the same pass's still phase had
+        between them, if edits made no difference: each would then land in either phase in
+        proportion to its length. A one-sided binomial test, which --edit-check fails under
+        editCheckChanceLimit in the pass with busy CPUs, where the load makes some by itself.
+        11 against 10 in phases of equal length is 0.5; 9 against 1 is about 0.011.
+    */
+    double editCheckChance (juce::int64 withEdits, juce::int64 still, double editSeconds, double stillSeconds);
+
+    /** Under this, editCheckChance says edits made late callbacks or dropouts. */
+    constexpr double editCheckChanceLimit = 0.05;
+
     /** The --help lines for --edit-check and its options. */
     juce::String editCheckUsage();
 }
