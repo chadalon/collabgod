@@ -66,13 +66,14 @@ namespace collabgod
         /** Blocks bent at their start: blocks whose first bentHead samples hold a fourth difference
             over bentLimitDb. A new reader for a clip whose end an edit changed was blended in over
             10 samples from the old one's last sample, held still, which bent the block at its start
-            and where the blend ended (#29). The median above did not see it, since the storm bent
-            about 29 % of its blocks and the edits phase 2 %, on the cloud machine and the MacBook
-            alike, heard as crackle. With cmake/TracktionPatches.cmake keeping the reader, 0 to
-            0.05 %; the tones' own fourth difference is under -100 dB and a 10 ms fade's corner about
-            -80 dB. Over bentBlocksLimitPercent in any phase fails. */
+            and where the blend ended (#29), at -60 to -40 dB. The median above did not see it: over
+            bentLimitDb were about 22 % of the storm's blocks and 2 % of the edits phase's, on the
+            cloud machine and the MacBook alike, heard as crackle. With cmake/TracktionPatches.cmake
+            keeping the reader, none. The tones' own fourth difference is under -100 dB; a 10 ms
+            fade's corner, where it lands in a block's first samples, up to about -68 dB. Over
+            bentBlocksLimitPercent in any phase fails. */
         constexpr int bentHead = 12;
-        constexpr double bentLimitDb = -70.0;
+        constexpr double bentLimitDb = -65.0;
         constexpr double bentBlocksLimitPercent = 0.5;
         /** Not searched for clicks: the start, and around each time the transport stopped by itself. */
         constexpr double ignoreAtStartSeconds = 0.5, ignoreAroundStopSeconds = 0.3;
@@ -1041,7 +1042,7 @@ namespace collabgod
                       "at "
                       "block starts is how sharply blocks bend at their very start, at the median: each too small to "
                       "be a click, but heard as crackle when most blocks do, as with Tracktion's default resampler. "
-                      "Blocks bent at their start is the share with a bend over -70 dB in their first 12 samples: "
+                      "Blocks bent at their start is the share with a bend over -65 dB in their first 12 samples: "
                       "as when a new graph reads a clip afresh, heard as crackle when it is many a second. Neither "
                       "searches where the transport stopped by itself (#101).");
 
