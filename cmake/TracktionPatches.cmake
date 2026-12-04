@@ -19,8 +19,8 @@ function(collabgod_patch_source file old new why)
     endif()
     string(FIND "${text}" "${old}" found)
     if(found EQUAL -1)
-        message(WARNING "Tracktion Engine patch no longer matches ${file}. "
-                        "Check whether upstream fixed it, and remove the patch from cmake/TracktionPatches.cmake if so.")
+        message(WARNING "A patch no longer matches ${file}. Check whether upstream fixed it, and remove "
+                        "the patch from cmake/TracktionPatches.cmake or cmake/JucePatches.cmake if so.")
         return()
     endif()
     string(REPLACE "${old}" "${new}" text "${text}")

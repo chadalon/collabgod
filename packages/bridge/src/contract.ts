@@ -115,7 +115,7 @@ export const AudioStatus = t.object(
     settled: t.boolean('The engine has settled since the device last started, so playback may start'),
     lateCallbacks: t.integer('Audio callbacks that took longer than their block, timed by the app itself'),
     deviceDropouts: t.integer(
-      'Dropouts the drivers reported, over every device opened; -1 if the device does not count them, as CoreAudio does not',
+      'Dropouts the drivers reported, over every device opened; -1 if the device does not count them',
     ),
     message: t.string('Why the output is not as chosen, or why the last choice did not open; empty if all is well'),
   },

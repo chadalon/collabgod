@@ -53,7 +53,7 @@ namespace collabgod
         /** Audio callbacks that took longer than their block, timed by the app itself. */
         juce::int64 lateCallbacks = 0;
         /** Dropouts the driver reports, summed over every device opened; -1 if the device does
-            not count them (CoreAudio never does). */
+            not count them. CoreAudio's count needs the patch in cmake/JucePatches.cmake. */
         juce::int64 deviceDropouts = -1;
         /** Why the last choice did not open as chosen, or why there is no output. Empty if it did. */
         juce::String message;

@@ -137,9 +137,9 @@ namespace collabgod
 
     //==============================================================================
     /**
-        Times every audio callback, so the app counts late ones itself: CoreAudio has no dropout
-        counter, and a late callback still makes clean audio, so neither the device nor a check
-        of the output can see it (engine-projection finding 13).
+        Times every audio callback, so the app counts late ones itself: not every driver counts
+        its dropouts (CoreAudio's count needs cmake/JucePatches.cmake), and a late callback still
+        makes clean audio, so a check of the output cannot see it (engine-projection finding 13).
 
         Two callbacks, registered with the device manager before Tracktion's. JUCE calls the
         first one first and the rest from the last to the second, so with [start, end, Tracktion]
