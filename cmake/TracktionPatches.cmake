@@ -47,7 +47,7 @@ set(_tg "${tracktion_SOURCE_DIR}/modules/tracktion_graph")
 #    --edit-check's storm, ticks at block starts went from -63 to -78 dB and the clicks from
 #    2 to 7 a run to none; --projection-test edits a resampled clip while it plays and fails
 #    without it.
-#    Upstream: to be reported (#29).
+#    Upstream: to be reported (#182).
 collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
 "    void setPosition (SampleCount t) override
     {
@@ -97,7 +97,7 @@ collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
 #    clearThreads() is a thread that may not run alongside another (setNode, setNumThreads,
 #    clearNode, prepareToPlay), so the count needs no lock of its own. --projection-test posts
 #    graphs while it plays and fails without it.
-#    Upstream: to be reported (#29).
+#    Upstream: to be reported (#182).
 collabgod_patch_source("${_tg}/tracktion_graph/tracktion_LockFreeMultiThreadedNodePlayer.h"
 "    RealTimeSpinLock processMutex;
     std::unique_ptr<ThreadPool> threadPool;"
@@ -154,7 +154,7 @@ void LockFreeMultiThreadedNodePlayer::createThreads()
 #    reader no end, and clears after the end in the node, with the node's own. Nothing the old
 #    graph shares with the new one changes. --projection-test shortens a clip while it plays
 #    and fails without it.
-#    Upstream: to be reported (#29).
+#    Upstream: to be reported (#182).
 collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
 "    hash_combine (stateHash, removeRoundingError (editPositionTime.getStart()));
     hash_combine (stateHash, removeRoundingError (editPositionTime.getEnd()));

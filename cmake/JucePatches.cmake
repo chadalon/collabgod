@@ -24,7 +24,7 @@ set(_juce_devices "${juce_SOURCE_DIR}/modules/juce_audio_devices")
 #    in --edit-check's storm while what the engine played was clean, which is what these
 #    count. The patch marks the processor running when it starts, in two one-line changes,
 #    since JUCE's source has Windows line endings.
-#    Upstream: to be reported (#29).
+#    Upstream: to be reported (#182).
 collabgod_patch_source("${_juce_devices}/native/juce_CoreAudio_mac.cpp"
     "        return created"
     "        running = created // CollabGod patch (cmake/JucePatches.cmake): so overloads are counted"
