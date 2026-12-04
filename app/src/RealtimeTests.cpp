@@ -8,6 +8,7 @@
 
 #include "RealtimeTests.h"
 
+#include "EditCheck.h"
 #include "EngineHost.h"
 #include "Log.h"
 #include "RealtimeCheck.h"
@@ -585,6 +586,25 @@ namespace collabgod
             const auto after = brokenDuring ([] { sink = new int (4); });
             delete static_cast<int*> (sink);
             r.expect (after.total() == 0, "the mark ends with the callback: the test's own thread is not marked");
+        }
+
+        /** --edit-check's rule for late callbacks with busy CPUs: more with edits than chance. */
+        void testEditCheckChance (Results& r)
+        {
+            say ("The edit check fails a phase with edits only on more late callbacks than chance gives");
+
+            const auto near = [] (double a, double b) { return std::abs (a - b) < 1.0e-6; };
+            r.expect (near (editCheckChance (11, 10, 20.0, 20.0), 0.5), "11 against 10 is a coin toss: 0.5");
+            r.expect (near (editCheckChance (9, 1, 20.0, 20.0), 11.0 / 1024.0), "9 against 1 is 11 in 1,024");
+            r.expect (near (editCheckChance (4, 0, 20.0, 20.0), 1.0 / 16.0), "4 against 0 is 1 in 16, so it passes");
+            r.expect (near (editCheckChance (1, 0, 20.0, 20.0), 0.5), "1 against 0 is 0.5");
+            r.expect (near (editCheckChance (0, 7, 20.0, 20.0), 1.0), "none with edits never fails");
+            r.expect (editCheckChance (9, 1, 20.0, 20.0) < editCheckChanceLimit, "9 against 1 fails");
+            r.expect (editCheckChance (11, 10, 20.0, 20.0) >= editCheckChanceLimit, "11 against 10 passes");
+            // A longer phase with edits is expected to have more.
+            r.expect (near (editCheckChance (2, 0, 30.0, 10.0), 0.5625),
+                      "2 against 0 in three times as long is 9 in 16");
+            r.expect (editCheckChance (200, 100, 20.0, 20.0) < 1.0e-6, "many more is clearly more");
         }
 
         void testLateCallbackReports (Results& r)
@@ -1174,6 +1194,7 @@ namespace collabgod
         testHandOver (r);
         testCheckSeesBreaks (r);
         testAudioCallbacksAreMarked (r);
+        testEditCheckChance (r);
         testLateCallbackReports (r);
         testLiveValuesAreSmoothed (r);
         testEngine (r);

@@ -138,6 +138,10 @@ namespace collabgod
             got stuck does. */
         void freeze (bool shouldFreeze) noexcept { frozen.store (shouldFreeze); }
 
+        /** With Clock::realTime: the audio thread is held up for this long before its next block,
+            as when the system does not run it on time. */
+        void stall (int ms) noexcept { stallMs.store (ms); }
+
         /** What the driver says it has dropped; -1, the default, for a driver that does not count. */
         void setDropouts (int n) noexcept { dropouts.store (n); }
         int getXRunCount() const noexcept override { return dropouts.load(); }
@@ -173,6 +177,7 @@ namespace collabgod
         double sampleRate = defaultSampleRate;
         int blockSize = 0;
         bool opened = false;
+        std::atomic<int> stallMs { 0 };
         bool removed = false;
         juce::String lastError;
 

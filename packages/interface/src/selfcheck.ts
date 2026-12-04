@@ -21,8 +21,10 @@ import {
   type SelfCheckReport,
 } from '@collabgod/bridge';
 import { SampleLocations } from '@collabgod/project';
-import { canonical } from '@collabgod/session';
+import { canonical, type Change, Session, type SessionView } from '@collabgod/session';
 import type { Diagnostics, HostInfo, ProbeTracker } from './diagnostics';
+import { firstDifference, fromReadback, project, type SampleResolver } from './engine/document';
+import type { EngineProjector } from './engine/projector';
 import type { FrameDelivery, FrameFeed } from './feed';
 import { buildProgram, checkPrograms, controlPrograms, type ShaderGl } from './glsl';
 import { bridgeProjectApp, ProjectController, type ProjectPrompts } from './project';
@@ -58,6 +60,8 @@ export interface SelfCheckDeps {
   webgl: () => { gl: ShaderGl; renderer: string; release: () => void } | undefined;
   /** The programs to check; every program the interface ships by default. */
   shaderPrograms?: readonly ShaderProgramSource[];
+  /** The page's engine projector (#29), which the check borrows and gives back. */
+  projector: EngineProjector;
   /** What builds waveform peaks; it must be a worker, off the page's main thread (#31). */
   peakComputer: PeakComputer;
   /** Draws a small timeline on a canvas of its own and reads it back; one line per failure. */
@@ -236,6 +240,58 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
     check(frame.lateCallbacks >= 0, 'pullFrame: lateCallbacks is negative');
   });
 
+  // The engine projection (#29): a small session projected onto the engine through the
+  // real bridge, edited, checked against a readback after each step, rebuilt from nothing,
+  // and the page's own session put back. The samples are files that do not exist, so the
+  // engine makes silent clips and says they cannot play.
+  await step('engine projection', async () => {
+    const { projector } = deps;
+    const before = projector.lastSent;
+    const resolverBefore = projector.resolver;
+    const folder = deps.host.webView === 'WebView2' ? 'C:\\collabgod-self-check\\' : '/collabgod-self-check/';
+    const resolve: SampleResolver = (sample) => `${folder}${sample.name}`;
+    const session = engineCheckSession();
+    let original: SessionView | undefined;
+    const expectMatch = async (what: string): Promise<void> => {
+      const result = await withTimeout(projector.check(), timeout, `${what}: no readback`);
+      check(result.drift === undefined, `engine projection, ${what}: the engine drifted: ${result.drift ?? ''}`);
+      called.add('engineReadback');
+      const readback = fromReadback(await call('engineReadback'));
+      const want = project(session, resolve).document;
+      const diff = firstDifference(readback.document, want);
+      check(diff === undefined, `engine projection, ${what}: ${diff ?? ''}`);
+      check(
+        readback.unplayable.length === session.clips.size,
+        `engine projection, ${what}: ${readback.unplayable.length} clips cannot play, expected all ${session.clips.size}`,
+      );
+    };
+    try {
+      original = projector.session;
+      projector.setResolver(resolve);
+      projector.setSession(session);
+      await expectMatch('the session sent');
+
+      for (const change of engineCheckEdits) {
+        const result = session.apply({ id: `self-check:${change.type}:${checks}`, author: 'self-check', change });
+        check(result.applied, `engine projection: the self-check's own ${change.type} did not apply`);
+        projector.sessionChanged();
+      }
+      await expectMatch('after edits');
+
+      await withTimeout(projector.rebuild(), timeout, 'rebuild: no readback');
+      await expectMatch('rebuilt from nothing');
+    } finally {
+      projector.setResolver(resolverBefore);
+      projector.setSession(original);
+      await projector.check();
+      for (const type of projector.sentTypes) sent.add(type);
+      check(
+        before.tracks.length === projector.lastSent.tracks.length,
+        "engine projection: the page's own session is not back in the engine",
+      );
+    }
+  });
+
   // Projects (#161): a new project joined by its first edit, saved twice (the second keeps a
   // backup), opened again by a second controller as this install's own, and saved as a new
   // project. `--bridge-check` gives the app a temporary folder for projects and for its data,
@@ -396,3 +452,41 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
   await client.call('selfCheckDone', report);
   return report;
 }
+
+const hash = (n: number): string => n.toString(16).padStart(64, '0');
+
+/** Two tracks and three clips, as the engine check sends them. */
+function engineCheckSession(): Session {
+  const session = Session.empty('self-check');
+  const changes: Change[] = [
+    { type: 'track.add', track: { id: 'drums', name: 'Drums', position: 'i' } },
+    { type: 'track.add', track: { id: 'bass', name: 'Bass', position: 'r' } },
+    { type: 'track.add', track: { id: 'keys', name: 'Keys', position: 'v' } },
+    ...['k', 's', 'b'].map((id, i): Change => ({
+      type: 'clip.add',
+      clip: {
+        id,
+        trackId: i < 2 ? 'drums' : 'bass',
+        start: i * 960,
+        length: 1920,
+        offset: 0,
+        gain: 0,
+        fadeIn: 0,
+        fadeOut: 0,
+        sample: { fileHash: hash(i + 1), name: `${id}.wav` },
+      },
+    })),
+  ];
+  for (const [i, change] of changes.entries())
+    session.apply({ id: `self-check:setup:${i}`, author: 'self-check', change });
+  return session;
+}
+
+/** An edit of each kind the engine commands carry: a track moved and one removed, a clip moved, changed and removed. */
+const engineCheckEdits: readonly Change[] = [
+  { type: 'track.move', trackId: 'bass', position: 'a' },
+  { type: 'clip.move', clipId: 'k', trackId: 'bass', start: 3840 },
+  { type: 'clip.gain', clipId: 's', gain: -6 },
+  { type: 'clip.remove', clipId: 'b' },
+  { type: 'track.remove', trackId: 'keys' },
+];

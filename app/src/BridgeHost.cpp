@@ -3,6 +3,7 @@
 
 #include "BridgeHost.h"
 #include "EngineHost.h"
+#include "EngineProjection.h"
 #include "Log.h"
 #include "ProjectHost.h"
 
@@ -430,5 +431,127 @@ namespace collabgod
     {
         count ("probe");
         lastProbe = command.id;
+    }
+
+    //==============================================================================
+    // The engine projection (#29). The page works out every command; the projection carries
+    // each out or refuses it, which throws and ends the batch (bridge::dispatch).
+
+    namespace
+    {
+        template<typename Command>
+        EngineProjection::ClipValues valuesOf (const Command& c)
+        {
+            return { c.id, c.trackId, c.start, c.length, c.offset, c.gainDb, c.fadeIn, c.fadeOut };
+        }
+
+        bridge::Timings toBridge (const EngineProjection::Timing& t)
+        {
+            return { t.samples, t.medianMs, t.p95Ms, t.maxMs };
+        }
+    }
+
+    void BridgeHost::beginCommandBatch()
+    {
+        if (projection != nullptr)
+            projection->beginBatch();
+    }
+
+    void BridgeHost::endCommandBatch()
+    {
+        if (projection != nullptr)
+            projection->endBatch();
+    }
+
+    void BridgeHost::trackAdd (const bridge::TrackAddCommand& c)
+    {
+        count ("trackAdd");
+        if (projection != nullptr)
+            projection->trackAdd (c.id, c.after);
+    }
+
+    void BridgeHost::trackMove (const bridge::TrackMoveCommand& c)
+    {
+        count ("trackMove");
+        if (projection != nullptr)
+            projection->trackMove (c.id, c.after);
+    }
+
+    void BridgeHost::trackRemove (const bridge::TrackRemoveCommand& c)
+    {
+        count ("trackRemove");
+        if (projection != nullptr)
+            projection->trackRemove (c.id);
+    }
+
+    void BridgeHost::clipAdd (const bridge::ClipAddCommand& c)
+    {
+        count ("clipAdd");
+        if (projection != nullptr)
+            projection->clipAdd (valuesOf (c), c.sampleHash, c.file);
+    }
+
+    void BridgeHost::clipSet (const bridge::ClipSetCommand& c)
+    {
+        count ("clipSet");
+        if (projection != nullptr)
+            projection->clipSet (valuesOf (c));
+    }
+
+    void BridgeHost::clipRemove (const bridge::ClipRemoveCommand& c)
+    {
+        count ("clipRemove");
+        if (projection != nullptr)
+            projection->clipRemove (c.id);
+    }
+
+    void BridgeHost::engineReset (const bridge::EngineResetCommand& c)
+    {
+        count ("engineReset");
+        if (projection != nullptr)
+            projection->reset (c.reason);
+    }
+
+    bridge::EngineReadback BridgeHost::engineReadback()
+    {
+        count ("engineReadback");
+        bridge::EngineReadback out;
+        if (projection == nullptr)
+            return out;
+
+        for (const auto& track : projection->readback())
+        {
+            bridge::EngineTrackState t;
+            t.id = track.id;
+            for (const auto& clip : track.clips)
+            {
+                bridge::EngineClipState c;
+                const auto& v = clip.values;
+                c.id = v.id;
+                c.trackId = v.trackId;
+                c.start = v.start;
+                c.length = v.length;
+                c.offset = v.offset;
+                c.gainDb = v.gainDb;
+                c.fadeIn = v.fadeIn;
+                c.fadeOut = v.fadeOut;
+                c.sampleHash = clip.sampleHash;
+                c.file = clip.file;
+                c.playable = clip.playable;
+                t.clips.push_back (std::move (c));
+            }
+            out.tracks.push_back (std::move (t));
+        }
+
+        const auto s = projection->stats();
+        out.stats.batches = s.batches;
+        out.stats.commands = s.commands;
+        out.stats.refused = s.refused;
+        out.stats.lastRefusal = s.lastRefusal;
+        out.stats.apply = toBridge (s.apply);
+        out.stats.rebuild = toBridge (s.rebuild);
+        out.stats.fades = s.fades;
+        out.stats.fading = s.fading;
+        return out;
     }
 }

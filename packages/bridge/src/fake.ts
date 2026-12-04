@@ -88,8 +88,18 @@ export class FakeHost implements JuceBackend {
         const batch = (params[0] as { commands: Command[] }).commands;
         for (const command of batch) decode(commandDefs[command.type].args, command.args, `${command.type}.args`);
         this.batches.push(batch);
-        for (const command of batch)
-          (this.commandHandlers[command.type] as ((a: unknown) => void) | undefined)?.(command.args);
+        for (const [i, command] of batch.entries()) {
+          try {
+            (this.commandHandlers[command.type] as ((a: unknown) => void) | undefined)?.(command.args);
+          } catch (e) {
+            // As the app answers: the batch ends here, and failedAt says where.
+            return {
+              ok: false,
+              error: `${commandBatchFunction} failed at command ${i}: ${(e as Error).message}`,
+              failedAt: i,
+            };
+          }
+        }
         return { ok: true };
       }
       if (!Object.hasOwn(functions, name)) return { ok: false, error: `there is no function named ${name}` };

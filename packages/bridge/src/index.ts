@@ -9,6 +9,7 @@ export {
   BridgeTimeoutError,
   type ClientOptions,
   findJuce,
+  CommandBatchError,
   HostError,
   type JuceBackend,
   type JuceGlobal,

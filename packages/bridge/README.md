@@ -20,7 +20,7 @@ Most functions are answered before their handler returns, in well under a millis
 
 ## The messages
 
-The contract file is the reference: each message has a doc comment and an example. Contract version 3:
+The contract file is the reference: each message has a doc comment and an example. Contract version 4:
 
 | Message | Kind | Takes | Gives |
 | --- | --- | --- | --- |
@@ -32,6 +32,7 @@ The contract file is the reference: each message has a doc comment and an exampl
 | `chooseAudioOutput` | function | `AudioChoice` | `AudioStatus` after opening it; the app remembers it. If it will not open, what was open stays open and `message` says why ([ADR-0018](../../docs/adr/0018-audio-output.md)) |
 | `log` | function | `LogParams` | nothing; written to the app's log |
 | `reportDiagnostics` | function | `Diagnostics` | nothing; the app keeps the latest and logs it |
+| `engineReadback` | function | nothing | `EngineReadback`: the tracks and clips Tracktion's edit holds, read from its own objects, and the engine side's counts and timings (#29) |
 | `selfCheckDone` | function | `SelfCheckReport` | nothing; ends `--bridge-check` |
 | `chooseProjectFile` | function, later | `FileDialog` | `ChosenFile`: the system's open or save dialog for a project; `chosen` is false if the person cancelled |
 | `readProjectFile` | function, later | `FilePath` | `ProjectText`: the file's text and the backup beside it, if any. Removes old temporary files left by crashed saves |
@@ -48,6 +49,11 @@ The contract file is the reference: each message has a doc comment and an exampl
 | `audioChanged` | event | | `AudioStatus`, when the output changes: chosen, unplugged, back, or the engine settled |
 | `closeRequested` | event | | `CloseRequest`, when the window is closed or the app quit with unsaved changes. Nothing has closed: the page asks the person, then calls `quit` |
 | `probe` | command | `ProbeCommand` | nothing; the next frame's `lastProbe` shows it was carried out |
+| `trackAdd`, `trackMove`, `trackRemove` | command | the track's id, and the track it goes after | nothing; a track refused (an id taken, a track that is not there) throws and ends the batch |
+| `clipAdd`, `clipSet`, `clipRemove` | command | a clip's values in seconds and decibels, and for `clipAdd` its sample's hash and file on this machine | nothing; `clipSet` writes every value at once |
+| `engineReset` | command | why | nothing; removes everything the page made, so the page can send it all again |
+
+The engine commands are how the page keeps the engine a projection of the session ([ADR-0023](../../docs/adr/0023-engine-projection.md)); the page's side is `packages/interface/src/engine`. The app carries them out in `app/src/EngineProjection.cpp` and decides nothing. The app's `Handlers` has `beginCommandBatch` and `endCommandBatch` around every batch, even one a command threw out of, because Tracktion rebuilds its playback graph once per batch. A refused command ends its batch: the answer is `{ ok: false, error, failedAt }`, where `failedAt` is the refused command's index in the batch (the ones before it were carried out), and `BridgeClient` throws it as a `CommandBatchError`.
 
 ## Changing the contract
 

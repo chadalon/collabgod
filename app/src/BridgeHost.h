@@ -12,6 +12,7 @@
 namespace collabgod
 {
     class EngineHost;
+    class EngineProjection;
     class ProjectHost;
     struct AudioStatus;
 
@@ -48,6 +49,7 @@ namespace collabgod
         void log (const bridge::LogParams&) override;
         void reportDiagnostics (const bridge::Diagnostics&) override;
         void selfCheckDone (const bridge::SelfCheckReport&) override;
+        bridge::EngineReadback engineReadback() override;
         void chooseProjectFile (const bridge::FileDialog&, bridge::Reply<bridge::ChosenFile>) override;
         void readProjectFile (const bridge::FilePath&, bridge::Reply<bridge::ProjectText>) override;
         void writeProjectFile (const bridge::ProjectSave&, bridge::Reply<bridge::SavedProject>) override;
@@ -61,12 +63,25 @@ namespace collabgod
         void setProjectState (const bridge::ProjectState&) override;
         void quit (const bridge::QuitRequest&) override;
         void probe (const bridge::ProbeCommand&) override;
+        void trackAdd (const bridge::TrackAddCommand&) override;
+        void trackMove (const bridge::TrackMoveCommand&) override;
+        void trackRemove (const bridge::TrackRemoveCommand&) override;
+        void clipAdd (const bridge::ClipAddCommand&) override;
+        void clipSet (const bridge::ClipSetCommand&) override;
+        void clipRemove (const bridge::ClipRemoveCommand&) override;
+        void engineReset (const bridge::EngineResetCommand&) override;
+        void beginCommandBatch() override;
+        void endCommandBatch() override;
 
         /** The audio engine whose output the page lists and chooses, or nullptr: without one
             (the contract tests) the page is told there is no audio output. It must outlive
             this host, or be set back to nullptr first. */
         void setEngine (EngineHost*);
 
+        /** Where the engine commands go, or nullptr: without one (the contract tests) they are
+            counted and do nothing, and the readback is empty. It must outlive this host, or be
+            set back to nullptr first. */
+        void setProjection (EngineProjection* p) { projection = p; }
         /** Where projects are saved and opened, and what this install keeps in its data folder, or
             nullptr: without it (some contract tests) every project function is refused. It must
             outlive this host, or be set back to nullptr first. */
@@ -136,6 +151,7 @@ namespace collabgod
         std::optional<bridge::Diagnostics> diagnostics;
         std::map<juce::String, int> calls;
         EngineHost* engine = nullptr;
+        EngineProjection* projection = nullptr;
         ProjectHost* projects = nullptr;
         bridge::ProjectState projectState;
 

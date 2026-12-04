@@ -10,6 +10,7 @@ import {
   contractVersion,
   type EventName,
   FakeHost,
+  commands,
   type FakeHandlers,
   functions,
 } from '@collabgod/bridge';
@@ -18,10 +19,13 @@ import type { AudioStatus } from '../src/audio';
 import { ProbeTracker } from '../src/diagnostics';
 import { type Frame, type FrameDelivery, FrameFeed } from '../src/feed';
 import { controlPrograms } from '../src/glsl';
+import { noSamples } from '../src/engine/document';
+import { EngineProjector, holdsEngineCommands } from '../src/engine/projector';
 import { cssRgb, type Report, runSelfCheck } from '../src/selfcheck';
 import type { ShaderProgramSource } from '../src/shaders';
 import type { BenchmarkReport } from '../src/timeline/benchmark';
 import { InlinePeakComputer, type PeakComputer } from '../src/timeline/peakWorker';
+import { FakeEngine } from './engineHelpers';
 import { FakeGl, type FakeGlOptions } from './fakegl';
 
 /** A computer that says it runs in a worker, as the page's does. */
@@ -127,6 +131,8 @@ function setup(
     drawFailures?: string[];
     /** No timeline to run the benchmark on. */
     noTimeline?: boolean;
+    /** The engine loses its first engine command, without an error. */
+    loseEngineCommand?: boolean;
     /** Saving over a project keeps no backup. */
     keepNoBackup?: boolean;
     /** quit never sends closeRequested. */
@@ -153,12 +159,18 @@ function setup(
   };
   let audioEvents = 0;
 
+  // The engine: the reference semantics, where no sample file exists.
+  const engine = new FakeEngine();
+  engine.readable = () => false;
+  engine.loseNext = options.loseEngineCommand ?? false;
+
   let closeRequests = 0;
   const host: FakeHost = new FakeHost({
     handlers: {
       ...memoryProjects(() => (options.neverAsks === true ? undefined : host.emit('closeRequested', {})), {
         keepNoBackup: options.keepNoBackup ?? false,
       }),
+      engineReadback: () => engine.readback(),
       hello: () => ({ ...functions.hello.example.result, selfCheck: true, contractVersion }),
       ping: (p) => ({ sentAtMs: p.sentAtMs, hostTimeMs: 1 }),
       pullFrame: () => makeFrame(),
@@ -176,11 +188,21 @@ function setup(
       probe: (a) => {
         if (!options.dropCommands) lastProbe = a.id;
       },
+      trackAdd: (args) => engine.apply([{ type: 'trackAdd', args }]),
+      trackMove: (args) => engine.apply([{ type: 'trackMove', args }]),
+      trackRemove: (args) => engine.apply([{ type: 'trackRemove', args }]),
+      clipAdd: (args) => engine.apply([{ type: 'clipAdd', args }]),
+      clipSet: (args) => engine.apply([{ type: 'clipSet', args }]),
+      clipRemove: (args) => engine.apply([{ type: 'clipRemove', args }]),
+      engineReset: (args) => engine.apply([{ type: 'engineReset', args }]),
     },
   });
 
   const client = new BridgeClient(host);
   const queue = new CommandQueue((b) => client.sendCommands(b), {
+    onError: (e, batch) => {
+      if (holdsEngineCommands(batch)) projector.batchRefused(e, batch);
+    },
     scheduler: {
       requestFrame: (fn) => setTimeout(fn, 1),
       cancelFrame: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
@@ -188,6 +210,16 @@ function setup(
       clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     },
   });
+  const projector = new EngineProjector(
+    {
+      push: (c) => queue.pushCommand(c),
+      request: () => queue.request(),
+      flush: () => queue.flush(),
+      readback: () => client.call('engineReadback'),
+    },
+    noSamples,
+  );
+  queue.addProducer(() => projector.produce());
   const feed = new FrameFeed(
     'pull',
     () => client.call('pullFrame'),
@@ -261,6 +293,7 @@ function setup(
         fakeGl === undefined ? undefined : { gl: fakeGl.gl, renderer: 'Fake GPU', release: () => void (released += 1) },
       ...(options.shaderPrograms === undefined ? {} : { shaderPrograms: options.shaderPrograms }),
       peakComputer: options.peakComputer ?? workerLike(new InlinePeakComputer()),
+      projector,
       drawTimeline: () => Promise.resolve(options.drawFailures ?? []),
       closeRequests: () => closeRequests,
       projectState: () => ({ title: 'Untitled - CollabGod', unsaved: false }),
@@ -272,7 +305,7 @@ function setup(
           },
     }).finally(() => clearInterval(loop));
 
-  return { run, reports, host, logs, fakeGl, released: () => released, benchmarks: () => benchmarks };
+  return { run, reports, host, logs, fakeGl, engine, released: () => released, benchmarks: () => benchmarks };
 }
 
 describe('runSelfCheck', () => {
@@ -308,6 +341,21 @@ describe('runSelfCheck', () => {
     const report = await run();
     expect(report.failures.join('\n')).toContain('audio output: timed out');
     expect(report.failures).toContain('the page never received audioChanged');
+  });
+
+  it("projects a session onto the engine, edits it, rebuilds it, and puts the page's own back", async () => {
+    const { run, host, engine } = setup();
+    const report = await run();
+    expect(report.failures).toEqual([]);
+    const sentTypes = new Set(host.batches.flat().map((c) => c.type));
+    for (const name of Object.keys(commands)) expect(sentTypes).toContain(name);
+    expect(engine.document.tracks).toEqual([]);
+  });
+
+  it('fails when the engine does not hold what it was sent', async () => {
+    const { run } = setup({ loseEngineCommand: true });
+    const report = await run();
+    expect(report.failures.join('\n')).toContain('the engine drifted');
   });
 
   it('fails when commands never reach the engine', async () => {

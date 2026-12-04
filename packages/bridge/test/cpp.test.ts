@@ -40,6 +40,13 @@ describe('BridgeContract.h', () => {
     }
   });
 
+  it('tells the app where each batch begins and ends, even when a command throws', () => {
+    expect(header).toContain('virtual void beginCommandBatch() {}');
+    expect(header).toContain('virtual void endCommandBatch() {}');
+    // The end is a destructor, so it runs when a command throws out of the loop too.
+    expect(header).toMatch(/~BatchEnd\(\) \{ h\.endCommandBatch\(\); \}[\s\S]*handlers\.beginCommandBatch\(\);/);
+  });
+
   it('has an emit function for every event', () => {
     for (const [name, def] of Object.entries(events)) {
       const fn = `emit${name.charAt(0).toUpperCase()}${name.slice(1)}`;

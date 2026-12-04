@@ -9,7 +9,10 @@
 #include "AudioTests.h"
 #include "BridgeHost.h"
 #include "BridgeTests.h"
+#include "EditCheck.h"
 #include "EngineHost.h"
+#include "EngineProjection.h"
+#include "EngineProjectionTests.h"
 #include "Log.h"
 #include "ProjectFileTests.h"
 #include "ProjectHost.h"
@@ -54,6 +57,12 @@ namespace collabgod
                    "  --project-file-test          Run the project file tests (atomic saves, crashes, backups, "
                    "memberships)\n"
                    "                               without a window\n"
+                   "  --projection-test            Run the engine projection tests (#29) on simulated sound cards, "
+                   "without a window\n"
+                   "  --engine-bench               Measure the engine projection: graph rebuilds at 100, 1,000 and "
+                   "5,000 clips,\n"
+                   "                               and compressed and stretched clips playing, on a simulated sound "
+                   "card\n"
                    "  --realtime-test              Run the audio thread's rule tests (docs/realtime.md) on simulated "
                    "sound cards,\n"
                    "                               without a window\n"
@@ -61,7 +70,8 @@ namespace collabgod
                    "only how often\n"
                    "                               (slow: for finding the cause; docs/realtime.md)\n"
                    "  --smoke-test                 Check the linked engine without a window or audio device\n"
-                   "  --version                    Print the version and quit\n";
+                   "  --version                    Print the version and quit\n"
+                   + editCheckUsage();
         }
 
         juce::String valueAfter (const juce::StringArray& args, const juce::String& flag)
@@ -207,6 +217,24 @@ namespace collabgod
                 return;
             }
 
+            if (args.contains ("--projection-test"))
+            {
+                quitWith (runProjectionTests());
+                return;
+            }
+
+            if (args.contains ("--engine-bench"))
+            {
+                quitWith (runEngineBench());
+                return;
+            }
+
+            if (args.contains ("--edit-check"))
+            {
+                quitWith (runEditCheck (args, versionLine()));
+                return;
+            }
+
             // Not in --help: the crash test starts the app this way, then kills it.
             if (const auto target = valueAfter (args, "--project-file-crash-writer"); target.isNotEmpty())
             {
@@ -285,8 +313,11 @@ namespace collabgod
             engine = std::make_unique<EngineHost> (std::move (audio));
             log ("Settings: " + engine->getSettings().getFile().getFullPathName());
 
+            projection = std::make_unique<EngineProjection> (*engine);
+
             host = std::make_unique<BridgeHost> (hostSettings);
             host->setEngine (engine.get());
+            host->setProjection (projection.get());
 
             // Projects. The bridge check saves and opens real files, in a folder of its own, with no
             // dialog to answer and no table of this person's memberships to change.
@@ -356,6 +387,7 @@ namespace collabgod
             files.reset(); // finishes any save in progress
             projects.reset();
             host.reset();
+            projection.reset();
             engine.reset();
             if (checkFolder != nullptr)
                 checkFolder->getFile().deleteRecursively();
@@ -407,6 +439,7 @@ namespace collabgod
         std::unique_ptr<juce::TemporaryFile> simulatedSettings;
         std::unique_ptr<juce::TemporaryFile> checkFolder;
         std::unique_ptr<EngineHost> engine;
+        std::unique_ptr<EngineProjection> projection;
         std::unique_ptr<BackgroundThread> files;
         std::unique_ptr<ProjectHost> projects;
         std::unique_ptr<BridgeHost> host;

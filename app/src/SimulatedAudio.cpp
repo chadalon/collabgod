@@ -18,9 +18,18 @@ namespace collabgod
         {
             const double blockMs = 1000.0 * device.blockSize / device.sampleRate;
             double next = juce::Time::getMillisecondCounterHiRes();
+            int backToBack = 0;
 
             while (! threadShouldExit())
             {
+                if (const auto ms = device.stallMs.exchange (0); ms > 0)
+                {
+                    // Held up on purpose (a test's busy machine): the time is lost, as a driver's
+                    // is after a dropout, not rendered afterwards.
+                    wait (ms);
+                    next = juce::Time::getMillisecondCounterHiRes();
+                }
+
                 if (! device.renderOne())
                 {
                     wait (5);
@@ -32,9 +41,24 @@ namespace collabgod
                 const double ahead = next - juce::Time::getMillisecondCounterHiRes();
 
                 if (ahead >= 1.0)
+                {
+                    backToBack = 0;
                     wait (static_cast<int> (ahead));
+                }
                 else if (ahead < -100.0)
+                {
+                    backToBack = 0;
                     next = juce::Time::getMillisecondCounterHiRes(); // far behind: do not try to catch up
+                }
+                else if (++backToBack >= 3)
+                {
+                    // Behind, as when the system ran the thread late: catch up, but three blocks
+                    // back to back at most, then rest half a block. A driver asks for a block at a
+                    // time; rendering a long backlog at once moved the playhead past the engine
+                    // projection's look-ahead in an instant (#29).
+                    backToBack = 0;
+                    wait (static_cast<int> (blockMs / 2.0));
+                }
             }
         }
 
