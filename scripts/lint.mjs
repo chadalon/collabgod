@@ -151,9 +151,20 @@ export function pruneTidyCache(folder, days = TIDY_CACHE_DAYS, now = Date.now())
   return removed;
 }
 
-/** The command that preprocesses a unit for its cache key, from its compile command; a later -o wins. */
+/** One shell word: unquoted characters, backslash escapes and quoted strings, run together. */
+const SHELL_WORD = String.raw`(?:[^\s'"\\]|\\.|"(?:[^"\\]|\\.)*"|'[^']*')+`;
+
+/** The compile command's own output, `-o <file>` or `-o<file>`, as whole words. */
+const OUTPUT_OPTION = new RegExp(String.raw`\s+-o(?:\s+${SHELL_WORD}|${SHELL_WORD})(?=\s|$)`, 'g');
+
+/**
+ * The command that preprocesses a unit for its cache key, from its compile command, with the
+ * command's own `-o <file>` taken out and the preprocessed source sent to standard output.
+ * Not every compiler lets a later -o win: GCC writes the preprocessed source to the first, the
+ * build's object file, which then looks up to date and breaks the next link.
+ */
 export function tidyPreprocessCommand(command) {
-  return `${command} -E -C -dD -o -`;
+  return `${command.replaceAll(OUTPUT_OPTION, '')} -E -C -dD -o -`;
 }
 
 /**
