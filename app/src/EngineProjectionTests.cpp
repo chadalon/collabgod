@@ -940,11 +940,32 @@ namespace collabgod
                         // There before playback, so it is already sounding when edited.
                         f.stop();
                         f.batch (commands (clip ("clipAdd", 0.0)));
-                        if (! f.start (now))
+                        // From 200 ms before, until the clip sounds: Tracktion plays silence until its
+                        // first read of the file lands, then the waveform with no fade, and on a busy
+                        // runner that can be a few blocks after start() returns. That is starting
+                        // playback, not the edit this case judges, and it failed here about one run in
+                        // four. Then on to where the case edits.
+                        if (! f.start (now - 0.2))
                             continue;
+                        bool sounding = false;
+                        for (int wait = 0; wait < 50 && ! sounding; ++wait)
+                        {
+                            f.device()->startRecording (block);
+                            f.play (1);
+                            const auto& heard = f.device()->getRecording();
+                            sounding =
+                                heard.getNumSamples() == block && heard.findMinMax (0, 0, block).getStart() > 0.01f;
+                        }
+                        r.expect (sounding, name + ", ending " + juce::String (endMs)
+                                                + " ms past the playhead: the clip sounds within 50 blocks of play");
+                        if (! sounding)
+                            continue;
+                        for (int more = 0; more < 50 && playhead (f) < now - 0.005; ++more)
+                            f.play (1);
                     }
 
                     auto* d = f.device();
+                    const auto endsInMs = juce::roundToInt ((end - playhead (f)) * 1000.0);
                     d->startRecording (40 * block);
                     f.batch (commands (name == "added" ? clip ("clipAdd", 0.0) : clip ("clipSet", -12.0)));
                     f.play (40);
@@ -959,11 +980,12 @@ namespace collabgod
                         continue;
                     }
 
-                    r.expect (step < 0.01f,
-                              name + ", ending " + juce::String (endMs) + " ms past the playhead: largest step "
-                                  + juce::String (step, 4) + " " + whereLargestStep (d->getRecording()) + ", "
-                                  + juce::String (f.projection->stats().lateFades) + " late fades, "
-                                  + juce::String (f.projection->stats().fades) + " fades in all; " + around);
+                    r.expect (step < 0.01f, name + ", ending " + juce::String (endMs) + " ms past the playhead ("
+                                                + juce::String (endsInMs) + " ms when edited): largest step "
+                                                + juce::String (step, 4) + " " + whereLargestStep (d->getRecording())
+                                                + ", " + juce::String (f.projection->stats().lateFades)
+                                                + " late fades, " + juce::String (f.projection->stats().fades)
+                                                + " fades in all; " + around);
                 }
             }
         }
