@@ -652,6 +652,8 @@ namespace collabgod
             f.play (30);
             cut.done = f.projection->fading() == 0;
             cut.readsBack = expected (f.bridge->engineReadback());
+            // A stop in these last blocks counts too: while stopped, every entry counts as fading.
+            cut.stopped = cut.stopped || f.stoppedSinceStart || ! f.host->getEdit().getTransport().isPlaying();
             f.stop();
             return cut;
         }
