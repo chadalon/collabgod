@@ -376,15 +376,14 @@ export class ProjectController {
   }
 
   /** Shows the dialog to pick audio files, and adds what is picked at `at`, as `importFiles` does. */
-  importAudio(at: Placement | undefined): Promise<number> {
-    return this.serial(async () => {
-      if (at === undefined) {
-        this.onNotice('Add a track first: imported audio goes on a track.');
-        return 0;
-      }
-      const paths = await this.app.chooseAudioFiles('Import audio');
-      return this.importNow(paths, at);
-    });
+  async importAudio(at: Placement | undefined): Promise<number> {
+    if (at === undefined) {
+      this.onNotice('Add a track first: imported audio goes on a track.');
+      return 0;
+    }
+    // The dialog waits for the person, so it is not in the queue: edits, undo and saves go on.
+    const paths = await this.app.chooseAudioFiles('Import audio');
+    return this.importFiles(paths, at);
   }
 
   /**
@@ -393,9 +392,34 @@ export class ProjectController {
    * names it by its hashes and its name, never its path (ADR-0008). Each clip is one
    * operation. Files that cannot be added are listed to the person together. Returns how many
    * clips were added.
+   *
+   * Only recording and the operations wait their turn with the other commands: hashing a long
+   * file, and the list of files not added, never hold up an edit, an undo or a save.
    */
-  importFiles(paths: readonly string[], at: Placement): Promise<number> {
-    return this.serial(() => this.importNow(paths, at));
+  async importFiles(paths: readonly string[], at: Placement): Promise<number> {
+    if (paths.length === 0) return 0;
+    const results = await Promise.all(
+      paths.map((path) =>
+        this.app.analyseSample(path).then(
+          (sample) => ({ sample }),
+          (e: unknown) => ({ failed: `${sampleName(path)}: ${e instanceof Error ? e.message : String(e)}` }),
+        ),
+      ),
+    );
+    const read: AnalysedSample[] = [];
+    const failed: string[] = [];
+    for (const result of results) {
+      if ('sample' in result) read.push(result.sample);
+      else failed.push(result.failed);
+    }
+    const added = read.length === 0 ? 0 : await this.serial(() => this.addSamples(read, at, failed));
+    if (failed.length > 0) {
+      this.report('warning', `Audio not added: ${failed.join('; ')}`);
+      await this.prompts.tell(
+        `${failed.length === 1 ? 'This file was' : 'These files were'} not added:\n${failed.join('\n')}`,
+      );
+    }
+    return added;
   }
 
   undo(): Promise<boolean> {
@@ -457,22 +481,18 @@ export class ProjectController {
     this.onNotice(text);
   }
 
-  private async importNow(paths: readonly string[], at: Placement): Promise<number> {
-    if (paths.length === 0) return 0;
-    const read: AnalysedSample[] = [];
-    const failed: string[] = [];
-    for (const path of paths) {
-      try {
-        read.push(await this.app.analyseSample(path));
-      } catch (e) {
-        failed.push(`${sampleName(path)}: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }
-    if (read.length > 0) await this.recordSamples(read);
-
+  /** Records samples just read, and adds them as clips from `at`; any it cannot add go on `failed`. */
+  private async addSamples(read: readonly AnalysedSample[], at: Placement, failed: string[]): Promise<number> {
+    await this.recordSamples(read);
     let start = Math.max(0, Math.round(at.start));
     let added = 0;
+    let stopped = false;
     for (const sample of read) {
+      if (stopped) {
+        // An earlier clip had no effect (the notice says why), so these would have none either.
+        failed.push(`${sampleName(sample.name)}: not added, since the file before it could not be`);
+        continue;
+      }
       const seconds = sample.sampleRate > 0 ? sample.frames / sample.sampleRate : 0;
       const length = Math.max(1, Math.round(secondsToTicks(seconds, this.view.timeline.tempo)));
       const ref: SampleRef = {
@@ -494,15 +514,13 @@ export class ProjectController {
           sample: ref,
         },
       });
-      if (!ok) break;
+      if (!ok) {
+        failed.push(`${sampleName(sample.name)}: its clip had no effect`);
+        stopped = true;
+        continue;
+      }
       added += 1;
       start += length;
-    }
-    if (failed.length > 0) {
-      this.report('warning', `Audio not added: ${failed.join('; ')}`);
-      await this.prompts.tell(
-        `${failed.length === 1 ? 'This file was' : 'These files were'} not added:\n${failed.join('\n')}`,
-      );
     }
     return added;
   }

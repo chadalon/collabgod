@@ -356,7 +356,9 @@ export class Shell {
     const webview = findWebView2(window);
     const hint = (at: { x: number; y: number } | undefined): void => {
       const point = at === undefined || this.timeline === undefined ? undefined : this.timeline.pointAt(at.x, at.y);
-      this.editor.setDropHint(point?.inside === true ? { x: point.x, y: point.y } : undefined);
+      this.editor.setDropHint(
+        point?.inside === true && !this.benchmarkOnScreen ? { x: point.x, y: point.y } : undefined,
+      );
     };
     attachDrop(
       canvas,
@@ -367,6 +369,10 @@ export class Shell {
 
   /** Adds dropped files as clips where they were dropped, at `x`, `y` in the canvas. */
   private dropFiles(paths: readonly string[], x: number, y: number): void {
+    if (this.benchmarkOnScreen) {
+      this.notice('Press Esc to go back to the project, then drop the files on a track.');
+      return;
+    }
     const point = this.timeline?.pointAt(x, y);
     if (point?.trackId === undefined) {
       this.notice('Drop audio on a track. Add track makes one.');
@@ -496,6 +502,9 @@ export class Shell {
     if (timeline === undefined) return Promise.reject(new Error('the timeline is not drawn'));
     if (this.benchmark !== undefined) return Promise.reject(new Error('a benchmark is already running'));
     this.benchmarkOnScreen = true;
+    // The benchmark's clips are not the project's: nothing on screen can be edited meanwhile.
+    this.editor.cancel();
+    timeline.setInput(undefined);
     timeline.setSession(benchmarkSession(this.samples));
     const run = new BenchmarkRun(
       {
@@ -543,6 +552,7 @@ export class Shell {
   private endBenchmarkSession(): void {
     if (!this.benchmarkOnScreen || this.benchmark !== undefined) return;
     this.benchmarkOnScreen = false;
+    this.timeline?.setInput(this.editor);
     // The project may have been opened, or replaced, while the benchmark was on screen.
     this.showProject();
   }

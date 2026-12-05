@@ -133,15 +133,19 @@ export class ClipEditor {
   cursorAt(x: number, y: number): string {
     const kind = this.drag?.started === true ? this.drag.gesture.kind : undefined;
     if (kind !== undefined) return kind === 'move' ? 'grabbing' : cursorFor(kind);
-    return cursorFor(hitClip(this.shown(), this.host.camera(), x, y)?.part);
+    if (this.committing !== undefined) return 'default';
+    return cursorFor(hitClip(this.shown(), this.host.camera(), x, y, this.selectedId)?.part);
   }
 
   /** A press of the main button. True if it was on a clip, and the editor takes the pointer until it is let go. */
   down(x: number, y: number, mods: Modifiers): boolean {
-    if (this.drag !== undefined) return true;
+    // While the last drag is being made, what is drawn is its preview, not the session: a press
+    // would grab a clip where it is not drawn. The pointer is taken so that the timeline does
+    // nothing either, and the person presses again once it is made.
+    if (this.drag !== undefined || this.committing !== undefined) return true;
     const view = this.host.view;
     const camera = this.host.camera();
-    const hit = hitClip(view, camera, x, y);
+    const hit = hitClip(view, camera, x, y, this.selectedId);
     if (hit === undefined) {
       this.select(undefined);
       return false;
@@ -194,12 +198,9 @@ export class ClipEditor {
     if (drag.gesture.kind === 'move' && drag.gesture.copyId !== undefined) this.selectedId = drag.gesture.copyId;
     // The preview stays on screen until the edit is made, so nothing jumps back meanwhile.
     this.committing = drag.preview;
-    void this.host
-      .submit(change)
-      .catch((e: unknown) => this.host.notice(`The edit failed: ${e instanceof Error ? e.message : String(e)}`))
-      .finally(() => {
-        if (this.committing === drag.preview) this.endPreview(drag.preview);
-      });
+    void this.submit(change).finally(() => {
+      if (this.committing === drag.preview) this.endPreview(drag.preview);
+    });
   }
 
   /** The drag ends with no effect: Escape, or the pointer was lost. */
@@ -229,7 +230,7 @@ export class ClipEditor {
   deleteSelected(): boolean {
     const clip = this.selected;
     if (clip === undefined) return false;
-    void this.host.submit({ type: 'clip.remove', clipId: clip.id });
+    void this.submit({ type: 'clip.remove', clipId: clip.id });
     this.select(undefined);
     return true;
   }
@@ -238,7 +239,7 @@ export class ClipEditor {
     const clip = this.selected;
     if (clip === undefined) return false;
     const id = this.host.newClipId();
-    void this.host.submit(duplicateChange(clip, id)).then((ok) => {
+    void this.submit(duplicateChange(clip, id)).then((ok) => {
       if (ok) this.select(id);
     });
     return true;
@@ -249,7 +250,7 @@ export class ClipEditor {
     if (clip === undefined) return false;
     const change = splitChange(clip, this.host.playhead(), this.host.newClipId);
     if (typeof change === 'string') this.host.notice(change);
-    else void this.host.submit(change);
+    else void this.submit(change);
     return true;
   }
 
@@ -323,8 +324,17 @@ export class ClipEditor {
 
   private endPreview(preview: Preview | undefined): void {
     if (this.committing === preview) this.committing = undefined;
-    if (preview !== undefined) this.host.showPreview(undefined);
+    // Another drag's preview, if one is showing, stays.
+    if (preview !== undefined) this.host.showPreview(this.preview);
     this.host.redraw();
+  }
+
+  /** Makes an edit; a failure to make it at all (not an edit that had no effect) is a notice. */
+  private submit(change: Change): Promise<boolean> {
+    return this.host.submit(change).catch((e: unknown) => {
+      this.host.notice(`The edit failed: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    });
   }
 }
 

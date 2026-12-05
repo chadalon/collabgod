@@ -699,6 +699,37 @@ describe('adding audio (#32)', () => {
     ]);
   });
 
+  it('goes on with edits, undo and saves while a file is hashed, and adds it after them', async () => {
+    const { app, project, trackId } = await withTrack();
+    let hashed: (sample: AnalysedSample) => void = () => undefined;
+    app.analyseSample = () => new Promise((resolve) => (hashed = resolve));
+    const importing = project.importFiles(['/music/long.wav'], { trackId, start: 0 });
+    // The edit and the undo are made while the file is still being read.
+    expect(await project.edit({ type: 'track.rename', trackId, name: 'Kit' })).toBe(true);
+    expect(await project.undo()).toBe(true);
+    expect(project.view.tracks.get(trackId)?.name).toBe('Drums');
+    hashed(audioFile('/music/long.wav', 1));
+    expect(await importing).toBe(1);
+    expect(project.view.clips.size).toBe(1);
+  });
+
+  it('says which files were not added when the track went while they were hashed', async () => {
+    const { app, person, project, trackId } = await withTrack();
+    const notices: string[] = [];
+    project.onNotice = (text) => notices.push(text);
+    const waiting: (() => void)[] = [];
+    app.analyseSample = (path) =>
+      new Promise((resolve) => waiting.push(() => resolve(audioFile(path, waiting.length + 1))));
+    const importing = project.importFiles(['/music/kick.wav', '/music/snare.wav'], { trackId, start: 0 });
+    expect(await project.edit({ type: 'track.remove', trackId })).toBe(true);
+    for (const done of waiting) done();
+    expect(await importing).toBe(0);
+    expect(notices).toEqual(['The new clip had no effect: the track it was going to is no longer there.']);
+    expect(person.told).toEqual([
+      'These files were not added:\nkick.wav: its clip had no effect\nsnare.wav: not added, since the file before it could not be',
+    ]);
+  });
+
   it('imports what the dialog picks, and asks for a track first when there is none', async () => {
     const { app, project } = setup();
     await project.start();

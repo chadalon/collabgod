@@ -22,6 +22,7 @@ import {
   Session,
   type SessionView,
   secondsToTicks,
+  ticksToSeconds,
 } from '@collabgod/session';
 import { type Camera, rowToY, tickToX } from './timeline/camera';
 
@@ -69,14 +70,19 @@ export function clipBox(clip: Clip, row: number, camera: Camera): ClipBox {
   };
 }
 
-/** The part of a clip at `x`, `y` in a box: handles first, then edges, then the body. */
-export function partAt(box: ClipBox, x: number, y: number): ClipPart | undefined {
+/**
+ * The part of a clip at `x`, `y` in a box: handles first, then edges, then the body. Fade and
+ * gain handles are only where they are drawn: on the selected clip, if it is wide enough.
+ */
+export function partAt(box: ClipBox, x: number, y: number, selected: boolean): ClipPart | undefined {
   if (x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height) return undefined;
   const local = x - box.x;
   const half = handles.size / 2 + 1;
-  if (y <= box.y + handles.size + 2) {
-    if (Math.abs(local - box.fadeInX) <= half) return 'fadeIn';
-    if (Math.abs(local - box.fadeOutX) <= half) return 'fadeOut';
+  if (selected && y <= box.y + handles.size + 2) {
+    if (box.width >= handles.minWidthForEdges) {
+      if (Math.abs(local - box.fadeInX) <= half) return 'fadeIn';
+      if (Math.abs(local - box.fadeOutX) <= half) return 'fadeOut';
+    }
     if (box.width >= handles.minWidthForGain && Math.abs(local - box.width / 2) <= half) return 'gain';
   }
   if (box.width >= handles.minWidthForEdges) {
@@ -86,14 +92,23 @@ export function partAt(box: ClipBox, x: number, y: number): ClipPart | undefined
   return 'body';
 }
 
-/** The clip and its part at `x`, `y` in the arrangement; of clips that overlap, the one drawn on top. */
-export function hitClip(view: SessionView, camera: Camera, x: number, y: number): ClipHit | undefined {
+/**
+ * The clip and its part at `x`, `y` in the arrangement; of clips that overlap, the one drawn on
+ * top. Only `selectedId`, the selected clip, has fade and gain handles.
+ */
+export function hitClip(
+  view: SessionView,
+  camera: Camera,
+  x: number,
+  y: number,
+  selectedId: ClipId | undefined,
+): ClipHit | undefined {
   const row = Math.floor((y + camera.scrollY) / camera.trackHeight);
   const trackId = view.trackOrder[row];
   if (trackId === undefined) return undefined;
   let hit: ClipHit | undefined;
   for (const clip of view.clipsOnTrack(trackId)) {
-    const part = partAt(clipBox(clip, row, camera), x, y);
+    const part = partAt(clipBox(clip, row, camera), x, y, clip.id === selectedId);
     if (part !== undefined) hit = { clipId: clip.id, part };
   }
   return hit;
@@ -249,7 +264,7 @@ export function splitChange(clip: Clip, tick: number, newId: () => ClipId): Chan
 
 /** A few words on what a gesture is doing, for the status line while it moves. */
 export function describeGesture(gesture: Gesture, change: Change | undefined, tempo: number): string {
-  const seconds = (ticks: number): string => `${((ticks * 60) / (tempo * 960)).toFixed(2)} s`;
+  const seconds = (ticks: number): string => `${ticksToSeconds(ticks, tempo).toFixed(2)} s`;
   switch (gesture.kind) {
     case 'move':
       return gesture.copyId === undefined ? 'Moving' : 'Copying';

@@ -124,13 +124,14 @@ describe('the clip editor', () => {
     expect(editor.selected?.id).toBe('new1');
   });
 
-  it('trims, fades and changes gain through its handles, one operation each', () => {
+  it('trims, fades and changes gain through its handles, one operation each', async () => {
     const { editor, submitted, clip } = setup();
     // The left edge, 2 pixels in.
     editor.down(962, 36, none);
     editor.move(1060, 36, none);
     editor.up(1060, 36, none);
     expect(clip('a')).toMatchObject({ start: 10_560, length: 8640, offset: 0.5 });
+    await settle();
     // The gain handle, top centre, dragged up 20 pixels.
     const centre = 1056 + 432;
     editor.down(centre, 4, none);
@@ -138,6 +139,7 @@ describe('the clip editor', () => {
     expect(editor.status).toBe('Gain +5.0 dB');
     editor.up(centre, -16, none);
     expect(clip('a')?.gain).toBe(5);
+    await settle();
     // The fade-in handle, top left.
     editor.down(1057, 4, none);
     editor.move(1150, 4, none);
@@ -201,6 +203,66 @@ describe('the clip editor', () => {
     expect(submitted.map((c) => c.type)).toEqual(['clip.split', 'clip.add', 'clip.remove']);
   });
 
+  it('takes no new drag while the last one is being made', async () => {
+    const { editor, submitted, clip, session } = setup();
+    let finish: (ok: boolean) => void = () => undefined;
+    const shown: (SessionView | undefined)[] = [];
+    const slow = new ClipEditor({
+      view: session,
+      camera: () => camera,
+      snap: (tick) => Math.round(tick / 960) * 960,
+      playhead: () => 0,
+      fileSeconds: () => undefined,
+      newClipId: () => 'n',
+      submit: (change) => {
+        submitted.push(change);
+        return new Promise((resolve) => (finish = resolve));
+      },
+      showPreview: (view) => void shown.push(view),
+      notice: () => undefined,
+      redraw: () => undefined,
+    });
+    slow.down(1200, 36, none);
+    slow.move(1600, 36, none);
+    slow.up(1600, 36, none);
+    // The clip is drawn where it was dragged, but is still where it was in the session.
+    expect(slow.preview?.clips.get('a')?.start).toBe(13_440);
+    expect(clip('a')?.start).toBe(9600);
+    // A press where the clip used to be grabs nothing, and the timeline does nothing either.
+    expect(slow.down(1200, 36, none)).toBe(true);
+    slow.move(1700, 36, none);
+    slow.up(1700, 36, none);
+    expect(slow.cursorAt(1200, 36)).toBe('default');
+    expect(submitted).toHaveLength(1);
+    finish(true);
+    await settle();
+    expect(slow.preview).toBeUndefined();
+    expect(shown.at(-1)).toBeUndefined();
+    expect(editor.dragging).toBe(false);
+  });
+
+  it('tells the person when a key edit could not be made at all', async () => {
+    const { session } = setup();
+    const notices: string[] = [];
+    const failing = new ClipEditor({
+      view: session,
+      camera: () => camera,
+      snap: (tick) => tick,
+      playhead: () => 0,
+      fileSeconds: () => undefined,
+      newClipId: () => 'n',
+      submit: () => Promise.reject(new Error('the app is not answering')),
+      showPreview: () => undefined,
+      notice: (text) => void notices.push(text),
+      redraw: () => undefined,
+    });
+    failing.select('a');
+    failing.duplicateSelected();
+    failing.deleteSelected();
+    await settle();
+    expect(notices).toEqual(['The edit failed: the app is not answering', 'The edit failed: the app is not answering']);
+  });
+
   it('shows where dragged files would land', () => {
     const { editor } = setup();
     editor.setDropHint({ x: 500, y: 100 });
@@ -218,6 +280,9 @@ describe('the clip editor', () => {
     const { editor } = setup();
     expect(editor.cursorAt(1200, 36)).toBe('grab');
     expect(editor.cursorAt(962, 36)).toBe('ew-resize');
+    // Handles only on the selected clip, where they are drawn.
+    expect(editor.cursorAt(1440, 4)).toBe('grab');
+    editor.select('a');
     expect(editor.cursorAt(1440, 4)).toBe('ns-resize');
     expect(editor.cursorAt(100, 36)).toBe('default');
     editor.down(1200, 36, none);

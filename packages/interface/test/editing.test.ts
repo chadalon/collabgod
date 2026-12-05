@@ -68,24 +68,35 @@ const context = (s: Session, extra: Partial<GestureContext> = {}): GestureContex
 const at = (tick: number, row = 0, y = 36, fine = false) => ({ tick, row, y, fine });
 
 describe('what is under the pointer', () => {
-  it('finds handles at the top, edges at the sides, and the body between', () => {
+  it('finds handles at the top of the selected clip, edges at the sides, and the body between', () => {
     const s = session();
     const box = clipBox(clipA(s), 0, camera);
     expect(box).toMatchObject({ x: 960, width: 960, y: 1, height: 70 });
-    expect(partAt(box, 1440, 40)).toBe('body');
-    expect(partAt(box, 962, 40)).toBe('left');
-    expect(partAt(box, 1918, 40)).toBe('right');
-    expect(partAt(box, 961, 4)).toBe('fadeIn');
-    expect(partAt(box, 1918, 4)).toBe('fadeOut');
-    expect(partAt(box, 1440, 4)).toBe('gain');
-    expect(partAt(box, 900, 40)).toBeUndefined();
-    expect(partAt(box, 1440, 80)).toBeUndefined();
+    expect(partAt(box, 1440, 40, true)).toBe('body');
+    expect(partAt(box, 962, 40, true)).toBe('left');
+    expect(partAt(box, 1918, 40, true)).toBe('right');
+    expect(partAt(box, 961, 4, true)).toBe('fadeIn');
+    expect(partAt(box, 1918, 4, true)).toBe('fadeOut');
+    expect(partAt(box, 1440, 4, true)).toBe('gain');
+    expect(partAt(box, 900, 40, true)).toBeUndefined();
+    expect(partAt(box, 1440, 80, true)).toBeUndefined();
   });
 
-  it('gives a narrow clip only a body to move', () => {
-    const box = { x: 0, y: 0, width: 10, height: 70, fadeInX: 0, fadeOutX: 10 };
-    expect(partAt(box, 1, 40)).toBe('body');
-    expect(partAt(box, 9, 40)).toBe('body');
+  it('gives a clip that is not selected no fade or gain handles, since none are drawn', () => {
+    const box = clipBox(clipA(session()), 0, camera);
+    expect(partAt(box, 961, 4, false)).toBe('left');
+    expect(partAt(box, 1918, 4, false)).toBe('right');
+    expect(partAt(box, 1440, 4, false)).toBe('body');
+  });
+
+  it('gives a narrow clip only a body to move, even selected and at its top', () => {
+    const box = { x: 0, y: 0, width: 12, height: 70, fadeInX: 0, fadeOutX: 12 };
+    for (const selected of [false, true]) {
+      for (const x of [0, 3, 6, 9, 12]) {
+        expect(partAt(box, x, 40, selected)).toBe('body');
+        expect(partAt(box, x, 4, selected)).toBe('body');
+      }
+    }
   });
 
   it('puts fade handles where the fades end', () => {
@@ -94,17 +105,21 @@ describe('what is under the pointer', () => {
     const box = clipBox(clipA(s), 0, camera);
     expect(box.fadeInX).toBe(192);
     expect(box.fadeOutX).toBe(960 - 96);
-    expect(partAt(box, 960 + 192, 3)).toBe('fadeIn');
-    expect(partAt(box, 960 + 864, 3)).toBe('fadeOut');
+    expect(partAt(box, 960 + 192, 3, true)).toBe('fadeIn');
+    expect(partAt(box, 960 + 864, 3, true)).toBe('fadeOut');
   });
 
   it('finds the clip on the track under the pointer, the later of two that overlap', () => {
     const s = session();
     apply(s, { type: 'clip.add', clip: { ...clipA(s), id: 'b', start: 14_400 } });
-    expect(hitClip(s, camera, 1200, 36)).toEqual({ clipId: 'a', part: 'body' });
-    expect(hitClip(s, camera, 1700, 36)).toEqual({ clipId: 'b', part: 'body' });
-    expect(hitClip(s, camera, 1200, 72 + 36)).toBeUndefined();
-    expect(hitClip(s, camera, 1200, 400)).toBeUndefined();
+    expect(hitClip(s, camera, 1200, 36, undefined)).toEqual({ clipId: 'a', part: 'body' });
+    expect(hitClip(s, camera, 1700, 36, undefined)).toEqual({ clipId: 'b', part: 'body' });
+    expect(hitClip(s, camera, 1200, 72 + 36, undefined)).toBeUndefined();
+    expect(hitClip(s, camera, 1200, 400, undefined)).toBeUndefined();
+    // Only the selected one has handles.
+    const one = session();
+    expect(hitClip(one, camera, 1440, 4, undefined)).toEqual({ clipId: 'a', part: 'body' });
+    expect(hitClip(one, camera, 1440, 4, 'a')).toEqual({ clipId: 'a', part: 'gain' });
   });
 });
 
