@@ -8,13 +8,21 @@
 // thread and says so, rather than drawing no waveforms at all.
 
 import { generateAudio, type GeneratedSpec } from './generated';
-import { buildPeaks, FRAMES_PER_PEAK, type PeakPyramid } from './peaks';
+import { buildPeaks, FRAMES_PER_PEAK, type PeakPyramid, pyramidFromLevel0 } from './peaks';
 
 export type PeakJob =
   /** Audio the page already has, as planar channels. */
   | { readonly kind: 'pcm'; readonly sampleRate: number; readonly channels: readonly Float32Array[] }
   /** Made-up audio for the benchmark, generated where the peaks are built. */
-  | { readonly kind: 'generated'; readonly spec: GeneratedSpec };
+  | { readonly kind: 'generated'; readonly spec: GeneratedSpec }
+  /** A sample's finest peaks as the app sends them (`samplePeaks`): base64, decoded where the levels are built. */
+  | {
+      readonly kind: 'level0';
+      readonly base64: string;
+      readonly sampleRate: number;
+      readonly frames: number;
+      readonly framesPerPeak: number;
+    };
 
 export interface PeakRequest {
   readonly id: number;
@@ -33,11 +41,21 @@ export function handlePeakRequest(request: PeakRequest, now: () => number = () =
     const pyramid =
       job.kind === 'pcm'
         ? buildPeaks(job.channels, job.sampleRate, FRAMES_PER_PEAK)
-        : buildPeaks([generateAudio(job.spec)], job.spec.sampleRate, FRAMES_PER_PEAK);
+        : job.kind === 'level0'
+          ? pyramidFromLevel0(fromBase64(job.base64), job.sampleRate, job.frames, job.framesPerPeak)
+          : buildPeaks([generateAudio(job.spec)], job.spec.sampleRate, FRAMES_PER_PEAK);
     return { id: request.id, ok: true, pyramid, ms: now() - started };
   } catch (e) {
     return { id: request.id, ok: false, error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** Bytes from base64, as `atob` reads it in a worker and on the page alike. */
+export function fromBase64(text: string): Uint8Array {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
 /** Builds peaks somewhere, and says where. */
@@ -119,7 +137,7 @@ export class WorkerPeakComputer implements PeakComputer {
       this.onError(`${message}; building waveform peaks on the main thread from now on`);
       // Jobs it had are done again here. Audio handed to it has gone with it.
       for (const waiting of this.pending.values()) {
-        if (waiting.job.kind === 'generated') this.fallback.compute(waiting.job).then(waiting.resolve, waiting.reject);
+        if (waiting.job.kind !== 'pcm') this.fallback.compute(waiting.job).then(waiting.resolve, waiting.reject);
         else waiting.reject(new Error(`${message}, with the audio it was given`));
       }
       this.pending.clear();

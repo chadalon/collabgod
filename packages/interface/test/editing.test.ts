@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Clip gestures (#32): what part of a clip the pointer is on, the one operation each
+// gesture makes, and the preview a drag shows.
+
+import { type Change, type Clip, canonical, fileTimeAt, Session } from '@collabgod/session';
+import { describe, expect, it } from 'vitest';
+import {
+  clipBox,
+  describeRejection,
+  duplicateChange,
+  type Gesture,
+  type GestureContext,
+  gestureChange,
+  hitClip,
+  partAt,
+  Preview,
+  splitChange,
+} from '../src/editing';
+import type { Camera } from '../src/timeline/camera';
+import { sample } from './engineHelpers';
+
+/** Ten ticks a pixel, tracks 72 pixels tall, at the start. At 120 BPM, 960 ticks are half a second. */
+const camera: Camera = { originTick: 0, ticksPerPx: 10, scrollY: 0, trackHeight: 72 };
+
+let opCount = 0;
+function apply(session: Session, change: Change): void {
+  opCount += 1;
+  const result = session.apply({ id: `t:${opCount}`, author: 'm1', change });
+  if (!result.applied) throw new Error(`${change.type}: ${result.reason}`);
+}
+
+/** Two tracks; on the first, clip `a` from tick 9600 for 9600 ticks (5 s), 1 s into its file. */
+function session(): Session {
+  const s = Session.empty('p');
+  apply(s, { type: 'track.add', track: { id: 't1', name: 'One', position: 'i' } });
+  apply(s, { type: 'track.add', track: { id: 't2', name: 'Two', position: 'r' } });
+  apply(s, {
+    type: 'clip.add',
+    clip: {
+      id: 'a',
+      trackId: 't1',
+      start: 9600,
+      length: 9600,
+      offset: 1,
+      gain: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+      sample: sample(1),
+    },
+  });
+  return s;
+}
+
+const clipA = (s: Session): Clip => {
+  const clip = s.clips.get('a');
+  if (clip === undefined) throw new Error('no clip a');
+  return clip;
+};
+
+/** Snaps to a quarter note unless free. */
+const context = (s: Session, extra: Partial<GestureContext> = {}): GestureContext => ({
+  view: s,
+  snap: (tick, free) => (free ? Math.round(tick) : Math.round(tick / 960) * 960),
+  ...extra,
+});
+
+const at = (tick: number, row = 0, y = 36, fine = false) => ({ tick, row, y, fine });
+
+describe('what is under the pointer', () => {
+  it('finds handles at the top, edges at the sides, and the body between', () => {
+    const s = session();
+    const box = clipBox(clipA(s), 0, camera);
+    expect(box).toMatchObject({ x: 960, width: 960, y: 1, height: 70 });
+    expect(partAt(box, 1440, 40)).toBe('body');
+    expect(partAt(box, 962, 40)).toBe('left');
+    expect(partAt(box, 1918, 40)).toBe('right');
+    expect(partAt(box, 961, 4)).toBe('fadeIn');
+    expect(partAt(box, 1918, 4)).toBe('fadeOut');
+    expect(partAt(box, 1440, 4)).toBe('gain');
+    expect(partAt(box, 900, 40)).toBeUndefined();
+    expect(partAt(box, 1440, 80)).toBeUndefined();
+  });
+
+  it('gives a narrow clip only a body to move', () => {
+    const box = { x: 0, y: 0, width: 10, height: 70, fadeInX: 0, fadeOutX: 10 };
+    expect(partAt(box, 1, 40)).toBe('body');
+    expect(partAt(box, 9, 40)).toBe('body');
+  });
+
+  it('puts fade handles where the fades end', () => {
+    const s = session();
+    apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 1920, fadeOut: 960 });
+    const box = clipBox(clipA(s), 0, camera);
+    expect(box.fadeInX).toBe(192);
+    expect(box.fadeOutX).toBe(960 - 96);
+    expect(partAt(box, 960 + 192, 3)).toBe('fadeIn');
+    expect(partAt(box, 960 + 864, 3)).toBe('fadeOut');
+  });
+
+  it('finds the clip on the track under the pointer, the later of two that overlap', () => {
+    const s = session();
+    apply(s, { type: 'clip.add', clip: { ...clipA(s), id: 'b', start: 14_400 } });
+    expect(hitClip(s, camera, 1200, 36)).toEqual({ clipId: 'a', part: 'body' });
+    expect(hitClip(s, camera, 1700, 36)).toEqual({ clipId: 'b', part: 'body' });
+    expect(hitClip(s, camera, 1200, 72 + 36)).toBeUndefined();
+    expect(hitClip(s, camera, 1200, 400)).toBeUndefined();
+  });
+});
+
+describe('gestures', () => {
+  it('moves a clip to the grid, along its track or to another, and only if it moved', () => {
+    const s = session();
+    const move: Gesture = { kind: 'move', clip: clipA(s), grab: 100 };
+    expect(gestureChange(move, at(20_000, 1), context(s))).toEqual({
+      type: 'clip.move',
+      clipId: 'a',
+      trackId: 't2',
+      start: 20_160,
+    });
+    // Shift: off the grid.
+    expect(gestureChange(move, at(20_000, 0, 36, true), context(s))).toMatchObject({ start: 19_900, trackId: 't1' });
+    // Above the first track or below the last: kept to the tracks there are.
+    expect(gestureChange(move, at(20_000, -3), context(s))).toMatchObject({ trackId: 't1' });
+    expect(gestureChange(move, at(20_000, 9), context(s))).toMatchObject({ trackId: 't2' });
+    // Never before the start of the timeline.
+    expect(gestureChange(move, at(-5000), context(s))).toMatchObject({ start: 0 });
+    expect(gestureChange(move, at(9700), context(s))).toBeUndefined();
+  });
+
+  it('copies a clip with Alt, as a new clip with every value but where it is', () => {
+    const s = session();
+    const change = gestureChange({ kind: 'move', clip: clipA(s), grab: 0, copyId: 'copy' }, at(9600, 1), context(s));
+    expect(change).toEqual({
+      type: 'clip.add',
+      clip: {
+        id: 'copy',
+        trackId: 't2',
+        start: 9600,
+        length: 9600,
+        offset: 1,
+        gain: 0,
+        fadeIn: 0,
+        fadeOut: 0,
+        sample: sample(1),
+      },
+    });
+  });
+
+  it('trims from the left by changing the offset, so the audio that remains stays where it was', () => {
+    const s = session();
+    const before = clipA(s);
+    const tempo = s.timeline.tempo;
+    const change = gestureChange({ kind: 'left', clip: before }, at(10_500), context(s));
+    expect(change).toEqual({ type: 'clip.trim', clipId: 'a', from: 1.5 });
+    apply(s, change as Change);
+    const after = clipA(s);
+    expect(after).toMatchObject({ start: 10_560, length: 8640, offset: 1.5 });
+    // The same file time at the same tick, before and after: nothing that stays has moved.
+    for (const tick of [10_560, 12_000, 19_199])
+      expect(fileTimeAt(after, tick, tempo)).toBe(fileTimeAt(before, tick, tempo));
+  });
+
+  it('trims from the left no further than the start of the file, and leaves at least a tick', () => {
+    const s = session();
+    const clip = clipA(s);
+    expect(gestureChange({ kind: 'left', clip }, at(0), context(s))).toEqual({
+      type: 'clip.trim',
+      clipId: 'a',
+      from: 0,
+    });
+    const last = gestureChange({ kind: 'left', clip }, at(50_000), context(s));
+    apply(s, last as Change);
+    expect(clipA(s)).toMatchObject({ start: 19_199, length: 1 });
+  });
+
+  it('trims from the right no further than the end of the audio, when it is known', () => {
+    const s = session();
+    const clip = clipA(s);
+    // The file is 6 s: the clip already ends where it does.
+    expect(gestureChange({ kind: 'right', clip }, at(30_000), context(s, { fileSeconds: 6 }))).toBeUndefined();
+    const change = gestureChange({ kind: 'right', clip }, at(30_000), context(s, { fileSeconds: 10 }));
+    expect(change).toEqual({ type: 'clip.trim', clipId: 'a', to: 10 });
+    apply(s, change as Change);
+    expect(clipA(s)).toMatchObject({ start: 9600, length: 17_280, offset: 1 });
+    // Shorter, to the grid, and at least a tick long.
+    expect(gestureChange({ kind: 'right', clip }, at(14_000), context(s))).toEqual({
+      type: 'clip.trim',
+      clipId: 'a',
+      to: 3.5,
+    });
+    const shortest = gestureChange({ kind: 'right', clip }, at(0), context(s));
+    apply(s, shortest as Change);
+    expect(clipA(s).length).toBe(1);
+  });
+
+  it('fades in and out, keeping the other fade and staying inside the clip', () => {
+    const s = session();
+    apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 0, fadeOut: 480 });
+    const clip = clipA(s);
+    expect(gestureChange({ kind: 'fadeIn', clip }, at(10_500), context(s))).toEqual({
+      type: 'clip.fade',
+      clipId: 'a',
+      fadeIn: 960,
+      fadeOut: 480,
+    });
+    expect(gestureChange({ kind: 'fadeIn', clip }, at(90_000), context(s))).toMatchObject({ fadeIn: 9600 });
+    expect(gestureChange({ kind: 'fadeIn', clip }, at(0), context(s))).toBeUndefined();
+    expect(gestureChange({ kind: 'fadeOut', clip }, at(17_300), context(s))).toEqual({
+      type: 'clip.fade',
+      clipId: 'a',
+      fadeIn: 0,
+      fadeOut: 1920,
+    });
+  });
+
+  it('changes gain by dragging up and down, finely with Shift, within the limits', () => {
+    const s = session();
+    const clip = clipA(s);
+    const gain: Gesture = { kind: 'gain', clip, downY: 100 };
+    expect(gestureChange(gain, at(0, 0, 80), context(s))).toEqual({ type: 'clip.gain', clipId: 'a', gain: 5 });
+    expect(gestureChange(gain, at(0, 0, 80, true), context(s))).toEqual({ type: 'clip.gain', clipId: 'a', gain: 1 });
+    expect(gestureChange(gain, at(0, 0, 114), context(s))).toEqual({ type: 'clip.gain', clipId: 'a', gain: -3.5 });
+    expect(gestureChange(gain, at(0, 0, -10_000), context(s))).toMatchObject({ gain: 24 });
+    expect(gestureChange(gain, at(0, 0, 10_000), context(s))).toMatchObject({ gain: -96 });
+    expect(gestureChange(gain, at(0, 0, 100), context(s))).toBeUndefined();
+  });
+
+  it('makes changes the session takes, each with an exact inverse', () => {
+    const base = session();
+    const clip = clipA(base);
+    const changes = [
+      gestureChange({ kind: 'move', clip, grab: 0 }, at(30_000, 1), context(base)),
+      gestureChange({ kind: 'move', clip, grab: 0, copyId: 'c' }, at(30_000, 1), context(base)),
+      gestureChange({ kind: 'left', clip }, at(12_000), context(base)),
+      gestureChange({ kind: 'right', clip }, at(12_000), context(base)),
+      gestureChange({ kind: 'fadeIn', clip }, at(12_000), context(base)),
+      gestureChange({ kind: 'fadeOut', clip }, at(12_000), context(base)),
+      gestureChange({ kind: 'gain', clip, downY: 0 }, at(0, 0, -9), context(base)),
+      duplicateChange(clip, 'd'),
+      splitChange(clip, 12_000, () => 'e'),
+      { type: 'clip.remove', clipId: 'a' } as const,
+    ];
+    for (const change of changes) {
+      if (change === undefined || typeof change === 'string') throw new Error('no change');
+      const s = Session.fromSnapshot(base.snapshot());
+      const result = s.apply({ id: 'x', author: 'm1', change });
+      expect(result.applied, change.type).toBe(true);
+      if (!result.applied) continue;
+      expect(s.apply({ id: 'y', author: 'm1', change: result.inverse }).applied).toBe(true);
+      expect(canonical(s)).toBe(canonical(base));
+    }
+  });
+});
+
+describe('keys', () => {
+  it('duplicates a clip straight after itself', () => {
+    const s = session();
+    expect(duplicateChange(clipA(s), 'd')).toMatchObject({ type: 'clip.add', clip: { id: 'd', start: 19_200 } });
+  });
+
+  it('splits at the playhead only when it is inside the clip', () => {
+    const s = session();
+    expect(splitChange(clipA(s), 12_000.4, () => 'b')).toEqual({
+      type: 'clip.split',
+      clipId: 'a',
+      newClipId: 'b',
+      at: 2400,
+    });
+    expect(splitChange(clipA(s), 9600, () => 'b')).toMatch(/playhead inside/);
+    expect(splitChange(clipA(s), 19_200, () => 'b')).toMatch(/playhead inside/);
+  });
+});
+
+describe('telling the person', () => {
+  it('says an edit had no effect because its target is gone, and says nothing when it changed nothing', () => {
+    expect(describeRejection({ type: 'clip.move', clipId: 'a', trackId: 't1', start: 0 }, 'target-missing')).toBe(
+      'The move had no effect: the clip is no longer there.',
+    );
+    expect(describeRejection({ type: 'clip.gain', clipId: 'a', gain: 1 }, 'target-missing')).toMatch(/no longer there/);
+    expect(describeRejection({ type: 'clip.add', clip: { ...clipA(session()), id: 'n' } }, 'track-missing')).toMatch(
+      /track it was going to is no longer there/,
+    );
+    expect(describeRejection({ type: 'clip.gain', clipId: 'a', gain: 1 }, 'no-change')).toBeUndefined();
+  });
+});
+
+describe('the preview', () => {
+  it('shows one change at a time on a copy, and leaves the session alone', () => {
+    const base = session();
+    const before = canonical(base);
+    const preview = new Preview(base);
+    expect(preview.show({ type: 'clip.move', clipId: 'a', trackId: 't2', start: 0 })).toBeUndefined();
+    expect(preview.session.clips.get('a')).toMatchObject({ trackId: 't2', start: 0 });
+    expect(preview.show({ type: 'clip.gain', clipId: 'a', gain: -3 })).toBeUndefined();
+    expect(preview.session.clips.get('a')).toMatchObject({ trackId: 't1', start: 9600, gain: -3 });
+    preview.show(undefined);
+    expect(canonical(preview.session)).toBe(before);
+    expect(canonical(base)).toBe(before);
+  });
+
+  it('says why a change cannot be shown, and shows nothing for it', () => {
+    const preview = new Preview(session());
+    expect(preview.show({ type: 'clip.gain', clipId: 'gone', gain: -3 })).toBe('target-missing');
+    expect(preview.show({ type: 'clip.gain', clipId: 'a', gain: -3 })).toBeUndefined();
+  });
+});

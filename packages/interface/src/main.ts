@@ -52,6 +52,7 @@ if (juce === undefined) {
     peakWorkerSource,
     snapButton,
     prompts: new PagePrompts(prompt),
+    notice: document.getElementById('notice'),
   });
   document.getElementById('audio-button')?.addEventListener('click', () => shell.toggleAudio());
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-project]'))

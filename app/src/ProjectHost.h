@@ -20,7 +20,7 @@ namespace collabgod
     class BackgroundThread
     {
     public:
-        BackgroundThread();
+        explicit BackgroundThread (const juce::String& threadName = "CollabGod files");
         ~BackgroundThread();
 
         Background background();

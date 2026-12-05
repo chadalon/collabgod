@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Editing clips on the timeline (#32, DAW-2): which part of a clip the pointer is on, the one
+// operation each gesture makes, and the preview a drag shows while it moves. Pure: no DOM,
+// bridge or engine, so the tests run every gesture without a page.
+//
+// Every gesture is one operation (`gestureChange`), made once, when the pointer is let go: one
+// undo step. While it moves, the timeline and the engine show a preview, a copy of the session
+// with that operation applied (`Preview`), never the session itself, so nothing is sent or saved
+// until the gesture ends (engine-projection finding 6).
+
+import {
+  type Change,
+  type Clip,
+  type ClipId,
+  effectiveFades,
+  fileTimeAt,
+  MAX_CLIP_GAIN_DB,
+  MIN_CLIP_GAIN_DB,
+  type NewClip,
+  type RejectReason,
+  Session,
+  type SessionView,
+  secondsToTicks,
+} from '@collabgod/session';
+import { type Camera, rowToY, tickToX } from './timeline/camera';
+
+/** Which part of a clip the pointer is on, and so what dragging it does. */
+export type ClipPart = 'body' | 'left' | 'right' | 'fadeIn' | 'fadeOut' | 'gain';
+
+export interface ClipHit {
+  readonly clipId: ClipId;
+  readonly part: ClipPart;
+}
+
+/** Sizes of the parts of a clip that are handles, in CSS pixels. */
+export const handles = {
+  /** How far from a clip's edge a press trims it. */
+  edge: 6,
+  /** A fade or gain handle: a square this wide at the top of the clip. */
+  size: 8,
+  /** A clip narrower than this has no edges to trim and no gain handle, only a body to move. */
+  minWidthForEdges: 18,
+  minWidthForGain: 40,
+} as const;
+
+/** Where a clip is drawn, in CSS pixels inside the arrangement, as the clip shader places it. */
+export interface ClipBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** Where the fade handles are, from the clip's left edge. */
+  readonly fadeInX: number;
+  readonly fadeOutX: number;
+}
+
+export function clipBox(clip: Clip, row: number, camera: Camera): ClipBox {
+  const x = tickToX(camera, clip.start);
+  const width = Math.max(clip.length / camera.ticksPerPx, 1);
+  const fades = effectiveFades(clip);
+  return {
+    x,
+    y: rowToY(camera, row) + 1,
+    width,
+    height: Math.max(camera.trackHeight - 2, 1),
+    fadeInX: fades.fadeIn / camera.ticksPerPx,
+    fadeOutX: width - fades.fadeOut / camera.ticksPerPx,
+  };
+}
+
+/** The part of a clip at `x`, `y` in a box: handles first, then edges, then the body. */
+export function partAt(box: ClipBox, x: number, y: number): ClipPart | undefined {
+  if (x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height) return undefined;
+  const local = x - box.x;
+  const half = handles.size / 2 + 1;
+  if (y <= box.y + handles.size + 2) {
+    if (Math.abs(local - box.fadeInX) <= half) return 'fadeIn';
+    if (Math.abs(local - box.fadeOutX) <= half) return 'fadeOut';
+    if (box.width >= handles.minWidthForGain && Math.abs(local - box.width / 2) <= half) return 'gain';
+  }
+  if (box.width >= handles.minWidthForEdges) {
+    if (local <= handles.edge) return 'left';
+    if (local >= box.width - handles.edge) return 'right';
+  }
+  return 'body';
+}
+
+/** The clip and its part at `x`, `y` in the arrangement; of clips that overlap, the one drawn on top. */
+export function hitClip(view: SessionView, camera: Camera, x: number, y: number): ClipHit | undefined {
+  const row = Math.floor((y + camera.scrollY) / camera.trackHeight);
+  const trackId = view.trackOrder[row];
+  if (trackId === undefined) return undefined;
+  let hit: ClipHit | undefined;
+  for (const clip of view.clipsOnTrack(trackId)) {
+    const part = partAt(clipBox(clip, row, camera), x, y);
+    if (part !== undefined) hit = { clipId: clip.id, part };
+  }
+  return hit;
+}
+
+/** What the pointer does to a part, as a cursor. */
+export function cursorFor(part: ClipPart | undefined): string {
+  switch (part) {
+    case 'left':
+    case 'right':
+      return 'ew-resize';
+    case 'fadeIn':
+    case 'fadeOut':
+      return 'col-resize';
+    case 'gain':
+      return 'ns-resize';
+    case 'body':
+      return 'grab';
+    default:
+      return 'default';
+  }
+}
+
+// ---------------------------------------------------------------------------- gestures
+
+/** A drag that has begun on a clip, with the clip as it was when it began. */
+export type Gesture =
+  /** Moves the clip; with `copyId`, a copy of it goes there instead (Alt held as it began). */
+  | {
+      readonly kind: 'move';
+      readonly clip: Clip;
+      /** Ticks from the clip's start to where it was grabbed. */
+      readonly grab: number;
+      readonly copyId?: ClipId;
+    }
+  | { readonly kind: 'left' | 'right' | 'fadeIn' | 'fadeOut'; readonly clip: Clip }
+  /** Clip gain, by dragging up and down from `downY`. */
+  | { readonly kind: 'gain'; readonly clip: Clip; readonly downY: number };
+
+export type GestureKind = Gesture['kind'];
+
+/** Where the pointer is now. */
+export interface PointerAt {
+  /** The tick under it, not snapped. */
+  readonly tick: number;
+  /** The track row under it, kept to the tracks there are. */
+  readonly row: number;
+  /** CSS pixels down the arrangement. */
+  readonly y: number;
+  /** Shift: no snapping to the grid, and fine steps for gain. */
+  readonly fine: boolean;
+}
+
+export interface GestureContext {
+  readonly view: SessionView;
+  /** A tick on the grid on screen, or a whole tick when `free`. */
+  readonly snap: (tick: number, free: boolean) => number;
+  /** How long the clip's file is in seconds, if known: a right edge stops at the end of the audio. */
+  readonly fileSeconds?: number;
+}
+
+/** Decibels of clip gain per CSS pixel dragged, and with Shift held. */
+export const GAIN_DB_PER_PX = 0.25;
+export const FINE_GAIN_DB_PER_PX = 0.05;
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+/** The one operation a gesture makes with the pointer here, or undefined if it changes nothing. */
+export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureContext): Change | undefined {
+  const { clip } = gesture;
+  const tempo = context.view.timeline.tempo;
+  const end = clip.start + clip.length;
+  const snap = (tick: number): number => context.snap(tick, at.fine);
+
+  switch (gesture.kind) {
+    case 'move': {
+      const trackId = context.view.trackOrder[clamp(at.row, 0, context.view.trackOrder.length - 1)];
+      if (trackId === undefined) return undefined;
+      const start = Math.max(0, snap(at.tick - gesture.grab));
+      if (gesture.copyId !== undefined)
+        return { type: 'clip.add', clip: { ...newClipOf(clip, gesture.copyId), trackId, start } };
+      if (start === clip.start && trackId === clip.trackId) return undefined;
+      return { type: 'clip.move', clipId: clip.id, trackId, start };
+    }
+    case 'left': {
+      // Not before the start of the file or of the timeline, and leaving at least a tick.
+      const lowest = Math.max(0, Math.ceil(clip.start - secondsToTicks(clip.offset, tempo) - 1e-9));
+      const edge = clamp(snap(at.tick), lowest, end - 1);
+      if (edge === clip.start) return undefined;
+      return { type: 'clip.trim', clipId: clip.id, from: Math.max(0, fileTimeAt(clip, edge, tempo)) };
+    }
+    case 'right': {
+      const audioEnd =
+        context.fileSeconds === undefined
+          ? Number.POSITIVE_INFINITY
+          : clip.start + Math.floor(secondsToTicks(context.fileSeconds - clip.offset, tempo) + 1e-9);
+      const edge = clamp(snap(at.tick), clip.start + 1, Math.max(clip.start + 1, audioEnd));
+      if (edge === end) return undefined;
+      return { type: 'clip.trim', clipId: clip.id, to: fileTimeAt(clip, edge, tempo) };
+    }
+    case 'fadeIn': {
+      const fadeIn = clamp(snap(at.tick) - clip.start, 0, clip.length);
+      if (fadeIn === clip.fadeIn) return undefined;
+      return { type: 'clip.fade', clipId: clip.id, fadeIn, fadeOut: clip.fadeOut };
+    }
+    case 'fadeOut': {
+      const fadeOut = clamp(end - snap(at.tick), 0, clip.length);
+      if (fadeOut === clip.fadeOut) return undefined;
+      return { type: 'clip.fade', clipId: clip.id, fadeIn: clip.fadeIn, fadeOut };
+    }
+    case 'gain': {
+      const step = at.fine ? FINE_GAIN_DB_PER_PX : GAIN_DB_PER_PX;
+      const gain = clamp(
+        Math.round((clip.gain + (gesture.downY - at.y) * step) * 10) / 10,
+        MIN_CLIP_GAIN_DB,
+        MAX_CLIP_GAIN_DB,
+      );
+      if (gain === clip.gain) return undefined;
+      return { type: 'clip.gain', clipId: clip.id, gain };
+    }
+  }
+}
+
+/** A clip's values as a new clip with another id: what a duplicate adds. Only the fields `clip.add` takes. */
+export function newClipOf(clip: Clip, id: ClipId): NewClip {
+  return {
+    id,
+    trackId: clip.trackId,
+    start: clip.start,
+    length: clip.length,
+    offset: clip.offset,
+    gain: clip.gain,
+    fadeIn: clip.fadeIn,
+    fadeOut: clip.fadeOut,
+    sample: clip.sample,
+  };
+}
+
+/** A copy of `clip` straight after it on its track. */
+export function duplicateChange(clip: Clip, id: ClipId): Change {
+  return { type: 'clip.add', clip: { ...newClipOf(clip, id), start: clip.start + clip.length } };
+}
+
+/**
+ * `clip` cut in two at `tick` on the timeline, the right part a new clip with an id from
+ * `newId`, or why it cannot be: the tick is not inside it.
+ */
+export function splitChange(clip: Clip, tick: number, newId: () => ClipId): Change | string {
+  const at = Math.round(tick) - clip.start;
+  if (at <= 0 || at >= clip.length) return 'Put the playhead inside the clip to split it there.';
+  return { type: 'clip.split', clipId: clip.id, newClipId: newId(), at };
+}
+
+/** A few words on what a gesture is doing, for the status line while it moves. */
+export function describeGesture(gesture: Gesture, change: Change | undefined, tempo: number): string {
+  const seconds = (ticks: number): string => `${((ticks * 60) / (tempo * 960)).toFixed(2)} s`;
+  switch (gesture.kind) {
+    case 'move':
+      return gesture.copyId === undefined ? 'Moving' : 'Copying';
+    case 'left':
+      return 'Trimming the start';
+    case 'right':
+      return 'Trimming the end';
+    case 'fadeIn':
+      return `Fade in ${seconds(change?.type === 'clip.fade' ? change.fadeIn : gesture.clip.fadeIn)}`;
+    case 'fadeOut':
+      return `Fade out ${seconds(change?.type === 'clip.fade' ? change.fadeOut : gesture.clip.fadeOut)}`;
+    case 'gain': {
+      const gain = change?.type === 'clip.gain' ? change.gain : gesture.clip.gain;
+      return `Gain ${gain > 0 ? '+' : ''}${gain.toFixed(1)} dB`;
+    }
+  }
+}
+
+/**
+ * What to tell the person when their edit had no effect, or undefined when there is nothing
+ * worth saying (it asked for what was already there). The commonest cause is that someone,
+ * or an undo, removed what it edited while they were making it (session-model finding 4).
+ */
+export function describeRejection(change: Change, reason: RejectReason): string | undefined {
+  const what = actionOf(change);
+  switch (reason) {
+    case 'no-change':
+      return undefined;
+    case 'target-missing':
+      return `The ${what} had no effect: the ${change.type.startsWith('track.') ? 'track' : 'clip'} is no longer there.`;
+    case 'track-missing':
+      return `The ${what} had no effect: the track it was going to is no longer there.`;
+    case 'out-of-range':
+      return `The ${what} had no effect: the clip has changed, and it no longer fits.`;
+    case 'id-exists':
+      return `The ${what} had no effect: something with the same id is already there.`;
+    case 'guard-failed':
+      return `The ${what} had no effect: someone else changed it first.`;
+    case 'invalid':
+      return `The ${what} had no effect: it was not a valid edit.`;
+  }
+}
+
+function actionOf(change: Change): string {
+  switch (change.type) {
+    case 'clip.add':
+      return 'new clip';
+    case 'clip.move':
+      return 'move';
+    case 'clip.trim':
+      return 'trim';
+    case 'clip.split':
+      return 'split';
+    case 'clip.remove':
+      return 'delete';
+    case 'clip.gain':
+      return 'gain change';
+    case 'clip.fade':
+      return 'fade';
+    case 'track.add':
+      return 'new track';
+    default:
+      return 'edit';
+  }
+}
+
+// ---------------------------------------------------------------------------- the preview
+
+/**
+ * A copy of the session with one gesture's operation applied, for the timeline and the engine
+ * to show while the gesture moves. Each new position takes the last one back with its exact
+ * inverse and applies the new one, so a move costs one operation's work, not a copy of the
+ * session. The copy is made once, when the gesture begins, and thrown away when it ends; the
+ * session itself only ever gets the final operation.
+ */
+export class Preview {
+  readonly session: Session;
+  private undo: Change | undefined;
+  private next = 0;
+
+  constructor(base: SessionView) {
+    this.session = Session.fromSnapshot(base.snapshot());
+  }
+
+  /** Shows `change` in place of whatever was shown. Returns why it had no effect, if it had none. */
+  show(change: Change | undefined): RejectReason | undefined {
+    if (this.undo !== undefined) {
+      const back = this.apply(this.undo);
+      this.undo = undefined;
+      // An inverse that does not apply is a bug in the session model, never the person's.
+      if (!back.applied) throw new Error(`the preview could not take its last change back: ${back.reason}`);
+    }
+    if (change === undefined) return undefined;
+    const result = this.apply(change);
+    if (!result.applied) return result.reason;
+    this.undo = result.inverse;
+    return undefined;
+  }
+
+  private apply(change: Change): ReturnType<Session['apply']> {
+    this.next += 1;
+    return this.session.apply({ id: `preview:${this.next}`, author: 'preview', change });
+  }
+}

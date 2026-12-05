@@ -1,0 +1,50 @@
+{
+  "about": "Expected hashes of the files beside this one, from the sample-index spike's hashFile, which ADR-0008 is based on. The app must give the same: CollabGod --sample-test checks it.",
+  "files": [
+    {
+      "file": "not-audio.txt",
+      "fileHash": "3cd30a56facda19fba44bd0b1b358d1b0668ada02b7e5b1f64ec56890db2222d",
+      "audioHash": ""
+    },
+    {
+      "file": "tone-16-sowt.aif",
+      "fileHash": "db989610ca1bda87812ffac1a5479863fa18cfd57704c276fa6ad2bdc1fa8fb7",
+      "audioHash": "7915a38fc17c79a6bffb4743b9aa4cab51ae2ea5aa896f6029311d9f93ae18c9"
+    },
+    {
+      "file": "tone-16-tagged.wav",
+      "fileHash": "80ae7c170edf596d89b3923bf4ad3d0cb90133c386c8a1665ccc34696a53924e",
+      "audioHash": "7915a38fc17c79a6bffb4743b9aa4cab51ae2ea5aa896f6029311d9f93ae18c9"
+    },
+    {
+      "file": "tone-16.aiff",
+      "fileHash": "986e9e8bcf313b5eac4c7de89391822c7f4cdffde3088e3106d4ac7f6bf2eb41",
+      "audioHash": "7915a38fc17c79a6bffb4743b9aa4cab51ae2ea5aa896f6029311d9f93ae18c9"
+    },
+    {
+      "file": "tone-16.wav",
+      "fileHash": "1ba2ac6d42a902d84245eb9a6ec3716ae96825f7771f7f92e3baae80969227bd",
+      "audioHash": "7915a38fc17c79a6bffb4743b9aa4cab51ae2ea5aa896f6029311d9f93ae18c9"
+    },
+    {
+      "file": "tone-24-stereo.aiff",
+      "fileHash": "704d3e8c77791b13bf9f2144ce241f6043f549f378d5c67535512eb5babe0797",
+      "audioHash": "3735a66d717ab4fa7f6dd9c247941e4a65f602a4e785c57147a0ad5be15f324f"
+    },
+    {
+      "file": "tone-24-stereo.wav",
+      "fileHash": "eb0aaea0d69e4886b99699b12280a599d9db51e3f977b1590e7908252bc11657",
+      "audioHash": "3735a66d717ab4fa7f6dd9c247941e4a65f602a4e785c57147a0ad5be15f324f"
+    },
+    {
+      "file": "tone-8.wav",
+      "fileHash": "7d6a24b7e257036b7c67dfe5e77175de369eda59a2ccc5ccccda19920397399c",
+      "audioHash": "852af8e4a4677dfd94c70488b370f1fccf5194f977d433915342af7ce0b155f3"
+    },
+    {
+      "file": "tone-float.wav",
+      "fileHash": "786656c0e54a624039411961dcede0e9a7c86eb390d1192118b7e0a832001cef",
+      "audioHash": "4ab91927afbfe7a5831af5361bd288c26f16a91ebbd3608f4428bfc3a5554f20"
+    }
+  ]
+}

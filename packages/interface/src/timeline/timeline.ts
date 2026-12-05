@@ -4,7 +4,8 @@
 // playhead, drawn on the GPU, with pan, zoom and snapping to the grid.
 //
 // It draws a `SessionView` and never changes it: every change to a session is an
-// operation, made elsewhere (#32). The session model has no feed of what changed yet
+// operation, made by the clip editor (#32, `ArrangementInput`), which the main button's
+// presses in the arrangement go to. The session model has no feed of what changed yet
 // (ADR-0014), so whoever applies operations calls `sessionChanged`, and the clips are
 // laid out again before the next frame; pan and zoom alone lay out nothing.
 //
@@ -14,6 +15,7 @@
 //   Alt+wheel                    zoom track height about the pointer
 //   middle-button drag           pan
 //   click or drag on the ruler   place the playhead, on the grid unless Shift is held
+//   main button in the arrangement   to the clip editor, if one is set (`setInput`)
 // Snapping is on unless turned off (`setSnap`).
 
 import { Session, type SessionView } from '@collabgod/session';
@@ -41,6 +43,7 @@ import {
   type FrameLayout,
   layoutClips,
   layoutFrame,
+  type FrameMark,
   type Size,
 } from './layout';
 import { OverflowGuard } from './overflow';
@@ -51,6 +54,32 @@ import { TimelineRenderer } from './renderer';
 export interface TimelineOptions {
   readonly peaks: PeakSource;
   readonly report: (level: 'info' | 'warning' | 'error', message: string) => void;
+}
+
+/** What the main button does in the arrangement: x and y are CSS pixels inside it. */
+export interface ArrangementInput {
+  /** True if it takes the pointer until it is let go. */
+  down(x: number, y: number, mods: { shift: boolean; alt: boolean }): boolean;
+  move(x: number, y: number, mods: { shift: boolean; alt: boolean }): void;
+  up(x: number, y: number, mods: { shift: boolean; alt: boolean }): void;
+  /** The pointer was lost; true if that ended something. */
+  cancel(): boolean;
+  cursorAt(x: number, y: number): string;
+  /** What to draw over the clips this frame. */
+  marks(): readonly FrameMark[];
+}
+
+/** A point in the canvas, as the arrangement sees it. */
+export interface ArrangementPoint {
+  /** CSS pixels inside the arrangement. */
+  readonly x: number;
+  readonly y: number;
+  /** Whether it is in the arrangement, not on the ruler or the track headers. */
+  readonly inside: boolean;
+  /** The tick under it, not snapped. */
+  readonly tick: number;
+  /** The track there, if there is one. */
+  readonly trackId: string | undefined;
 }
 
 export interface TimelineStats {
@@ -83,7 +112,9 @@ export class Timeline implements Painter {
   private playheadTick = 0;
   private snapping = true;
   private lastDrawMs = 0;
-  private drag: { pointerId: number; kind: 'pan' | 'playhead'; x: number; y: number } | undefined;
+  private drag: { pointerId: number; kind: 'pan' | 'playhead' | 'input'; x: number; y: number } | undefined;
+  private input: ArrangementInput | undefined;
+  private canvas: HTMLCanvasElement | undefined;
 
   constructor(
     gl: WebGL2RenderingContext,
@@ -143,6 +174,28 @@ export class Timeline implements Painter {
   /** `tick` on the grid on screen, or to a whole tick with snapping off: what a drag lands on. */
   snapTick(tick: number, force?: boolean): number {
     return snapTick(tick, this.view.timeline.timeSignature, this.cameraNow().ticksPerPx, force ?? this.snapping);
+  }
+
+  /** Where `offsetX`, `offsetY` in the canvas is in the arrangement. */
+  pointAt(offsetX: number, offsetY: number): ArrangementPoint {
+    const area = arrangementArea(this.size);
+    const camera = this.cameraNow();
+    const x = offsetX - area.x;
+    const y = offsetY - area.y;
+    const inside = x >= 0 && y >= 0 && x <= area.width && y <= area.height;
+    const row = Math.floor((y + camera.scrollY) / camera.trackHeight);
+    return {
+      x,
+      y,
+      inside,
+      tick: Math.max(0, xToTick(camera, x)),
+      trackId: inside ? this.view.trackOrder[row] : undefined,
+    };
+  }
+
+  /** Where the main button's presses in the arrangement go. */
+  setInput(input: ArrangementInput | undefined): void {
+    this.input = input;
   }
 
   /** Where the view is now. */
@@ -246,6 +299,7 @@ export class Timeline implements Painter {
         tracks: this.clipLayout?.tracks ?? [],
         playheadTick: this.playheadTick,
         status: this.status,
+        marks: this.input?.marks() ?? [],
       },
       (text, font) => this.atlas.get(text, font),
       this.frame,
@@ -339,13 +393,23 @@ export class Timeline implements Painter {
   /** Listens to the canvas for pan, zoom and playhead placement. */
   attach(canvas: HTMLCanvasElement): void {
     canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
+    this.canvas = canvas;
     canvas.addEventListener('pointerdown', (e) => this.pointerDown(e, canvas));
     canvas.addEventListener('pointermove', (e) => this.pointerMove(e));
-    const end = (e: PointerEvent): void => {
-      if (this.drag?.pointerId === e.pointerId) this.drag = undefined;
-    };
-    canvas.addEventListener('pointerup', end);
-    canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('pointerup', (e) => {
+      if (this.drag?.pointerId !== e.pointerId) return;
+      if (this.drag.kind === 'input') {
+        const at = this.pointAt(e.offsetX, e.offsetY);
+        this.input?.up(at.x, at.y, mods(e));
+      }
+      this.drag = undefined;
+      this.hover(e);
+    });
+    canvas.addEventListener('pointercancel', (e) => {
+      if (this.drag?.pointerId !== e.pointerId) return;
+      if (this.drag.kind === 'input') this.input?.cancel();
+      this.drag = undefined;
+    });
     // A middle click would otherwise start the browser's autoscroll on some platforms.
     canvas.addEventListener('auxclick', (e) => e.preventDefault());
   }
@@ -375,6 +439,10 @@ export class Timeline implements Painter {
     } else if (e.button === 0 && e.offsetY < metrics.rulerHeight && e.offsetX >= area.x) {
       this.drag = { pointerId: e.pointerId, kind: 'playhead', x: e.offsetX, y: e.offsetY };
       this.placePlayhead(e);
+    } else if (e.button === 0 && this.input !== undefined && this.pointAt(e.offsetX, e.offsetY).inside) {
+      const at = this.pointAt(e.offsetX, e.offsetY);
+      if (!this.input.down(at.x, at.y, mods(e))) return;
+      this.drag = { pointerId: e.pointerId, kind: 'input', x: e.offsetX, y: e.offsetY };
     } else {
       return;
     }
@@ -383,8 +451,16 @@ export class Timeline implements Painter {
 
   private pointerMove(e: PointerEvent): void {
     const drag = this.drag;
-    if (drag?.pointerId !== e.pointerId) return;
-    if (drag.kind === 'pan') {
+    if (drag === undefined) {
+      this.hover(e);
+      return;
+    }
+    if (drag.pointerId !== e.pointerId) return;
+    if (drag.kind === 'input') {
+      const at = this.pointAt(e.offsetX, e.offsetY);
+      this.input?.move(at.x, at.y, mods(e));
+      this.hover(e);
+    } else if (drag.kind === 'pan') {
       this.camera = pan(this.cameraNow(), e.offsetX - drag.x, e.offsetY - drag.y, this.bounds());
       drag.x = e.offsetX;
       drag.y = e.offsetY;
@@ -393,11 +469,27 @@ export class Timeline implements Painter {
     }
   }
 
+  /** The cursor shows what a press would do here. */
+  private hover(e: PointerEvent): void {
+    const canvas = this.canvas;
+    if (canvas === undefined) return;
+    const at = this.pointAt(e.offsetX, e.offsetY);
+    const cursor =
+      this.input !== undefined && (at.inside || this.drag?.kind === 'input')
+        ? this.input.cursorAt(at.x, at.y)
+        : 'default';
+    if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
+  }
+
   private placePlayhead(e: PointerEvent): void {
     const area = arrangementArea(this.size);
     const tick = xToTick(this.cameraNow(), e.offsetX - area.x);
     this.setPlayhead(this.snapTick(tick, this.snapping && !e.shiftKey));
   }
+}
+
+function mods(e: PointerEvent): { shift: boolean; alt: boolean } {
+  return { shift: e.shiftKey, alt: e.altKey };
 }
 
 function sameCamera(a: Camera, b: Camera | undefined): boolean {

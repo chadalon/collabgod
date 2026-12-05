@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The clip editor (#32): a press selects, a drag shows a preview while it moves and makes
+// one operation when it ends, Escape makes none, and the keys edit the selected clip.
+
+import { type Change, type Clip, type ClipId, canonical, Session, type SessionView } from '@collabgod/session';
+import { describe, expect, it } from 'vitest';
+import { ClipEditor, type ClipEditorHost } from '../src/clipEditor';
+import { describeRejection } from '../src/editing';
+import type { Camera } from '../src/timeline/camera';
+import { sample } from './engineHelpers';
+
+const camera: Camera = { originTick: 0, ticksPerPx: 10, scrollY: 0, trackHeight: 72 };
+const none = { shift: false, alt: false };
+
+/** A project of two tracks and clip `a` from tick 9600 to 19200 on the first, edited as the controller does. */
+function setup() {
+  const session = Session.empty('p');
+  let ops = 0;
+  const apply = (change: Change): ReturnType<Session['apply']> => {
+    ops += 1;
+    return session.apply({ id: `op:${ops}`, author: 'm1', change });
+  };
+  apply({ type: 'track.add', track: { id: 't1', name: 'One', position: 'i' } });
+  apply({ type: 'track.add', track: { id: 't2', name: 'Two', position: 'r' } });
+  apply({
+    type: 'clip.add',
+    clip: {
+      id: 'a',
+      trackId: 't1',
+      start: 9600,
+      length: 9600,
+      offset: 0,
+      gain: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+      sample: sample(1),
+    },
+  });
+  const submitted: Change[] = [];
+  const shown: (SessionView | undefined)[] = [];
+  const notices: string[] = [];
+  let ids = 0;
+  let playhead = 0;
+  const host: ClipEditorHost = {
+    view: session,
+    camera: () => camera,
+    snap: (tick, free) => (free ? Math.round(tick) : Math.round(tick / 960) * 960),
+    playhead: () => playhead,
+    fileSeconds: () => undefined,
+    newClipId: (): ClipId => `new${++ids}`,
+    submit: (change) => {
+      submitted.push(change);
+      const result = apply(change);
+      if (!result.applied) {
+        const text = describeRejection(change, result.reason);
+        if (text !== undefined) notices.push(text);
+      }
+      return Promise.resolve(result.applied);
+    },
+    showPreview: (view) => void shown.push(view),
+    notice: (text) => void notices.push(text),
+    redraw: () => undefined,
+  };
+  const editor = new ClipEditor(host);
+  return {
+    session,
+    apply,
+    editor,
+    submitted,
+    shown,
+    notices,
+    setPlayhead: (tick: number) => (playhead = tick),
+    clip: (id: string): Clip | undefined => session.clips.get(id),
+  };
+}
+
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('the clip editor', () => {
+  it('selects a clip on a press, and nothing on a press elsewhere', () => {
+    const { editor, submitted } = setup();
+    expect(editor.down(1200, 36, none)).toBe(true);
+    editor.up(1201, 37, none);
+    expect(editor.selected?.id).toBe('a');
+    expect(submitted).toEqual([]);
+    expect(editor.marks().length).toBeGreaterThan(4);
+    expect(editor.down(100, 36, none)).toBe(false);
+    expect(editor.selected).toBeUndefined();
+    expect(editor.marks()).toEqual([]);
+  });
+
+  it('shows a drag on a preview while it moves, and makes one operation when it ends', async () => {
+    const { editor, session, submitted, shown, clip } = setup();
+    const before = canonical(session);
+    editor.down(1200, 36, none);
+    for (let x = 1210; x <= 1500; x += 10) editor.move(x, 36 + (x - 1200) / 3, none);
+    expect(editor.dragging).toBe(true);
+    expect(editor.status).toBe('Moving');
+    // The session is untouched while the drag moves; the preview has the clip where it is dragged.
+    expect(canonical(session)).toBe(before);
+    expect(editor.preview?.clips.get('a')).toMatchObject({ trackId: 't2', start: 12_480 });
+    expect(shown.every((view) => view === editor.preview)).toBe(true);
+
+    editor.up(1500, 136, none);
+    expect(submitted).toEqual([{ type: 'clip.move', clipId: 'a', trackId: 't2', start: 12_480 }]);
+    expect(clip('a')).toMatchObject({ trackId: 't2', start: 12_480 });
+    await settle();
+    expect(editor.preview).toBeUndefined();
+    expect(shown.at(-1)).toBeUndefined();
+    expect(editor.status).toBeUndefined();
+  });
+
+  it('copies with Alt, and selects the copy', async () => {
+    const { editor, submitted, clip } = setup();
+    editor.down(1200, 36, { shift: false, alt: true });
+    editor.move(1600, 36, none);
+    editor.up(1600, 36, none);
+    expect(submitted).toEqual([
+      expect.objectContaining({ type: 'clip.add', clip: expect.objectContaining({ id: 'new1', start: 13_440 }) }),
+    ]);
+    expect(clip('a')?.start).toBe(9600);
+    await settle();
+    expect(editor.selected?.id).toBe('new1');
+  });
+
+  it('trims, fades and changes gain through its handles, one operation each', () => {
+    const { editor, submitted, clip } = setup();
+    // The left edge, 2 pixels in.
+    editor.down(962, 36, none);
+    editor.move(1060, 36, none);
+    editor.up(1060, 36, none);
+    expect(clip('a')).toMatchObject({ start: 10_560, length: 8640, offset: 0.5 });
+    // The gain handle, top centre, dragged up 20 pixels.
+    const centre = 1056 + 432;
+    editor.down(centre, 4, none);
+    editor.move(centre, -16, none);
+    expect(editor.status).toBe('Gain +5.0 dB');
+    editor.up(centre, -16, none);
+    expect(clip('a')?.gain).toBe(5);
+    // The fade-in handle, top left.
+    editor.down(1057, 4, none);
+    editor.move(1150, 4, none);
+    editor.up(1150, 4, none);
+    expect(clip('a')?.fadeIn).toBe(960);
+    expect(submitted.map((c) => c.type)).toEqual(['clip.trim', 'clip.gain', 'clip.fade']);
+  });
+
+  it('makes nothing when a drag is cancelled, or never moved past the threshold', () => {
+    const { editor, session, submitted, shown } = setup();
+    const before = canonical(session);
+    editor.down(1200, 36, none);
+    editor.move(1201, 37, none);
+    editor.up(1201, 37, none);
+    editor.down(1200, 36, none);
+    editor.move(1700, 36, none);
+    expect(editor.cancel()).toBe(true);
+    expect(editor.cancel()).toBe(false);
+    editor.up(1700, 36, none);
+    expect(submitted).toEqual([]);
+    expect(canonical(session)).toBe(before);
+    expect(shown.at(-1)).toBeUndefined();
+  });
+
+  it('shows a drag on the project as it changes, and tells the person when the clip went meanwhile', () => {
+    const { editor, apply, submitted, notices } = setup();
+    editor.down(1200, 36, none);
+    editor.move(1300, 36, none);
+    // Someone else's edit arrives mid-drag.
+    apply({ type: 'clip.gain', clipId: 'a', gain: -6 });
+    editor.projectChanged();
+    expect(editor.preview?.clips.get('a')).toMatchObject({ gain: -6, start: 10_560 });
+    // Then the clip is removed.
+    apply({ type: 'clip.remove', clipId: 'a' });
+    editor.projectChanged();
+    editor.move(1400, 36, none);
+    expect(editor.preview?.clips.has('a')).toBe(false);
+    editor.up(1400, 36, none);
+    expect(submitted).toHaveLength(1);
+    expect(notices).toEqual(['The move had no effect: the clip is no longer there.']);
+  });
+
+  it('deletes, duplicates and splits the selected clip from the keyboard', async () => {
+    const { editor, submitted, notices, clip, setPlayhead } = setup();
+    expect(editor.deleteSelected()).toBe(false);
+    editor.select('a');
+    setPlayhead(0);
+    expect(editor.splitSelected()).toBe(true);
+    expect(notices).toEqual(['Put the playhead inside the clip to split it there.']);
+    setPlayhead(12_000);
+    editor.splitSelected();
+    expect(clip('a')?.length).toBe(2400);
+    expect(clip('new1')).toMatchObject({ start: 12_000, length: 7200 });
+    editor.duplicateSelected();
+    await settle();
+    expect(clip('new2')).toMatchObject({ start: 12_000, length: 2400 });
+    expect(editor.selected?.id).toBe('new2');
+    editor.deleteSelected();
+    expect(clip('new2')).toBeUndefined();
+    expect(editor.selected).toBeUndefined();
+    expect(submitted.map((c) => c.type)).toEqual(['clip.split', 'clip.add', 'clip.remove']);
+  });
+
+  it('shows where dragged files would land', () => {
+    const { editor } = setup();
+    editor.setDropHint({ x: 500, y: 100 });
+    expect(editor.marks()).toEqual([
+      expect.objectContaining({ y: 72, height: 72 }),
+      expect.objectContaining({ x: 479, y: 72, width: 2 }),
+    ]);
+    editor.setDropHint({ x: 500, y: 1000 });
+    expect(editor.marks()).toEqual([]);
+    editor.setDropHint(undefined);
+    expect(editor.marks()).toEqual([]);
+  });
+
+  it('gives the cursor for what a press would do', () => {
+    const { editor } = setup();
+    expect(editor.cursorAt(1200, 36)).toBe('grab');
+    expect(editor.cursorAt(962, 36)).toBe('ew-resize');
+    expect(editor.cursorAt(1440, 4)).toBe('ns-resize');
+    expect(editor.cursorAt(100, 36)).toBe('default');
+    editor.down(1200, 36, none);
+    editor.move(1300, 36, none);
+    expect(editor.cursorAt(5000, 500)).toBe('grabbing');
+  });
+});

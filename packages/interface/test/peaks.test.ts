@@ -5,7 +5,14 @@
 
 import { describe, expect, it } from 'vitest';
 import { GeneratedSamples, generateAudio, generatedKinds, madeUpHash, random } from '../src/timeline/generated';
-import { generatedSource, noLocalSamples, PeakCache, type PeakSource } from '../src/timeline/peakCache';
+import {
+  appSource,
+  generatedSource,
+  type Level0Peaks,
+  noLocalSamples,
+  PeakCache,
+  type PeakSource,
+} from '../src/timeline/peakCache';
 import {
   buildPeaks,
   dequantise,
@@ -14,10 +21,12 @@ import {
   levelStart,
   peakAt,
   type PeakPyramid,
+  pyramidFromLevel0,
   quantiseHigh,
   quantiseLow,
 } from '../src/timeline/peaks';
 import {
+  fromBase64,
   handlePeakRequest,
   InlinePeakComputer,
   type PeakJob,
@@ -97,6 +106,16 @@ describe('the pyramid', () => {
     expect(p.data[1]! - p.data[0]!).toBeLessThanOrEqual(1);
   });
 
+  it('builds the same pyramid from the finest level, as the app reads it, as from the audio', () => {
+    const channels = [signal(5000, 3), signal(5000, 4)];
+    const whole = buildPeaks(channels, rate, 64);
+    const level0 = whole.data.slice(0, whole.counts[0]! * 2);
+    const built = pyramidFromLevel0(level0, rate, 5000, 64);
+    expect(built.counts).toEqual(whole.counts);
+    expect([...built.data]).toEqual([...whole.data]);
+    expect(() => pyramidFromLevel0(level0.slice(2), rate, 5000, 64)).toThrow();
+  });
+
   it('refuses a rate or bucket that makes no sense', () => {
     expect(() => buildPeaks([signal(10)], 0)).toThrow();
     expect(() => buildPeaks([signal(10)], rate, 0)).toThrow();
@@ -158,6 +177,24 @@ describe('the peak worker', () => {
     const generated = handlePeakRequest({ id: 4, job: { kind: 'generated', spec } });
     expect(generated.ok && generated.pyramid.frames).toBe(16000);
     expect(generated.ok && generated.ms >= 0).toBe(true);
+  });
+
+  it("builds peaks from the app's finest level, sent as base64", () => {
+    const whole = buildPeaks([signal(3000)], rate, 256);
+    const level0 = whole.data.slice(0, whole.counts[0]! * 2);
+    const base64 = btoa(String.fromCharCode(...level0));
+    expect([...fromBase64(base64)]).toEqual([...level0]);
+    const answer = handlePeakRequest({
+      id: 6,
+      job: { kind: 'level0', base64, sampleRate: rate, frames: 3000, framesPerPeak: 256 },
+    });
+    expect(answer.ok && [...answer.pyramid.data]).toEqual([...whole.data]);
+    expect(
+      handlePeakRequest({
+        id: 7,
+        job: { kind: 'level0', base64: 'AAAA', sampleRate: rate, frames: 3000, framesPerPeak: 256 },
+      }),
+    ).toMatchObject({ ok: false });
   });
 
   it('answers a bad job with the reason instead of throwing', () => {
@@ -391,6 +428,32 @@ describe('the peak cache', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(cache.get(made).kind).toBe('ready');
     expect(cache.get(ref(1)).kind).toBe('missing');
+  });
+});
+
+describe("the app's samples", () => {
+  it('reads the file behind a sample on this machine, and finds nothing for one that is not here', async () => {
+    const whole = buildPeaks([signal(2000)], rate, 256);
+    const read: string[] = [];
+    const source = appSource(
+      (sample) => (sample.fileHash === 'a'.repeat(64) ? '/music/kick.wav' : undefined),
+      (path, framesPerPeak): Promise<Level0Peaks> => {
+        read.push(`${path} ${framesPerPeak}`);
+        const level0 = whole.data.slice(0, whole.counts[0]! * 2);
+        return Promise.resolve({
+          sampleRate: rate,
+          frames: 2000,
+          framesPerPeak,
+          peaks: btoa(String.fromCharCode(...level0)),
+        });
+      },
+      new InlinePeakComputer(),
+    );
+    const pyramid = await source.load({ fileHash: 'a'.repeat(64), name: 'kick.wav' });
+    expect(pyramid?.frames).toBe(2000);
+    expect([...(pyramid?.data ?? [])]).toEqual([...whole.data]);
+    expect(read).toEqual(['/music/kick.wav 256']);
+    expect(await source.load({ fileHash: 'b'.repeat(64), name: 'snare.wav' })).toBeNull();
   });
 });
 

@@ -4,6 +4,7 @@
 #include "WebUi.h"
 #include "Log.h"
 #include "WebViewBackground.h"
+#include "WebViewDrop.h"
 
 namespace collabgod
 {
@@ -21,6 +22,26 @@ namespace collabgod
         beforeCreatingWebView (juce::Colour (bridge::backgroundArgb));
         browser = std::make_unique<juce::WebBrowserComponent> (makeOptions());
         matchWebViewBackground (*browser, juce::Colour (bridge::backgroundArgb));
+        takeFileDrops (*browser,
+                       [this] (const juce::StringArray& paths, juce::Point<float> where)
+                       {
+                           bridge::FilesDropped dropped;
+                           for (const auto& path : paths)
+                               dropped.paths.push_back (path);
+                           dropped.x = where.x;
+                           dropped.y = where.y;
+                           bridge::emitFilesDropped (*browser, dropped);
+                       });
+        // After the answer to the call that asked, as a drop's event would come.
+        host.onFilesDropped = [this, open = pageOpen] (const bridge::FilesDropped& dropped)
+        {
+            juce::MessageManager::callAsync (
+                [this, open, dropped]
+                {
+                    if (*open)
+                        bridge::emitFilesDropped (*browser, dropped);
+                });
+        };
         addAndMakeVisible (*browser);
         browser->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
 
@@ -42,8 +63,10 @@ namespace collabgod
     WebUi::~WebUi()
     {
         *pageOpen = false;
+        takeFileDrops (*browser, nullptr);
         host.onAudioChanged = nullptr;
         host.onCloseRequested = nullptr;
+        host.onFilesDropped = nullptr;
         stopTimer();
         vblank.reset();
     }

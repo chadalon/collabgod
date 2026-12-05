@@ -113,6 +113,42 @@ export function memoryProjects(emitClose: () => void, options: { keepNoBackup?: 
 }
 
 /** A fake app that pushes a frame every few milliseconds while delivery is push, and carries out probes. */
+/** The tone `--bridge-check` writes, and its import dialog picks. */
+const hash = (n: number): string => n.toString(16).padStart(64, '0');
+
+const CHECK_TONE = '/tmp/collabgod-check/samples/check tone.wav';
+
+/** The app's sample functions in the bridge check: one 2 s tone, and droppedFiles sending filesDropped. */
+function checkSamples(host: () => FakeHost): FakeHandlers {
+  const frames = 88_200;
+  const peaks = Math.ceil(frames / 256);
+  const level0 = btoa(String.fromCharCode(...Array.from({ length: peaks }, () => [64, 191]).flat()));
+  return {
+    chooseAudioFiles: () => ({ paths: [CHECK_TONE] }),
+    analyseSample: (p) => {
+      if (p.path !== CHECK_TONE) throw new Error(`${p.path} is not there any more`);
+      return {
+        path: CHECK_TONE,
+        name: 'check tone.wav',
+        fileHash: hash(0xc4ec),
+        audioHash: hash(0xa0d1),
+        size: 176_444,
+        modifiedMs: 1_790_000_000_000,
+        format: 'WAV file',
+        sampleRate: 44_100,
+        channels: 1,
+        frames,
+      };
+    },
+    samplePeaks: (p) => ({ sampleRate: 44_100, frames, framesPerPeak: p.framesPerPeak, peaks: level0 }),
+    droppedFiles: (p) => {
+      const paths = p.files.filter((f) => f.startsWith('/'));
+      setTimeout(() => host().emit('filesDropped', { paths, x: 0, y: 0 }), 1);
+      return { paths };
+    },
+  };
+}
+
 function setup(
   options: {
     background?: string;
@@ -161,7 +197,8 @@ function setup(
 
   // The engine: the reference semantics, where no sample file exists.
   const engine = new FakeEngine();
-  engine.readable = () => false;
+  // Only the check tone is a file the engine can read.
+  engine.readable = (file) => file === CHECK_TONE;
   engine.loseNext = options.loseEngineCommand ?? false;
 
   let closeRequests = 0;
@@ -181,6 +218,7 @@ function setup(
         if (!options.silentAudio) setTimeout(() => host.emit('audioChanged', audio), 1);
         return audio;
       },
+      ...checkSamples(() => host),
       log: (p) => void logs.push(p.message),
       selfCheckDone: (r) => void reports.push(r),
     },
@@ -233,6 +271,11 @@ function setup(
       eventsSeen.add('audioChanged');
       audioEvents += 1;
     },
+    () => undefined,
+  );
+  client.on(
+    'filesDropped',
+    () => eventsSeen.add('filesDropped'),
     () => undefined,
   );
   client.on(
@@ -464,7 +507,7 @@ describe('runSelfCheck', () => {
     };
     const { run } = setup({ peakComputer: silent });
     const report = await run();
-    expect(report.failures).toEqual(['peak worker: no answer after 300 ms']);
+    expect(report.failures).toEqual(['samples: no peaks after 300 ms', 'peak worker: no answer after 300 ms']);
   });
 
   it('fails with what the timeline draw check found', async () => {

@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Editing clips with the pointer and the keyboard (#32): selecting a clip, dragging it or
+// its handles, and the keys that delete, duplicate and split it. What each gesture does is
+// in `editing.ts`; this keeps the state of the one under way and asks the host to show its
+// preview and to make its operation when it ends.
+//
+// Pointer positions are CSS pixels inside the arrangement (right of the track headers and
+// below the ruler), as the camera has them. No DOM here, so the tests drive it directly.
+//
+// Mouse:
+//   click a clip               select it; click elsewhere to select nothing
+//   drag a clip                move it, along its track or to another; snapped unless Shift
+//   Alt+drag a clip            a copy of it, where it is let go
+//   drag a clip's edge         trim it; the left edge keeps the audio that stays where it was
+//   drag a top corner handle   fade in or out
+//   drag the top centre handle clip gain, up louder and down quieter; Shift for fine steps
+//   Escape while dragging      the drag has no effect
+// Keys, with a clip selected:
+//   Delete or Backspace        delete it
+//   Ctrl/Cmd+D                 a copy straight after it
+//   S, or Ctrl/Cmd+E           split it at the playhead
+
+import type { Change, Clip, ClipId, SessionView } from '@collabgod/session';
+import { type Camera, rowToY, tickToX, xToTick, yToRow } from './timeline/camera';
+import {
+  type ClipBox,
+  clipBox,
+  cursorFor,
+  describeGesture,
+  duplicateChange,
+  type Gesture,
+  gestureChange,
+  handles,
+  hitClip,
+  type PointerAt,
+  Preview,
+  splitChange,
+} from './editing';
+
+/** What the editor needs from the page. */
+export interface ClipEditorHost {
+  /** The open project's session: what edits are made to. */
+  readonly view: SessionView;
+  readonly camera: () => Camera;
+  /** A tick on the grid, or a whole tick when `free` or snapping is off. */
+  readonly snap: (tick: number, free: boolean) => number;
+  readonly playhead: () => number;
+  /** How long a clip's file is in seconds, if known. */
+  readonly fileSeconds: (clip: Clip) => number | undefined;
+  /** A new clip id. */
+  readonly newClipId: () => ClipId;
+  /** Makes one operation, one undo step. Resolves false if it had no effect. */
+  readonly submit: (change: Change) => Promise<boolean>;
+  /** Shows a preview in place of the session, or the session again with undefined. */
+  readonly showPreview: (view: SessionView | undefined) => void;
+  /** Something to tell the person, briefly. */
+  readonly notice: (text: string) => void;
+  /** Selection or what is drawn over the clips changed. */
+  readonly redraw: () => void;
+}
+
+export interface Modifiers {
+  readonly shift: boolean;
+  readonly alt: boolean;
+}
+
+/** A rectangle drawn over the clips, in CSS pixels inside the arrangement, with straight RGBA. */
+export interface Mark {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly colour: readonly [number, number, number, number];
+}
+
+/** How far the pointer moves before a press on a clip becomes a drag, in CSS pixels. */
+export const DRAG_THRESHOLD = 3;
+
+const SELECTED: Mark['colour'] = [1, 1, 1, 0.95];
+const HANDLE: Mark['colour'] = [1, 1, 1, 0.9];
+const HANDLE_EDGE: Mark['colour'] = [0.05, 0.06, 0.08, 0.9];
+const DROP_LANE: Mark['colour'] = [0.4, 0.6, 1, 0.12];
+const DROP_LINE: Mark['colour'] = [0.5, 0.7, 1, 0.9];
+
+interface Drag {
+  readonly gesture: Gesture;
+  readonly downX: number;
+  readonly downY: number;
+  started: boolean;
+  preview: Preview | undefined;
+  change: Change | undefined;
+}
+
+export class ClipEditor {
+  private selectedId: ClipId | undefined;
+  private drag: Drag | undefined;
+  /** A finished drag's preview, shown until its operation has been made. */
+  private committing: Preview | undefined;
+  private statusText: string | undefined;
+  /** Where dragged files would land, in the arrangement. */
+  private dropHint: { x: number; y: number } | undefined;
+
+  constructor(private readonly host: ClipEditorHost) {}
+
+  /** The clip selected, if it is still there. */
+  get selected(): Clip | undefined {
+    return this.selectedId === undefined ? undefined : this.host.view.clips.get(this.selectedId);
+  }
+
+  /** What a drag under way is doing, for the status line. */
+  get status(): string | undefined {
+    return this.statusText;
+  }
+
+  /** Whether a drag is under way: the timeline must not pan or move the playhead meanwhile. */
+  get dragging(): boolean {
+    return this.drag !== undefined;
+  }
+
+  /** The session shown in place of the project's while a drag is under way, or ending. */
+  get preview(): SessionView | undefined {
+    return (this.drag?.preview ?? this.committing)?.session;
+  }
+
+  select(clipId: ClipId | undefined): void {
+    if (this.selectedId === clipId) return;
+    this.selectedId = clipId;
+    this.host.redraw();
+  }
+
+  /** The pointer's cursor over `x`, `y`. */
+  cursorAt(x: number, y: number): string {
+    const kind = this.drag?.started === true ? this.drag.gesture.kind : undefined;
+    if (kind !== undefined) return kind === 'move' ? 'grabbing' : cursorFor(kind);
+    return cursorFor(hitClip(this.shown(), this.host.camera(), x, y)?.part);
+  }
+
+  /** A press of the main button. True if it was on a clip, and the editor takes the pointer until it is let go. */
+  down(x: number, y: number, mods: Modifiers): boolean {
+    if (this.drag !== undefined) return true;
+    const view = this.host.view;
+    const camera = this.host.camera();
+    const hit = hitClip(view, camera, x, y);
+    if (hit === undefined) {
+      this.select(undefined);
+      return false;
+    }
+    const clip = view.clips.get(hit.clipId);
+    if (clip === undefined) return false;
+    this.select(clip.id);
+    const gesture: Gesture =
+      hit.part === 'body'
+        ? {
+            kind: 'move',
+            clip,
+            grab: xToTick(camera, x) - clip.start,
+            ...(mods.alt ? { copyId: this.host.newClipId() } : {}),
+          }
+        : hit.part === 'gain'
+          ? { kind: 'gain', clip, downY: y }
+          : { kind: hit.part, clip };
+    this.drag = { gesture, downX: x, downY: y, started: false, preview: undefined, change: undefined };
+    return true;
+  }
+
+  move(x: number, y: number, mods: Modifiers): void {
+    const drag = this.drag;
+    if (drag === undefined) return;
+    if (!drag.started) {
+      if (Math.hypot(x - drag.downX, y - drag.downY) < DRAG_THRESHOLD) return;
+      drag.started = true;
+    }
+    drag.change = gestureChange(drag.gesture, this.pointerAt(x, y, mods), {
+      view: this.host.view,
+      snap: this.host.snap,
+      ...this.fileSecondsOf(drag.gesture.clip),
+    });
+    this.showDrag(drag);
+  }
+
+  /** The button was let go: the gesture's operation is made, once. */
+  up(x: number, y: number, mods: Modifiers): void {
+    const drag = this.drag;
+    if (drag === undefined) return;
+    if (drag.started) this.move(x, y, mods);
+    this.drag = undefined;
+    this.statusText = undefined;
+    const change = drag.started ? drag.change : undefined;
+    if (change === undefined) {
+      this.endPreview(drag.preview);
+      return;
+    }
+    if (drag.gesture.kind === 'move' && drag.gesture.copyId !== undefined) this.selectedId = drag.gesture.copyId;
+    // The preview stays on screen until the edit is made, so nothing jumps back meanwhile.
+    this.committing = drag.preview;
+    void this.host
+      .submit(change)
+      .catch((e: unknown) => this.host.notice(`The edit failed: ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => {
+        if (this.committing === drag.preview) this.endPreview(drag.preview);
+      });
+  }
+
+  /** The drag ends with no effect: Escape, or the pointer was lost. */
+  cancel(): boolean {
+    const drag = this.drag;
+    if (drag === undefined) return false;
+    this.drag = undefined;
+    this.statusText = undefined;
+    this.endPreview(drag.preview);
+    return true;
+  }
+
+  /**
+   * The project's session changed (an edit, someone else's, an undo): a drag under way shows
+   * its change on the session as it is now. Its preview is copied again from it.
+   */
+  projectChanged(): void {
+    const drag = this.drag;
+    if (drag?.preview !== undefined) {
+      drag.preview = undefined;
+      this.showDrag(drag);
+    }
+  }
+
+  // -------------------------------------------------------------------------- keys
+
+  deleteSelected(): boolean {
+    const clip = this.selected;
+    if (clip === undefined) return false;
+    void this.host.submit({ type: 'clip.remove', clipId: clip.id });
+    this.select(undefined);
+    return true;
+  }
+
+  duplicateSelected(): boolean {
+    const clip = this.selected;
+    if (clip === undefined) return false;
+    const id = this.host.newClipId();
+    void this.host.submit(duplicateChange(clip, id)).then((ok) => {
+      if (ok) this.select(id);
+    });
+    return true;
+  }
+
+  splitSelected(): boolean {
+    const clip = this.selected;
+    if (clip === undefined) return false;
+    const change = splitChange(clip, this.host.playhead(), this.host.newClipId);
+    if (typeof change === 'string') this.host.notice(change);
+    else void this.host.submit(change);
+    return true;
+  }
+
+  // -------------------------------------------------------------------------- drawing
+
+  /** Files are dragged over `x`, `y` in the arrangement, or not any more (undefined). */
+  setDropHint(at: { x: number; y: number } | undefined): void {
+    this.dropHint = at;
+    this.host.redraw();
+  }
+
+  /** The selection's outline and handles, and where dragged files would land, over the clips. */
+  marks(): Mark[] {
+    return [...this.dropMarks(), ...this.selectionMarks()];
+  }
+
+  private dropMarks(): Mark[] {
+    const at = this.dropHint;
+    if (at === undefined) return [];
+    const camera = this.host.camera();
+    const row = yToRow(camera, at.y);
+    if (row < 0 || row >= this.host.view.trackOrder.length) return [];
+    const top = rowToY(camera, row);
+    const x = tickToX(camera, this.host.snap(xToTick(camera, at.x), false));
+    return [
+      { x: -1, y: top, width: 1e6, height: camera.trackHeight, colour: DROP_LANE },
+      { x: x - 1, y: top, width: 2, height: camera.trackHeight, colour: DROP_LINE },
+    ];
+  }
+
+  private selectionMarks(): Mark[] {
+    const view = this.shown();
+    const clip = this.selectedId === undefined ? undefined : view.clips.get(this.selectedId);
+    if (clip === undefined) return [];
+    const row = view.trackOrder.indexOf(clip.trackId);
+    if (row < 0) return [];
+    const box = clipBox(clip, row, this.host.camera());
+    const marks: Mark[] = outline(box);
+    if (box.width >= handles.minWidthForEdges) {
+      marks.push(...handle(box.x + box.fadeInX, box.y), ...handle(box.x + box.fadeOutX, box.y));
+    }
+    if (box.width >= handles.minWidthForGain) marks.push(...handle(box.x + box.width / 2, box.y));
+    return marks;
+  }
+
+  // -------------------------------------------------------------------------- the rest
+
+  /** What is on screen: the preview while there is one. */
+  private shown(): SessionView {
+    return this.preview ?? this.host.view;
+  }
+
+  private pointerAt(x: number, y: number, mods: Modifiers): PointerAt {
+    const camera = this.host.camera();
+    return { tick: xToTick(camera, x), row: yToRow(camera, y), y, fine: mods.shift };
+  }
+
+  private fileSecondsOf(clip: Clip): { fileSeconds?: number } {
+    const seconds = this.host.fileSeconds(clip);
+    return seconds === undefined ? {} : { fileSeconds: seconds };
+  }
+
+  private showDrag(drag: Drag): void {
+    drag.preview ??= new Preview(this.host.view);
+    // A change that cannot be shown, because the clip went meanwhile, shows nothing; it is still
+    // made when the drag ends, so the person is told it had no effect.
+    drag.preview.show(drag.change);
+    this.statusText = describeGesture(drag.gesture, drag.change, this.host.view.timeline.tempo);
+    this.host.showPreview(drag.preview.session);
+  }
+
+  private endPreview(preview: Preview | undefined): void {
+    if (this.committing === preview) this.committing = undefined;
+    if (preview !== undefined) this.host.showPreview(undefined);
+    this.host.redraw();
+  }
+}
+
+function outline(box: ClipBox): Mark[] {
+  const w = 1.5;
+  return [
+    { x: box.x, y: box.y, width: box.width, height: w, colour: SELECTED },
+    { x: box.x, y: box.y + box.height - w, width: box.width, height: w, colour: SELECTED },
+    { x: box.x, y: box.y, width: w, height: box.height, colour: SELECTED },
+    { x: box.x + box.width - w, y: box.y, width: w, height: box.height, colour: SELECTED },
+  ];
+}
+
+/** A handle: a light square with a dark edge, centred on `x` at the top of the clip. */
+function handle(x: number, top: number): Mark[] {
+  const s = handles.size;
+  return [
+    { x: x - s / 2 - 1, y: top, width: s + 2, height: s + 2, colour: HANDLE_EDGE },
+    { x: x - s / 2, y: top + 1, width: s, height: s, colour: HANDLE },
+  ];
+}

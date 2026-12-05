@@ -74,6 +74,9 @@ target_sources(collabgod PRIVATE
     src/RealtimeQueue.h
     src/RealtimeTests.cpp
     src/RealtimeTests.h
+    src/SampleTests.cpp
+    src/Samples.cpp
+    src/Samples.h
     src/SimulatedAudio.cpp
     src/SimulatedAudio.h
     src/SmokeTest.cpp
@@ -82,12 +85,13 @@ target_sources(collabgod PRIVATE
     src/UiFiles.h
     src/WebUi.cpp
     src/WebUi.h
-    src/WebViewBackground.h)
+    src/WebViewBackground.h
+    src/WebViewDrop.h)
 
 if(APPLE)
-    target_sources(collabgod PRIVATE src/WebViewBackground_mac.mm)
+    target_sources(collabgod PRIVATE src/WebViewBackground_mac.mm src/WebViewDrop_mac.mm)
 else()
-    target_sources(collabgod PRIVATE src/WebViewBackground.cpp)
+    target_sources(collabgod PRIVATE src/WebViewBackground.cpp src/WebViewDrop.cpp)
 endif()
 
 # BridgeContract.h includes BridgeCodec.h from src/.
@@ -109,6 +113,8 @@ target_compile_definitions(collabgod PRIVATE
     COLLABGOD_SOURCE_UI_DIR="${COLLABGOD_UI_DIST_DIR}"
     # The engine projection's examples, which the page's tests run through the reference (#29).
     COLLABGOD_PROJECTION_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/projection"
+    # Small audio files and the hashes the sample-index spike gives them (#32, ADR-0008).
+    COLLABGOD_SAMPLE_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/samples"
     COLLABGOD_DEVELOPMENT=$<IF:$<CONFIG:Debug>,1,0>
     TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1
     TRACKTION_LOG_DEVICES=0)
@@ -255,6 +261,12 @@ set_tests_properties(app_edit_check PROPERTIES TIMEOUT 180)
 # second copy of the app killed again and again while it saves. No window.
 add_test(NAME app_project_file COMMAND collabgod --project-file-test)
 set_tests_properties(app_project_file PROPERTIES TIMEOUT 300)
+
+# Samples (#32): the file and audio hashes of the files in test/samples, which must be the
+# sample-index spike's (ADR-0008), their formats and peaks, and the sample functions through
+# the bridge. No window.
+add_test(NAME app_samples COMMAND collabgod --sample-test)
+set_tests_properties(app_samples PROPERTIES TIMEOUT 60)
 
 # The whole bridge through the real web view: opens the window, the page calls every
 # function, receives every event and sends every command, then the window is closed

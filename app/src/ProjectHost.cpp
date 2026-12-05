@@ -9,8 +9,8 @@ namespace collabgod
 {
     // ------------------------------------------------------------------ background work
 
-    BackgroundThread::BackgroundThread()
-        : pool (juce::ThreadPoolOptions {}.withThreadName ("CollabGod files").withNumberOfThreads (1)),
+    BackgroundThread::BackgroundThread (const juce::String& threadName)
+        : pool (juce::ThreadPoolOptions {}.withThreadName (threadName).withNumberOfThreads (1)),
           alive (std::make_shared<bool> (true))
     {
     }
