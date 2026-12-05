@@ -75,7 +75,7 @@ namespace collabgod
     AudioFileDialogs systemAudioFileDialogs();
 
     /** No dialog: always picks `files`. For the bridge self-check and the tests. */
-    AudioFileDialogs fixedAudioFileDialogs (juce::StringArray files);
+    AudioFileDialogs fixedAudioFileDialogs (const juce::StringArray& files);
 
     /**
         The app's side of samples (#32): reading an audio file a person adds, hashing it and finding

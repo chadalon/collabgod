@@ -105,7 +105,7 @@ namespace collabgod
                 if (! results.expect (reading.error.isEmpty(), juce::String (name) + ": peaks read: " + reading.error))
                     continue;
                 const auto bytes = decodeBase64 (reading.peaks.peaks);
-                results.expect (bytes.getSize() == 7 * 2 && reading.peaks.frames == 100
+                results.expect (bytes.getSize() == size_t { 14 } && reading.peaks.frames == 100
                                     && reading.peaks.framesPerPeak == 16,
                                 juce::String (name) + ": 100 frames give 7 peaks of 16, the last short");
                 int lowest = 255;
@@ -150,7 +150,7 @@ namespace collabgod
                 "without a sample host, sample functions are refused");
             host.setSamples (&samples);
 
-            const auto picked = call (host, "chooseAudioFiles", "{\"title\":\"Import audio\"}");
+            const auto picked = call (host, "chooseAudioFiles", R"({"title":"Import audio"})");
             results.expect (picked["result"]["paths"][0].toString() == tone,
                             "chooseAudioFiles answers with the files picked");
 
@@ -159,7 +159,7 @@ namespace collabgod
                                 && analysed["result"]["fileHash"].toString().length() == 64
                                 && analysed["result"]["name"].toString() == "tone-16.wav",
                             "analyseSample answers through the bridge: " + juce::JSON::toString (analysed, true));
-            const auto relative = call (host, "analyseSample", "{\"path\":\"tone-16.wav\"}");
+            const auto relative = call (host, "analyseSample", R"({"path":"tone-16.wav"})");
             results.expect (! static_cast<bool> (relative["ok"]) && relative["error"].toString().contains ("full path"),
                             "a path that is not a full one is refused");
             const auto missing =

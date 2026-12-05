@@ -24,5 +24,5 @@ namespace collabgod
         page, which still sees the drag go over it, so it can show where they would land.
         A null handler stops it, as the web view's owner must before it goes.
         Windows and Linux: nothing; `handler` is never called. */
-    void takeFileDrops (juce::WebBrowserComponent&, FilesDroppedHandler handler);
+    void takeFileDrops (juce::WebBrowserComponent&, const FilesDroppedHandler& handler);
 }

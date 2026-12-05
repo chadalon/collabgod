@@ -304,7 +304,8 @@ namespace collabgod
             char text[40] {};
             for (int digits = 1; digits <= 17; ++digits)
             {
-                std::snprintf (text, sizeof (text), "%.*g", digits, value);
+                // The text always fits: at most 17 digits, a sign, a point and an exponent.
+                (void) std::snprintf (text, sizeof (text), "%.*g", digits, value);
                 if (juce::exactlyEqual (std::strtod (text, nullptr), value))
                     break;
             }
@@ -624,7 +625,7 @@ namespace collabgod
         };
     }
 
-    AudioFileDialogs fixedAudioFileDialogs (juce::StringArray files)
+    AudioFileDialogs fixedAudioFileDialogs (const juce::StringArray& files)
     {
         return [files] (const bridge::AudioFilesDialog&, const std::function<void (bridge::AudioFiles)>& answer)
         {

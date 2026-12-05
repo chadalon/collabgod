@@ -120,7 +120,7 @@ namespace collabgod
         }
     }
 
-    void takeFileDrops (juce::WebBrowserComponent& browser, FilesDroppedHandler handler)
+    void takeFileDrops (juce::WebBrowserComponent& browser, const FilesDroppedHandler& handler)
     {
         // JUCE hosts the WKWebView in an NSViewComponent, the browser's only child.
         for (auto* child : browser.getChildren())

@@ -7,7 +7,7 @@
 
 namespace collabgod
 {
-    void takeFileDrops (juce::WebBrowserComponent&, FilesDroppedHandler)
+    void takeFileDrops (juce::WebBrowserComponent&, const FilesDroppedHandler&)
     {
         // Windows: the page posts the dropped File objects back to WebView2 and calls droppedFiles,
         // which the JUCE patch fills in with their paths. Linux: not a product platform; files come

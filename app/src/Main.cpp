@@ -25,6 +25,7 @@
 #include "WebViewBackground.h"
 
 #include <iostream>
+#include <vector>
 
 namespace collabgod
 {
@@ -36,16 +37,17 @@ namespace collabgod
             if (! file.getParentDirectory().createDirectory())
                 return false;
             constexpr double rate = 44100;
-            juce::AudioBuffer<float> tone (1, (int) rate * 2);
-            for (int i = 0; i < tone.getNumSamples(); ++i)
-                tone.setSample (0, i, 0.25f * (float) std::sin (juce::MathConstants<double>::twoPi * 220.0 * i / rate));
+            std::vector<float> tone (88200);
+            for (size_t i = 0; i < tone.size(); ++i)
+                tone[i] = 0.25f * (float) std::sin (juce::MathConstants<double>::twoPi * 220.0 * (double) i / rate);
+            const float* channels[] { tone.data() };
             file.deleteFile();
             std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (file);
             juce::WavAudioFormat wav;
             const auto writer = wav.createWriterFor (
                 stream,
                 juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (1).withBitsPerSample (16));
-            return writer != nullptr && writer->writeFromAudioSampleBuffer (tone, 0, tone.getNumSamples());
+            return writer != nullptr && writer->writeFromFloatArrays (channels, 1, (int) tone.size());
         }
 
         juce::String usage()
