@@ -235,6 +235,14 @@ describe('each frame', () => {
     expect(later.over.count).toBe(0);
   });
 
+  it('draws the selection over the clips and under the playhead, placed in the arrangement', () => {
+    const marked = layoutFrame(
+      { ...input, playheadTick: 10_000_000, marks: [{ x: 10, y: 20, width: 30, height: 40, colour: [1, 1, 1, 1] }] },
+      labelAt,
+    );
+    expect(rects(marked.over)).toEqual([[178, 48, 30, 40, 1, 1, 1, 1]]);
+  });
+
   it('reuses its lists from frame to frame', () => {
     const again = layoutFrame(input, labelAt, frame);
     expect(again.under).toBe(frame.under);

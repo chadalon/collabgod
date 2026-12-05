@@ -14,6 +14,7 @@
 #include "EngineHost.h"
 #include "Log.h"
 #include "ProjectHost.h"
+#include "Samples.h"
 #include "SimulatedAudio.h"
 #include "UiFiles.h"
 
@@ -149,6 +150,8 @@ namespace collabgod
             ProjectHost projects (folder.file.getChildFile ("data"), immediately(),
                                   fixedFileDialogs (folder.file.getChildFile ("projects")));
             host.setProjects (&projects);
+            SampleHost samples (immediately(), fixedAudioFileDialogs ({ "/Users/chad/Samples/kick.wav" }));
+            host.setSamples (&samples);
 
             for (const auto* name : bridge::functionNames)
             {
@@ -164,7 +167,8 @@ namespace collabgod
                 // The examples name files on Chad's Mac, which are not here: the app refuses those with a
                 // reason, but not over their arguments.
                 const auto namesAFile =
-                    juce::String (name) == "readProjectFile" || juce::String (name) == "writeProjectFile";
+                    juce::String (name) == "readProjectFile" || juce::String (name) == "writeProjectFile"
+                    || juce::String (name) == "analyseSample" || juce::String (name) == "samplePeaks";
                 if (namesAFile)
                     r.expect (static_cast<bool> (answer["ok"])
                                   || (answer["error"].toString().isNotEmpty()

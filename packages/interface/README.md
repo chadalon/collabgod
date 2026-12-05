@@ -2,7 +2,7 @@
 
 The app's interface: TypeScript running in JUCE's web view (WebView2 on Windows, WKWebView on macOS), with the timeline drawn on a GPU canvas (ADR-0002). It talks to the app only through [`@collabgod/bridge`](../bridge).
 
-It is the app shell (#26), which connects to the app, keeps engine frames coming, and shows the diagnostics panel and the audio settings (#27), the timeline (#31), drawn with WebGL2, the open project with its New, Open and Save commands (#161), and the engine projection (#29), which keeps what the engine plays the same as the session. The design system comes with #33. Adding and editing clips comes with #32.
+It is the app shell (#26), which connects to the app, keeps engine frames coming, and shows the diagnostics panel and the audio settings (#27), the timeline (#31), drawn with WebGL2, the open project with its New, Open and Save commands (#161), the engine projection (#29), which keeps what the engine plays the same as the session, and adding and editing audio clips (#32). The design system comes with #33.
 
 | Command | What it does |
 | --- | --- |
@@ -28,7 +28,7 @@ A Release build serves the copy beside it, so it runs without the source tree.
 
 ## The timeline
 
-`src/timeline/` draws the session (UX-2): track headers, lanes, clips with their names and waveforms, the grid, the ruler and the playhead. It reads a `SessionView` and never changes it; every change is an operation, made elsewhere (#32). The model has no feed of what changed yet (ADR-0014), so whoever applies an operation calls `timeline.sessionChanged()` and the clips are laid out again before the next frame.
+`src/timeline/` draws the session (UX-2): track headers, lanes, clips with their names and waveforms, the grid, the ruler and the playhead. It reads a `SessionView` and never changes it; every change is an operation, made by the clip editor (see [Editing clips](#editing-clips)). The model has no feed of what changed yet (ADR-0014), so whoever applies an operation calls `timeline.sessionChanged()` and the clips are laid out again before the next frame.
 
 | Input | What it does |
 | --- | --- |
@@ -38,12 +38,13 @@ A Release build serves the copy beside it, so it runs without the source tree.
 | Middle-button drag | Pan |
 | Click or drag on the ruler | Place the playhead on the grid; hold Shift to place it between grid lines |
 | **Snap** button | Snapping to the grid on or off. The grid follows the zoom, from a 1/64 note to many bars, so a snap always lands on a line you can see |
+| Main button in the arrangement | Selects and edits clips: see [Editing clips](#editing-clips) |
 
-Until the transport arrives (#30) the playhead is only where you put it. Until #32 there is no way to add a clip.
+Until the transport arrives (#30) the playhead is only where you put it.
 
-**Missing samples.** A clip whose sample is not on this machine is drawn striped, with "missing" after its name, never left out (engine-projection finding 9). Until #32 can find the file behind a clip, every real clip is missing: nothing maps a sample's hash to a file here yet.
+**Missing samples.** A clip whose sample is not on this machine is drawn striped, with "missing" after its name, never left out (engine-projection finding 9). A sample is on this machine when the install's sample location table finds its file: when the project opened, or once it is imported or dropped here.
 
-**Waveforms.** Each sample's peaks are a pyramid: the lowest and highest sample of every 256 frames, then each level half the one below, down to one peak for the whole file (`peaks.ts`). A pixel column reads at most three peaks from the level that fits it, so a waveform costs the same at any zoom. Pyramids are built in a Web Worker, never on the page's main thread (`peakWorker.ts`). `build.mjs` bundles the worker into the page as text and the page starts it from a blob URL, so it needs nothing served beside the page. If a worker cannot start, peaks are built on the main thread and the diagnostics say so; the self-check fails on that. `PeakCache` keeps pyramids by file hash, so a sample used by many clips is built once, and drops the least recently used beyond 64 MB, never one on screen. Where a pyramid comes from is a `PeakSource`. Today only the benchmark's made-up audio has one; #32 adds the app's, which reads the file.
+**Waveforms.** Each sample's peaks are a pyramid: the lowest and highest sample of every 256 frames, then each level half the one below, down to one peak for the whole file (`peaks.ts`). A pixel column reads at most three peaks from the level that fits it, so a waveform costs the same at any zoom. Pyramids are built in a Web Worker, never on the page's main thread (`peakWorker.ts`). `build.mjs` bundles the worker into the page as text and the page starts it from a blob URL, so it needs nothing served beside the page. If a worker cannot start, peaks are built on the main thread and the diagnostics say so; the self-check fails on that. `PeakCache` keeps pyramids by file hash, so a sample used by many clips is built once, and drops the least recently used beyond 64 MB, never one on screen. Where a pyramid comes from is a `PeakSource`. The app's (`appSource`) finds a clip's file through the open project and has the app decode it into the finest level (`samplePeaks`, base64); the worker builds the rest of the pyramid from that. The benchmark's made-up audio has its own.
 
 **Drawing.** Three programs in `src/shaders.ts`: flat rectangles, clips and text. Clips are instances in timeline coordinates, ticks and track rows, uploaded when the session or a sample's peaks change. Pan and zoom change uniforms only, until the label or waveform texture overflows: then it is cleared, refilled with only the clips near the screen, and from then until another session is shown every pan or zoom lays the clips out again (`timeline/overflow.ts`). Every peak is a texel of one RG8 texture. Text is drawn once per distinct label into a texture with Canvas 2D, at the display's pixel ratio, and placed texel for texel. The grid, ruler, headers and playhead are a few hundred rectangles rebuilt every frame.
 
@@ -76,6 +77,41 @@ The check is judged on the maintainers' machines, in WebView2 and WKWebView. `--
 
 In a browser, the built page with `#benchmark` at the end of its address shows the same session with nothing measured, which is handy for working on how it looks.
 
+## Editing clips
+
+#32 (DAW-2). Every gesture is one operation in the session model and one undo step, made when the gesture ends. While a drag moves, the timeline and the engine show a **preview**: a copy of the session made when the drag starts, with the gesture's operation applied, each new position taking the last back by its exact inverse (`Preview` in `src/editing.ts`). The engine hears it through the projector like any change, so at most one batch a display frame, and a clip edited while it sounds is faded by the engine, not cut (ADR-0023). If the project changes during a drag, someone else's edit or an undo, the preview is copied again from it. An edit that has no effect, because what it edited was removed first, is no undo step, and a notice says why (`describeRejection`; nothing is said for an edit that asked for what was already there).
+
+| Input | What it does |
+| --- | --- |
+| Click a clip | Select it. Click an empty lane to select nothing; Escape too |
+| Drag a clip | Move it, along its track or onto another, to the grid unless Shift is held |
+| Alt+drag a clip | A copy of it where it is let go, which is then selected |
+| Drag a clip's left or right edge | Trim it. Trimming from the left moves its offset into the file with it, so the audio that remains stays where it was; it stops at the start of the file. The right edge stops at the end of the audio once its length is known |
+| Drag the handle at a top corner of the selected clip | Fade in or out, from the clip's edge to the handle. Handles are only on the selected clip, and only where they are drawn: a clip too narrow for them only moves |
+| Drag the handle at the top centre of the selected clip | Clip gain: up is louder, 0.25 dB a pixel, 0.05 with Shift, from −96 to +24 dB. The status line shows the value |
+| Escape during a drag | The drag has no effect |
+| Delete, Backspace | Delete the selected clip |
+| Ctrl+D, Cmd+D | A copy of the selected clip straight after it |
+| S, Ctrl+E, Cmd+E | Split the selected clip at the playhead |
+| **Add track**, Ctrl+T, Cmd+T | A new track at the end |
+| **Import audio…**, Ctrl+I, Cmd+I | The system's file dialog; the files go on the selected clip's track, or the first, at the playhead, one after another |
+| Drop files from the file browser on a track | The same, where they were dropped, on the grid. The lane they would land on is lit while they are dragged |
+
+The clip's waveform is drawn with its gain and its fades, so a change shows as it is made. Selection and handles are rectangles in the frame's `over` list, drawn after the clips. A press while the last drag's edit is still being made does nothing, since its preview, not the session, is what is drawn.
+
+Importing and dropping wait for the person and for the app's hashing outside the project's queue of commands, so edits, undo and saves go on meanwhile; only recording the files and adding their clips take a turn in it. If a clip has no effect (its track went meanwhile), the files after it are not added either, and the list of files not added says so.
+
+**Adding audio.** Each file is read and hashed by the app before its clip is made (`analyseSample`: the file hash, the audio hash for PCM WAV and AIFF, the same as the sample-index spike, ADR-0008), and recorded with its path, size and modified time in this install's sample location table (`SampleLocations.record`). The clip names its sample by those hashes and the file's name; its path never goes into the session. Its length is the file's, at the project's tempo. Files that cannot be added are listed together, and the rest are added. Each clip is its own operation: a drop of several files is several undo steps until operations can be grouped.
+
+**Dropped files** ([ADR-0024](../../docs/adr/0024-dropped-file-paths.md)). No web view gives a page a dropped file's path. In WebView2 the page posts the dropped File objects with a `droppedFiles` call, and a patch to JUCE reads their paths; in WKWebView the app takes the drop itself and sends `filesDropped` with the paths and the point (`src/drop.ts`). Elsewhere, such as WebKitGTK on Linux, a drop says to use Import audio.
+
+| File | What it holds |
+| --- | --- |
+| `editing.ts` | What part of a clip is under the pointer, the one operation each gesture makes, the preview, and what to tell the person. Pure |
+| `clipEditor.ts` | `ClipEditor`: the selection, the gesture under way, the keys, and the marks drawn over the clips. No DOM |
+| `drop.ts` | Files dragged onto the timeline, and their paths from WebView2 |
+| `project.ts` | `addTrack`, `importAudio` and `importFiles`, and the notices for edits with no effect |
+
 ## The engine projection
 
 `src/engine/` keeps the engine playing what the session says (#29, [ADR-0023](../../docs/adr/0023-engine-projection.md)). It is pure TypeScript: no browser or bridge calls of its own, so its tests run it against a fake engine.
@@ -87,7 +123,7 @@ In a browser, the built page with `#benchmark` at the end of its address shows t
 | `engine/reference.ts` | What each command means, on documents. The app carries the same commands out on Tracktion; both run the examples in `app/test/projection` |
 | `engine/projector.ts` | `EngineProjector`: sends the difference as each frame's batch goes, and checks the engine with a readback |
 
-The shell (`src/shell.ts`) owns the projector, and the projector follows the open project as the timeline does: Open and New give it the new session, and an edit, undo or redo is projected with the next batch, not only at the next check (`test/shell.test.ts`). It starts following once the page has read back what the engine holds, so nothing is sent before that. While the benchmark's session is on screen, the engine keeps playing the open project, and both follow it again after. The projector is a producer on the command queue: however many changes a frame holds, the engine gets one diff in one batch. It reads the engine back when the page starts (a reload in development finds the engine holding the last page's session), every 5 seconds, and when the app refuses a batch, and sends whatever makes the engine match. The app says which command it refused. A clip refused twice in a row is left out and listed as missing, so it cannot hold back the rest, until the session changes it or the next check tries it again. The open project finds where its samples are on this machine (#161), but the engine is not given them until #32 makes clips playable, so every real clip is missing and only tracks reach the engine; the self-check projects a session of its own through the real bridge.
+The shell (`src/shell.ts`) owns the projector, and the projector follows the open project as the timeline does: Open and New give it the new session, and an edit, undo or redo is projected with the next batch, not only at the next check (`test/shell.test.ts`). It starts following once the page has read back what the engine holds, so nothing is sent before that. While the benchmark's session is on screen, the engine keeps playing the open project, and both follow it again after. The projector is a producer on the command queue: however many changes a frame holds, the engine gets one diff in one batch. It reads the engine back when the page starts (a reload in development finds the engine holding the last page's session), every 5 seconds, and when the app refuses a batch, and sends whatever makes the engine match. The app says which command it refused. A clip refused twice in a row is left out and listed as missing, so it cannot hold back the rest, until the session changes it or the next check tries it again. It finds each sample's file through the open project (`ProjectController.samplePath`); a clip whose sample is not here is left out and listed as missing. While a clip is dragged it projects the drag's preview, then the project again (see [Editing clips](#editing-clips)). The self-check projects a session of its own through the real bridge, and an imported tone that the engine must be able to play.
 
 The examples in `app/test/projection` are shared with the app. `07-random-edits.json` is generated by `test/engine.test.ts`; after changing the projection, `UPDATE_EXAMPLES=1 npm test -w @collabgod/interface` writes it again.
 
@@ -108,7 +144,7 @@ New, Open and closing the window ask first when there are unsaved changes: save,
 
 **Membership** ([ADR-0022](../../docs/adr/0022-project-file-opens-for-anyone.md)). On open the controller asks the app which of the project's members this install is (`findMembership`). A file whose members do not include it opens like any other and is not marked as changed by looking. Its first edit, and the first edit or save of a new project, first makes this install a member: a new member id and secret from the app (`newMember`), then `member.add` with the secret's verifier, a name from the system's user name and a colour no other member has. Joining is never an undo step.
 
-**Samples.** On open each clip's sample is looked up in the install's sample location table (`SampleLocations` in `@collabgod/project`), checking each candidate with `statFiles`; entries the lookup forgot are written back. A sample not found leaves the project open and the clip missing. Until #32 the timeline still draws every real clip as missing, and until #29 nothing plays.
+**Samples.** On open each clip's sample is looked up in the install's sample location table (`SampleLocations` in `@collabgod/project`), checking each candidate with `statFiles`; entries the lookup forgot are written back. A sample not found leaves the project open and the clip missing; one found is drawn with its waveform and played. Importing or dropping a file records it in the table (see [Editing clips](#editing-clips)).
 
 Everything the controller asks the person goes through `ProjectPrompts` (`src/prompts.ts` in the app, scripted answers in `test/project.test.ts`), and everything it needs from the app through `ProjectApp` (`bridgeProjectApp` over the bridge, files in memory in the tests).
 
@@ -141,6 +177,8 @@ The page also sends these to the app every 30 seconds, which writes them to its 
 - **Compare frame timings in whole milliseconds** (`webview-ui` finding 14). Any frame-rate check in CI is informational, never a gate (#20).
 - **Animate from timestamps, never by counting frames**: the app's display refresh and the page's do not line up (`webview-ui` finding 6). `FrameFeed.hostTimeNowMs` gives the app's clock now.
 - **Send engine commands only through `CommandQueue`**: at most one batch per display frame.
+- **Make one operation per gesture, when it ends.** A drag shows a preview; the session gets nothing until the pointer is let go (#32).
+- **Never put a path in the session.** A sample is named by its hashes and its file's name; its path goes only in this install's sample location table (ADR-0008).
 - **Change what the engine plays only through the projector** (`src/engine/projector.ts`): never send a track or clip command yourself, and never change the session from a readback. The engine is a projection of the session, one way (ADR-0023).
 - **Nothing but drawing may depend on the drawing loop.** A covered or minimised window stops `requestAnimationFrame`: on the Mac it stopped entirely in the #26 checks. Pulled engine frames stop with it (ADR-0016). Work that must go on while the window is out of sight, such as applying another member's edits, runs from the bridge's events and timers, never from frames. `CommandQueue` already sends after 100 ms when no frame comes.
 - **The background colour is the contract's `backgroundColour`**, so the web view and the window match the page before it draws. `test/page.test.ts` checks `index.html`.

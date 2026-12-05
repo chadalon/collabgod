@@ -5,24 +5,59 @@
 // projects, share one entry and are built once.
 //
 // A `PeakSource` answers for one sample: its peaks, or null when the sample is not on
-// this machine. Today the only real source is `noLocalSamples`, which finds nothing:
-// nothing yet maps a clip's hash to a file here. #32 adds the app's source, which reads
-// the file the person dropped; the benchmark adds made-up audio (`generatedSource`).
+// this machine. The app's source (`appSource`, #32) finds the file through the open
+// project's sample locations and has the app read its finest peaks; the coarser levels
+// are built in the peak worker. The benchmark adds made-up audio (`generatedSource`).
 // A clip whose sample is missing is drawn as a placeholder, never left out
 // (engine-projection finding 9).
 
 import type { SampleRef } from '@collabgod/session';
 import type { GeneratedSamples } from './generated';
 import type { PeakComputer } from './peakWorker';
-import type { PeakPyramid } from './peaks';
+import { FRAMES_PER_PEAK, type PeakPyramid } from './peaks';
 
 export interface PeakSource {
   /** The sample's peaks, or null if the sample is not on this machine. May reject when it is but cannot be read. */
   load(sample: SampleRef): Promise<PeakPyramid | null>;
 }
 
-/** Finds no sample: what the app has until #32 can find the file behind a clip. */
+/** Finds no sample: for a page with no app behind it, such as the tests'. */
 export const noLocalSamples: PeakSource = { load: () => Promise.resolve(null) };
+
+/** A sample's finest peaks as the app reads them from its file (the bridge's `samplePeaks`). */
+export interface Level0Peaks {
+  readonly sampleRate: number;
+  readonly frames: number;
+  readonly framesPerPeak: number;
+  /** Low and high byte of each peak, base64. */
+  readonly peaks: string;
+}
+
+/**
+ * Samples on this machine: `find` gives the file behind a sample, or undefined if it is not
+ * here; `read` has the app decode it into its finest peaks, and `computer` builds the rest of
+ * the pyramid from them, in the peak worker.
+ */
+export function appSource(
+  find: (sample: SampleRef) => string | undefined,
+  read: (path: string, framesPerPeak: number) => Promise<Level0Peaks>,
+  computer: PeakComputer,
+): PeakSource {
+  return {
+    load: async (sample) => {
+      const path = find(sample);
+      if (path === undefined) return null;
+      const level0 = await read(path, FRAMES_PER_PEAK);
+      return computer.compute({
+        kind: 'level0',
+        base64: level0.peaks,
+        sampleRate: level0.sampleRate,
+        frames: level0.frames,
+        framesPerPeak: level0.framesPerPeak,
+      });
+    },
+  };
+}
 
 /** Made-up samples from `samples`, built by `computer`; anything else goes to `otherwise`. */
 export function generatedSource(samples: GeneratedSamples, computer: PeakComputer, otherwise: PeakSource): PeakSource {

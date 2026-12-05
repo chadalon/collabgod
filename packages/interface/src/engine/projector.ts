@@ -124,9 +124,13 @@ export class EngineProjector {
     return this.view;
   }
 
-  /** The session to project from now on. Call `sessionChanged` after each change to it. */
-  setSession(view: SessionView | undefined): void {
-    if (view !== this.view) {
+  /**
+   * The session to project from now on. Call `sessionChanged` after each change to it.
+   * `sameProject`: another view of the same project, such as a drag's preview (#32), so what
+   * the engine refused in it still holds.
+   */
+  setSession(view: SessionView | undefined, sameProject = false): void {
+    if (view !== this.view && !sameProject) {
       // Another project's clips: what was refused or reported in the last one says nothing here.
       this.refusedClips.clear();
       this.reportedRefusals.clear();
