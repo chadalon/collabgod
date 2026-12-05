@@ -13,6 +13,8 @@
 #include "EngineHost.h"
 #include "EngineProjection.h"
 #include "EngineProjectionTests.h"
+#include "EngineTransport.h"
+#include "EngineTransportTests.h"
 #include "Log.h"
 #include "ProjectFileTests.h"
 #include "ProjectHost.h"
@@ -59,6 +61,8 @@ namespace collabgod
                    "                               without a window\n"
                    "  --projection-test            Run the engine projection tests (#29) on simulated sound cards, "
                    "without a window\n"
+                   "  --transport-test             Run the transport tests (#30) on simulated sound cards, without a "
+                   "window\n"
                    "  --engine-bench               Measure the engine projection: graph rebuilds at 100, 1,000 and "
                    "5,000 clips,\n"
                    "                               and compressed and stretched clips playing, on a simulated sound "
@@ -223,6 +227,12 @@ namespace collabgod
                 return;
             }
 
+            if (args.contains ("--transport-test"))
+            {
+                quitWith (runTransportTests());
+                return;
+            }
+
             if (args.contains ("--engine-bench"))
             {
                 quitWith (runEngineBench());
@@ -314,10 +324,12 @@ namespace collabgod
             log ("Settings: " + engine->getSettings().getFile().getFullPathName());
 
             projection = std::make_unique<EngineProjection> (*engine);
+            transport = std::make_unique<EngineTransport> (*engine);
 
             host = std::make_unique<BridgeHost> (hostSettings);
             host->setEngine (engine.get());
             host->setProjection (projection.get());
+            host->setTransport (transport.get());
 
             // Projects. The bridge check saves and opens real files, in a folder of its own, with no
             // dialog to answer and no table of this person's memberships to change.
@@ -387,6 +399,7 @@ namespace collabgod
             files.reset(); // finishes any save in progress
             projects.reset();
             host.reset();
+            transport.reset();
             projection.reset();
             engine.reset();
             if (checkFolder != nullptr)
@@ -440,6 +453,7 @@ namespace collabgod
         std::unique_ptr<juce::TemporaryFile> checkFolder;
         std::unique_ptr<EngineHost> engine;
         std::unique_ptr<EngineProjection> projection;
+        std::unique_ptr<EngineTransport> transport;
         std::unique_ptr<BackgroundThread> files;
         std::unique_ptr<ProjectHost> projects;
         std::unique_ptr<BridgeHost> host;

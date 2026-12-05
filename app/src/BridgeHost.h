@@ -13,6 +13,7 @@ namespace collabgod
 {
     class EngineHost;
     class EngineProjection;
+    class EngineTransport;
     class ProjectHost;
     struct AudioStatus;
 
@@ -70,6 +71,12 @@ namespace collabgod
         void clipSet (const bridge::ClipSetCommand&) override;
         void clipRemove (const bridge::ClipRemoveCommand&) override;
         void engineReset (const bridge::EngineResetCommand&) override;
+        void timelineSet (const bridge::TimelineSetCommand&) override;
+        void transportPlay (const bridge::TransportPlayCommand&) override;
+        void transportStop (const bridge::TransportStopCommand&) override;
+        void transportSeek (const bridge::TransportSeekCommand&) override;
+        void transportLoop (const bridge::TransportLoopCommand&) override;
+        void metronome (const bridge::MetronomeCommand&) override;
         void beginCommandBatch() override;
         void endCommandBatch() override;
 
@@ -82,6 +89,10 @@ namespace collabgod
             counted and do nothing, and the readback is empty. It must outlive this host, or be
             set back to nullptr first. */
         void setProjection (EngineProjection* p) { projection = p; }
+        /** Where the transport commands go, or nullptr: without one (the contract tests) they are
+            counted and do nothing, and frames say the transport is stopped at 0. It must outlive
+            this host, or be set back to nullptr first. */
+        void setTransport (EngineTransport* t) { transport = t; }
         /** Where projects are saved and opened, and what this install keeps in its data folder, or
             nullptr: without it (some contract tests) every project function is refused. It must
             outlive this host, or be set back to nullptr first. */
@@ -152,6 +163,7 @@ namespace collabgod
         std::map<juce::String, int> calls;
         EngineHost* engine = nullptr;
         EngineProjection* projection = nullptr;
+        EngineTransport* transport = nullptr;
         ProjectHost* projects = nullptr;
         bridge::ProjectState projectState;
 

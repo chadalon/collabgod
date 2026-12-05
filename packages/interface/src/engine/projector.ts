@@ -168,7 +168,10 @@ export class EngineProjector {
         return false;
       }),
     }));
-    return { document: { tracks }, missing: [...projected.missing, ...leftOut].sort() };
+    return {
+      document: { tracks, timeline: projected.document.timeline },
+      missing: [...projected.missing, ...leftOut].sort(),
+    };
   }
 
   /** The command queue's producer: pushes the difference since the last batch, if anything changed. */

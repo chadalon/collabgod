@@ -13,7 +13,8 @@
 //   Ctrl/Cmd+wheel or pinch      zoom time about the pointer
 //   Alt+wheel                    zoom track height about the pointer
 //   middle-button drag           pan
-//   click or drag on the ruler   place the playhead, on the grid unless Shift is held
+//   click or drag on the ruler   move the playhead (seek), on the grid unless Shift is held
+//   Ctrl/Cmd+drag on the ruler   set the loop range, on the grid unless Shift is held
 // Snapping is on unless turned off (`setSnap`).
 
 import { Session, type SessionView } from '@collabgod/session';
@@ -51,6 +52,17 @@ import { TimelineRenderer } from './renderer';
 export interface TimelineOptions {
   readonly peaks: PeakSource;
   readonly report: (level: 'info' | 'warning' | 'error', message: string) => void;
+  /** The person moved the playhead on the ruler: the transport seeks there (#30). */
+  readonly onSeek?: (tick: number) => void;
+  /** The person dragged out a loop range on the ruler. */
+  readonly onLoop?: (range: { readonly start: number; readonly end: number }) => void;
+}
+
+/** The loop range as the ruler draws it, in ticks. */
+export interface LoopMarks {
+  readonly start: number;
+  readonly end: number;
+  readonly on: boolean;
 }
 
 export interface TimelineStats {
@@ -81,9 +93,11 @@ export class Timeline implements Painter {
   private size: Size = { width: 0, height: 0, dpr: 1 };
   private status = '';
   private playheadTick = 0;
+  private loop: LoopMarks | undefined;
   private snapping = true;
   private lastDrawMs = 0;
-  private drag: { pointerId: number; kind: 'pan' | 'playhead'; x: number; y: number } | undefined;
+  private drag:
+    { pointerId: number; kind: 'pan' | 'playhead' | 'loop'; x: number; y: number; anchor: number } | undefined;
 
   constructor(
     gl: WebGL2RenderingContext,
@@ -130,6 +144,11 @@ export class Timeline implements Painter {
 
   setPlayhead(tick: number): void {
     this.playheadTick = Math.max(0, tick);
+  }
+
+  /** The loop range to draw on the ruler, or none. */
+  setLoop(loop: LoopMarks | undefined): void {
+    this.loop = loop;
   }
 
   get snap(): boolean {
@@ -245,6 +264,7 @@ export class Timeline implements Painter {
         timeSignature: this.view.timeline.timeSignature,
         tracks: this.clipLayout?.tracks ?? [],
         playheadTick: this.playheadTick,
+        loop: this.loop,
         status: this.status,
       },
       (text, font) => this.atlas.get(text, font),
@@ -371,10 +391,12 @@ export class Timeline implements Painter {
     const area = arrangementArea(this.size);
     if (e.button === 1) {
       e.preventDefault();
-      this.drag = { pointerId: e.pointerId, kind: 'pan', x: e.offsetX, y: e.offsetY };
+      this.drag = { pointerId: e.pointerId, kind: 'pan', x: e.offsetX, y: e.offsetY, anchor: 0 };
     } else if (e.button === 0 && e.offsetY < metrics.rulerHeight && e.offsetX >= area.x) {
-      this.drag = { pointerId: e.pointerId, kind: 'playhead', x: e.offsetX, y: e.offsetY };
-      this.placePlayhead(e);
+      const loop = (e.ctrlKey || e.metaKey) && this.options.onLoop !== undefined;
+      const anchor = this.rulerTick(e);
+      this.drag = { pointerId: e.pointerId, kind: loop ? 'loop' : 'playhead', x: e.offsetX, y: e.offsetY, anchor };
+      if (!loop) this.placePlayhead(e);
     } else {
       return;
     }
@@ -388,15 +410,27 @@ export class Timeline implements Painter {
       this.camera = pan(this.cameraNow(), e.offsetX - drag.x, e.offsetY - drag.y, this.bounds());
       drag.x = e.offsetX;
       drag.y = e.offsetY;
+    } else if (drag.kind === 'loop') {
+      const tick = this.rulerTick(e);
+      if (tick !== drag.anchor)
+        this.options.onLoop?.({ start: Math.min(tick, drag.anchor), end: Math.max(tick, drag.anchor) });
     } else {
       this.placePlayhead(e);
     }
   }
 
-  private placePlayhead(e: PointerEvent): void {
+  /** The tick under the pointer on the ruler, on the grid unless Shift is held. */
+  private rulerTick(e: PointerEvent): number {
     const area = arrangementArea(this.size);
     const tick = xToTick(this.cameraNow(), e.offsetX - area.x);
-    this.setPlayhead(this.snapTick(tick, this.snapping && !e.shiftKey));
+    return Math.max(0, this.snapTick(tick, this.snapping && !e.shiftKey));
+  }
+
+  private placePlayhead(e: PointerEvent): void {
+    const tick = this.rulerTick(e);
+    if (tick === this.playheadTick && this.drag?.kind === 'playhead' && e.type === 'pointermove') return;
+    this.setPlayhead(tick);
+    this.options.onSeek?.(tick);
   }
 }
 

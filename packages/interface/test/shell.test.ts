@@ -40,6 +40,18 @@ function commandsSince(host: FakeHost, from: number): string[] {
     .map((c: Command) => `${c.type} ${'id' in c.args ? String(c.args.id) : ''}`.trim());
 }
 
+const transportCommands = new Set(['transportPlay', 'transportStop', 'transportSeek', 'transportLoop', 'metronome']);
+
+/** The engine commands since `from`, without the transport's. */
+function engineCommandsSince(host: FakeHost, from: number): string[] {
+  return commandsSince(host, from).filter((c) => !transportCommands.has(c));
+}
+
+/** The transport's commands since `from`. */
+function transportCommandsSince(host: FakeHost, from: number): string[] {
+  return commandsSince(host, from).filter((c) => transportCommands.has(c));
+}
+
 describe('the shell', () => {
   beforeEach(() => {
     // The engine check and the diagnostics run on intervals; here they never fire, so a
@@ -83,25 +95,32 @@ describe('the shell', () => {
     let from = host.batches.length;
     expect(await shell.project.openPath('/songs/theirs.collabgod')).toBe(true);
     expect(shell.projector.session).toBe(shell.project.view);
-    await vi.waitFor(() => expect(commandsSince(host, from)).toEqual(['trackAdd t1']));
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackAdd t1']));
+    // Another project: the transport stops at the start with no loop (#30).
+    expect(transportCommandsSince(host, from)).toEqual(['transportStop', 'transportSeek', 'transportLoop']);
 
     from = host.batches.length;
     expect(await shell.project.edit({ type: 'track.add', track: { id: 't2', name: 'Bass', position: 'r' } })).toBe(
       true,
     );
-    await vi.waitFor(() => expect(commandsSince(host, from)).toEqual(['trackAdd t2']));
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackAdd t2']));
+    // An edit leaves the transport alone.
+    expect(transportCommandsSince(host, from)).toEqual([]);
 
     from = host.batches.length;
     expect(await shell.project.undo()).toBe(true);
-    await vi.waitFor(() => expect(commandsSince(host, from)).toEqual(['trackRemove t2']));
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackRemove t2']));
 
     from = host.batches.length;
     expect(await shell.project.redo()).toBe(true);
-    await vi.waitFor(() => expect(commandsSince(host, from)).toEqual(['trackAdd t2']));
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackAdd t2']));
 
     from = host.batches.length;
     expect(await shell.project.newProject()).toBe(true);
     expect(shell.projector.session).toBe(shell.project.view);
-    await vi.waitFor(() => expect(commandsSince(host, from).sort()).toEqual(['trackRemove t1', 'trackRemove t2']));
+    await vi.waitFor(() =>
+      expect(engineCommandsSince(host, from).sort()).toEqual(['trackRemove t1', 'trackRemove t2']),
+    );
+    expect(transportCommandsSince(host, from)).toEqual(['transportStop', 'transportSeek', 'transportLoop']);
   });
 });

@@ -194,6 +194,8 @@ export interface FrameInput {
   readonly timeSignature: TimeSignature;
   readonly tracks: readonly { readonly name: string }[];
   readonly playheadTick: number;
+  /** The loop range, drawn along the bottom of the ruler: bright while it loops, dim while not. */
+  readonly loop?: { readonly start: number; readonly end: number; readonly on: boolean } | undefined;
   /** A short line in the corner above the track headers. */
   readonly status: string;
 }
@@ -294,6 +296,12 @@ export function layoutFrame(
   for (const l of rulerLabels(ts, fromTick, toTick, camera.ticksPerPx)) {
     const x = area.x + tickToX(camera, l.tick) + 4;
     text(l.text, 'ruler', x, 5, area.x + area.width, l.weight === 'bar' ? colours.rulerText : colours.rulerTextDim);
+  }
+  const loop = input.loop;
+  if (loop !== undefined && loop.end > loop.start) {
+    const left = Math.max(area.x, snap(area.x + tickToX(camera, loop.start)));
+    const right = Math.min(area.x + area.width, snap(area.x + tickToX(camera, loop.end)));
+    rect(chrome, left, area.y - 4, right - left, 3, loop.on ? colours.loop : colours.loopOff);
   }
   if (playheadOnScreen) rect(chrome, playheadX - 4, area.y - 9, 9, 9, colours.playhead);
 

@@ -68,6 +68,30 @@
         background: rgb(42 66 112);
         border-color: rgb(79 140 255);
       }
+      #toolbar input,
+      #toolbar select {
+        font: inherit;
+        font-size: 12px;
+        color: rgb(216 221 232);
+        background: rgb(30 35 46);
+        border: 1px solid rgb(48 55 70);
+        border-radius: 4px;
+      }
+      #toolbar #tempo {
+        width: 64px;
+      }
+      #toolbar #numerator {
+        width: 40px;
+      }
+      #toolbar .readout {
+        align-self: center;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        color: rgb(163 171 189);
+      }
+      #toolbar #position {
+        min-width: 140px;
+      }
       #toolbar .group {
         display: flex;
         gap: 4px;
@@ -161,6 +185,50 @@
     <pre id="diagnostics" hidden></pre>
     <p id="no-webgl" hidden>This web view has no WebGL2, so the timeline cannot be drawn.</p>
     <div id="toolbar">
+      <div class="group" role="group" aria-label="Transport">
+        <button id="play-button" type="button" aria-pressed="false" title="Play or stop (Space)">Play</button>
+        <button
+          id="loop-button"
+          type="button"
+          aria-pressed="false"
+          title="Loop (L). Ctrl+drag or Cmd+drag on the ruler sets the range"
+        >
+          Loop
+        </button>
+        <button id="metronome-button" type="button" aria-pressed="false" title="Metronome">Click</button>
+        <span id="position" class="readout" title="Bar, beat and sixteenth · minutes and seconds"
+          >1.1.1 · 0:00.000</span
+        >
+        <input
+          id="tempo"
+          type="number"
+          min="20"
+          max="999"
+          step="0.01"
+          value="120"
+          title="Tempo in quarter notes a minute: the whole project's, shared with everyone in it"
+          aria-label="Tempo"
+        />
+        <input
+          id="numerator"
+          type="number"
+          min="1"
+          max="32"
+          step="1"
+          value="4"
+          title="Beats in a bar: the whole project's, shared with everyone in it"
+          aria-label="Beats in a bar"
+        />
+        <span class="readout">/</span>
+        <select id="denominator" title="The note value of a beat" aria-label="Beat note value">
+          <option>1</option>
+          <option>2</option>
+          <option selected>4</option>
+          <option>8</option>
+          <option>16</option>
+          <option>32</option>
+        </select>
+      </div>
       <div class="group" role="group" aria-label="Project">
         <button type="button" data-project="new" title="A new, empty project (Ctrl+N or Cmd+N)">New</button>
         <button type="button" data-project="open" title="Open a project file (Ctrl+O or Cmd+O)">Open…</button>

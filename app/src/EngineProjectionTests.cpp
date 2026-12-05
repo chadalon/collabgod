@@ -11,6 +11,7 @@
 #include "BridgeHost.h"
 #include "EngineHost.h"
 #include "EngineProjection.h"
+#include "EngineTransport.h"
 #include "Log.h"
 #include "SimulatedAudio.h"
 
@@ -142,14 +143,17 @@ namespace collabgod
                 options.watchForStalls = clock == SimulatedAudioDeviceType::Clock::realTime;
                 host = std::make_unique<EngineHost> (std::move (options));
                 projection = std::make_unique<EngineProjection> (*host);
+                transport = std::make_unique<EngineTransport> (*host);
                 bridge = std::make_unique<BridgeHost> (HostSettings {});
                 bridge->setProjection (projection.get());
+                bridge->setTransport (transport.get());
             }
 
             ~Fixture()
             {
                 host->getEdit().getTransport().stop (false, false);
                 bridge.reset();
+                transport.reset();
                 projection.reset();
                 host.reset();
             }
@@ -209,14 +213,14 @@ namespace collabgod
             bool start (double fromSeconds)
             {
                 pumpUntil ([this] { return host->isSettled(); }, 8000);
-                auto& transport = host->getEdit().getTransport();
-                transport.setPosition (te::TimePosition::fromSeconds (fromSeconds));
-                transport.play (false);
-                pumpUntil ([&] { return transport.isPlaying(); }, 3000);
+                auto& tracktionTransport = host->getEdit().getTransport();
+                tracktionTransport.setPosition (te::TimePosition::fromSeconds (fromSeconds));
+                tracktionTransport.play (false);
+                pumpUntil ([&] { return tracktionTransport.isPlaying(); }, 3000);
                 stoppedSinceStart = false;
                 // Past the first graph and the first file reads.
                 render (2);
-                return transport.isPlaying();
+                return tracktionTransport.isPlaying();
             }
 
             void stop() const { host->getEdit().getTransport().stop (false, false); }
@@ -248,6 +252,7 @@ namespace collabgod
             SimulatedAudioDeviceType* type = nullptr; // owned by the device manager
             std::unique_ptr<EngineHost> host;
             std::unique_ptr<EngineProjection> projection;
+            std::unique_ptr<EngineTransport> transport;
             std::unique_ptr<BridgeHost> bridge;
         };
 
@@ -265,6 +270,16 @@ namespace collabgod
             const auto* tracks = expected["tracks"].getArray();
             if (tracks == nullptr)
                 return "the example has no tracks";
+
+            const auto& timeline = expected["timeline"];
+            if (! timeline.isObject())
+                return "the example has no timeline";
+            if (std::abs (actual.timeline.tempo - static_cast<double> (timeline["tempo"])) > 1e-6
+                || actual.timeline.numerator != static_cast<int> (timeline["numerator"])
+                || actual.timeline.denominator != static_cast<int> (timeline["denominator"]))
+                return "the timeline reads back as " + juce::String (actual.timeline.tempo) + " in "
+                       + juce::String (actual.timeline.numerator) + "/" + juce::String (actual.timeline.denominator)
+                       + "; expected " + juce::JSON::toString (timeline, true);
 
             juce::StringArray actualIds, expectedIds;
             for (const auto& t : actual.tracks)
@@ -309,7 +324,7 @@ namespace collabgod
 
         bool equal (const bridge::EngineReadback& a, const bridge::EngineReadback& b)
         {
-            return a.tracks == b.tracks;
+            return a.tracks == b.tracks && a.timeline == b.timeline;
         }
 
         //==============================================================================
