@@ -201,3 +201,198 @@ collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
     }
 "
     "clear after a clip's end in its node (#29)")
+
+# 4. PROTOTYPE for #181, not for merging: r8brain-free-src in place of libsamplerate.
+#
+#    A clip given ResamplingQuality::sincBest is read through r8brain's CDSPResampler instead
+#    of libsamplerate, so the app can compare the two by setting COLLABGOD_PROTO_RESAMPLER=r8brain
+#    (EngineProjection::resamplingFor). COLLABGOD_PROTO_R8_TRANSBAND and COLLABGOD_PROTO_R8_ATTEN
+#    set its transition band (percent) and attenuation (dB); the defaults are CDSPResampler24's.
+#    Like patch 1, a jump primes the filter from the frames before it, here half the filter's
+#    length. A clip's speed ratio is not supported: r8brain converts at one fixed ratio.
+collabgod_patch_source("${_te}/tracktion_engine_playback.cpp"
+"#include \"tracktion_engine.h\"
+"
+"#include \"tracktion_engine.h\"
+
+// CollabGod prototype (cmake/TracktionPatches.cmake, #181).
+#include <CDSPResampler.h>
+"
+    "PROTOTYPE: include r8brain (#181)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
+"class HighQualityResamplerReader final  : public ResamplerReader
+{"
+"// CollabGod prototype (cmake/TracktionPatches.cmake, #181): r8brain-free-src in place of libsamplerate.
+class R8brainResamplerReader final : public ResamplerReader
+{
+public:
+    R8brainResamplerReader (std::unique_ptr<AudioReader> input, double sampleRateToConvertTo)
+        : ResamplerReader (std::move (input)),
+          numChannels ((int) source->getNumChannels()),
+          destSampleRate (sampleRateToConvertTo)
+    {
+        const auto envOr = [] (const char* name, double fallback)
+        {
+            const char* v = std::getenv (name);
+            return v != nullptr ? std::atof (v) : fallback;
+        };
+        const double transBand = envOr (\"COLLABGOD_PROTO_R8_TRANSBAND\", 2.0);
+        const double atten = envOr (\"COLLABGOD_PROTO_R8_ATTEN\", 206.91);
+
+        for (int c = 0; c < numChannels; ++c)
+            resamplers.push_back (std::make_unique<r8b::CDSPResampler> (sourceSampleRate, destSampleRate, (int) chunkSize,
+                                                                       transBand, atten, r8b::fprLinearPhase));
+
+        const int lookahead = resamplers.empty() ? 0 : resamplers[0]->getInLenBeforeOutPos (0);
+        primeFrames = static_cast<SampleCount> (std::ceil (lookahead * destSampleRate / sourceSampleRate)) + 1;
+        const int maxOut = resamplers.empty() ? 0 : resamplers[0]->getMaxOutLen ((int) chunkSize);
+        fifoCapacity = (size_t) maxOut + chunkSize + 16;
+
+        for (int c = 0; c < numChannels; ++c)
+            fifo.emplace_back (fifoCapacity, 0.0f);
+
+        inDouble.assign (chunkSize, 0.0);
+        discard = choc::buffer::createChannelArrayBuffer ((choc::buffer::ChannelCount) numChannels, chunkSize, [] { return 0.0f; });
+    }
+
+    SampleCount getPosition() override      { return static_cast<SampleCount> (readPosition + 0.5); }
+    double getSampleRate() override         { return destSampleRate; }
+    void setSpeedRatio (double r) override  { assert (r == 1.0); juce::ignoreUnused (r); }
+    void setGains (float l, float r) override { gains[0] = l; gains[1] = r; }
+    void reset() override {}
+
+    void setPosition (TimePosition t) override
+    {
+        setPosition (toSamples (t, destSampleRate));
+    }
+
+    void setPosition (SampleCount t) override
+    {
+        if (std::abs (t - getPosition()) <= 1)
+            return;
+
+        // Prime the filter from the frames before t, as patch 1 does for libsamplerate.
+        const auto preroll = std::min<SampleCount> (t, primeFrames);
+        source->setPosition (TimePosition::fromSamples (t - preroll, destSampleRate));
+
+        for (auto& r : resamplers)
+            r->clear();
+
+        fifoFrames = 0;
+        failedToRead = false;
+
+        for (SampleCount left = preroll; left > 0;)
+        {
+            const auto n = static_cast<choc::buffer::FrameCount> (std::min<SampleCount> (left, chunkSize));
+            readChunk (discard.getView().getStart (n));
+            left -= n;
+        }
+
+        readPosition = (double) t;
+    }
+
+    bool readSamples (choc::buffer::ChannelArrayView<float>& destBuffer) override
+    {
+        const auto numFramesToDo = destBuffer.getNumFrames();
+
+        for (choc::buffer::FrameCount start = 0; start < numFramesToDo;)
+        {
+            const auto n = std::min (numFramesToDo - start, chunkSize);
+
+            if (! readChunk (destBuffer.getFrameRange ({ start, start + n })))
+                return false;
+
+            start += n;
+        }
+
+        if (gains[0] != 1.0f || gains[1] != 1.0f)
+        {
+            choc::buffer::applyGain (destBuffer.getChannel (0), gains[0]);
+
+            if (destBuffer.getNumChannels() > 1)
+                choc::buffer::applyGain (destBuffer.getChannel (1), gains[1]);
+        }
+
+        return true;
+    }
+
+private:
+    static constexpr choc::buffer::FrameCount chunkSize = 256;
+    const int numChannels;
+    const double destSampleRate;
+    const double sourceSampleRate { source->getSampleRate() };
+
+    std::vector<std::unique_ptr<r8b::CDSPResampler>> resamplers;
+    std::vector<std::vector<float>> fifo;
+    size_t fifoCapacity = 0, fifoFrames = 0;
+    std::vector<double> inDouble;
+    SampleCount primeFrames = 0;
+    choc::buffer::ChannelArrayBuffer<float> scratchBuffer { choc::buffer::createChannelArrayBuffer ((choc::buffer::ChannelCount) numChannels, chunkSize, [] { return 0.0f; }) };
+    choc::buffer::ChannelArrayBuffer<float> discard;
+
+    double readPosition = 0.0;
+    float gains[2] = { 1.0f, 1.0f };
+    bool failedToRead = false;
+
+    bool readChunk (const choc::buffer::ChannelArrayView<float>& destBuffer)
+    {
+        const auto numFramesToDo = destBuffer.getNumFrames();
+
+        while (fifoFrames < numFramesToDo)
+        {
+            auto scratchView = scratchBuffer.getView();
+
+            if (failedToRead = ! source->readSamples (scratchView); failedToRead)
+                scratchView.clear();
+
+            int produced = 0;
+
+            for (int c = 0; c < numChannels; ++c)
+            {
+                for (choc::buffer::FrameCount i = 0; i < chunkSize; ++i)
+                    inDouble[i] = scratchView.getSample ((choc::buffer::ChannelCount) c, i);
+
+                double* op = nullptr;
+                produced = resamplers[(size_t) c]->process (inDouble.data(), (int) chunkSize, op);
+                assert (fifoFrames + (size_t) produced <= fifoCapacity);
+
+                for (int i = 0; i < produced; ++i)
+                    fifo[(size_t) c][fifoFrames + (size_t) i] = (float) op[i];
+            }
+
+            fifoFrames += (size_t) produced;
+        }
+
+        if (failedToRead)
+        {
+            destBuffer.clear();
+            return false;
+        }
+
+        for (int c = 0; c < numChannels; ++c)
+        {
+            auto& f = fifo[(size_t) c];
+
+            for (choc::buffer::FrameCount i = 0; i < numFramesToDo; ++i)
+                destBuffer.getSample ((choc::buffer::ChannelCount) c, i) = f[i];
+
+            std::memmove (f.data(), f.data() + numFramesToDo, (fifoFrames - numFramesToDo) * sizeof (float));
+        }
+
+        fifoFrames -= numFramesToDo;
+        readPosition += numFramesToDo;
+        return true;
+    }
+};
+
+class HighQualityResamplerReader final  : public ResamplerReader
+{"
+    "PROTOTYPE: r8brain resampler reader (#181)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
+"    else
+        resamplerAudioReader    = std::make_unique<HighQualityResamplerReader> (std::move (loopReader), outputSampleRate, resamplingQuality);"
+"    else if (resamplingQuality == ResamplingQuality::sincBest)
+        resamplerAudioReader    = std::make_unique<R8brainResamplerReader> (std::move (loopReader), outputSampleRate); // CollabGod prototype (#181)
+    else
+        resamplerAudioReader    = std::make_unique<HighQualityResamplerReader> (std::move (loopReader), outputSampleRate, resamplingQuality);"
+    "PROTOTYPE: use r8brain for sincBest (#181)")

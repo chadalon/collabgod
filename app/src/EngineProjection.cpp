@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <limits>
 
 namespace te = tracktion;
@@ -97,6 +99,14 @@ namespace collabgod
         const auto fileRate = te::AudioFile (edit.engine, file).getSampleRate();
         const auto rate = deviceRate();
         const auto resampled = fileRate > 0.0 && rate > 0.0 && std::abs (fileRate - rate) > 0.5;
+        // PROTOTYPE for #181: COLLABGOD_PROTO_RESAMPLER=r8brain reads resampled clips through
+        // r8brain, which the patched Tracktion uses for sincBest (cmake/TracktionPatches.cmake).
+        static const bool r8brain = [] {
+            const char* v = std::getenv ("COLLABGOD_PROTO_RESAMPLER");
+            return v != nullptr && std::strcmp (v, "r8brain") == 0;
+        }();
+        if (resampled && r8brain)
+            return te::ResamplingQuality::sincBest;
         return resampled ? te::ResamplingQuality::sincFast : te::ResamplingQuality::lagrange;
     }
 

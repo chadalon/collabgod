@@ -55,7 +55,14 @@ collabgod_declare_pinned(tracktion
     ${COLLABGOD_TRACKTION_COMMIT}
     SOURCE_SUBDIR do-not-configure)
 
-FetchContent_MakeAvailable(juce tracktion)
+# PROTOTYPE for #181, not for merging: r8brain-free-src 7.7 (MIT), headers only, for the
+# resampler patch in TracktionPatches.cmake. It has no CMakeLists.txt, so it is only downloaded.
+collabgod_declare_pinned(r8brain
+    https://github.com/avaneev/r8brain-free-src.git
+    5792291ad66b04e87fd61a3d92606214632c6cfc
+    SOURCE_SUBDIR do-not-configure)
+
+FetchContent_MakeAvailable(juce tracktion r8brain)
 
 include(${_collabgod_cmake_dir}/TracktionPatches.cmake)
 include(${_collabgod_cmake_dir}/JucePatches.cmake)

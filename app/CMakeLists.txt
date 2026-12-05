@@ -92,6 +92,8 @@ endif()
 
 # BridgeContract.h includes BridgeCodec.h from src/.
 target_include_directories(collabgod PRIVATE src "${COLLABGOD_BRIDGE_CPP_DIR}")
+# PROTOTYPE for #181: r8brain's headers, for Tracktion's patched resampler reader.
+target_include_directories(collabgod SYSTEM PRIVATE "${r8brain_SOURCE_DIR}")
 
 target_compile_definitions(collabgod PRIVATE
     JUCE_USE_CURL=0
