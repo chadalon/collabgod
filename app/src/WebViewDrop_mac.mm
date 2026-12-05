@@ -38,9 +38,22 @@ namespace collabgod
                                                             }];
         }
 
-        /** The class this view's own class was given in place of. */
+        /** Each drop-taking subclass, and the class it was made from. */
+        std::map<Class, Class>& originals()
+        {
+            static std::map<Class, Class> map;
+            return map;
+        }
+
+        /** The class this view's own class was given in place of. Found from the subclass made here,
+            not as the view's class's superclass: something else, such as Key-Value Observing, may
+            have given the view a subclass of its own on top, and calling that would call these
+            methods again, without end. */
         Class originalClass (id self)
         {
+            for (Class c = object_getClass (self); c != nil; c = class_getSuperclass (c))
+                if (const auto found = originals().find (c); found != originals().end())
+                    return found->second;
             return class_getSuperclass (object_getClass (self));
         }
 
@@ -100,11 +113,11 @@ namespace collabgod
             itself if it is one already. */
         Class dropTakingClass (Class original)
         {
-            if (juce::String (class_getName (original)).startsWith (prefix))
+            if (originals().count (original) > 0)
                 return original;
             const auto name = juce::String (prefix) + class_getName (original);
             if (Class existing = objc_getClass (name.toRawUTF8()))
-                return existing;
+                return originals().count (existing) > 0 ? existing : nil;
 
             Class subclass = objc_allocateClassPair (original, name.toRawUTF8(), 0);
             if (subclass == nil)
@@ -116,6 +129,7 @@ namespace collabgod
             class_addMethod (subclass, @selector (performDragOperation:), (IMP) performDragOperation,
                              boolTypes.c_str());
             objc_registerClassPair (subclass);
+            originals()[subclass] = original;
             return subclass;
         }
     }

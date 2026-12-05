@@ -20,7 +20,17 @@ namespace collabgod
     class BackgroundThread
     {
     public:
-        explicit BackgroundThread (const juce::String& threadName = "CollabGod files");
+        /** What becomes of work still waiting when the thread is destroyed. */
+        enum class AtQuit
+        {
+            /** It runs first, for up to 30 seconds: a person who saves and quits expects the save. */
+            finishWaitingWork,
+            /** It is dropped unrun; the work running is waited for, for up to a second. */
+            dropWaitingWork,
+        };
+
+        explicit BackgroundThread (const juce::String& threadName = "CollabGod files",
+                                   AtQuit atQuit = AtQuit::finishWaitingWork);
         ~BackgroundThread();
 
         Background background();
@@ -31,6 +41,7 @@ namespace collabgod
     private:
         juce::ThreadPool pool;
         std::shared_ptr<bool> alive;
+        const AtQuit atQuit;
 
         JUCE_DECLARE_NON_COPYABLE (BackgroundThread)
     };

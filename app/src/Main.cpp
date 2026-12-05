@@ -366,7 +366,8 @@ namespace collabgod
 
             // Samples (#32), read on a thread of their own so hashing a long file never holds up a save.
             // The bridge check imports a tone the app writes, with no dialog to answer.
-            sampleFiles = std::make_unique<BackgroundThread> ("CollabGod samples");
+            sampleFiles =
+                std::make_unique<BackgroundThread> ("CollabGod samples", BackgroundThread::AtQuit::dropWaitingWork);
             if (hostSettings.selfCheck)
             {
                 const auto tone = checkFolder->getFile().getChildFile ("samples").getChildFile ("check tone.wav");
@@ -430,8 +431,9 @@ namespace collabgod
             mainWindow.reset();
             host->setProjects (nullptr);
             host->setSamples (nullptr);
-            sampleFiles.reset();
+            // The host first: it tells a file being read to stop, so the thread need not wait for it.
             samples.reset();
+            sampleFiles.reset();
             files.reset(); // finishes any save in progress
             projects.reset();
             host.reset();

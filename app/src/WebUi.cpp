@@ -23,8 +23,11 @@ namespace collabgod
         browser = std::make_unique<juce::WebBrowserComponent> (makeOptions());
         matchWebViewBackground (*browser, juce::Colour (bridge::backgroundArgb));
         takeFileDrops (*browser,
-                       [this] (const juce::StringArray& paths, juce::Point<float> where)
+                       // A drop runs a moment later, so it may come after this is gone.
+                       [this, open = pageOpen] (const juce::StringArray& paths, juce::Point<float> where)
                        {
+                           if (! *open)
+                               return;
                            bridge::FilesDropped dropped;
                            for (const auto& path : paths)
                                dropped.paths.push_back (path);

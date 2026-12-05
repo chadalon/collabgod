@@ -7,6 +7,21 @@
       "audioHash": ""
     },
     {
+      "file": "tone-16-extensible.wav",
+      "fileHash": "cca95791009a603e060ce6880f3317e3558183b0d03a24d6b5c283297206bb7e",
+      "audioHash": "7915a38fc17c79a6bffb4743b9aa4cab51ae2ea5aa896f6029311d9f93ae18c9"
+    },
+    {
+      "file": "tone-16-odd-chunk.wav",
+      "fileHash": "c479d290455a7f17d7317e66837f64f8a117c65e7cb54562379332ae6d50c522",
+      "audioHash": "7915a38fc17c79a6bffb4743b9aa4cab51ae2ea5aa896f6029311d9f93ae18c9"
+    },
+    {
+      "file": "tone-16-offset.aiff",
+      "fileHash": "1f9e95fae35f9a75811a016b054d8428744e0ada9fa8ed44587110c0d91519f5",
+      "audioHash": "7915a38fc17c79a6bffb4743b9aa4cab51ae2ea5aa896f6029311d9f93ae18c9"
+    },
+    {
       "file": "tone-16-sowt.aif",
       "fileHash": "db989610ca1bda87812ffac1a5479863fa18cfd57704c276fa6ad2bdc1fa8fb7",
       "audioHash": "7915a38fc17c79a6bffb4743b9aa4cab51ae2ea5aa896f6029311d9f93ae18c9"
@@ -15,6 +30,11 @@
       "file": "tone-16-tagged.wav",
       "fileHash": "80ae7c170edf596d89b3923bf4ad3d0cb90133c386c8a1665ccc34696a53924e",
       "audioHash": "7915a38fc17c79a6bffb4743b9aa4cab51ae2ea5aa896f6029311d9f93ae18c9"
+    },
+    {
+      "file": "tone-16-truncated.wav",
+      "fileHash": "005410948ff46677c995265f88cfb80b12b04cfa8657b782c654e074fabfeb10",
+      "audioHash": "3c6ef79330601130646242adb70d1cd18322405f330dba99169823d8bb77ff1d"
     },
     {
       "file": "tone-16.aiff",
@@ -40,6 +60,11 @@
       "file": "tone-8.wav",
       "fileHash": "7d6a24b7e257036b7c67dfe5e77175de369eda59a2ccc5ccccda19920397399c",
       "audioHash": "852af8e4a4677dfd94c70488b370f1fccf5194f977d433915342af7ce0b155f3"
+    },
+    {
+      "file": "tone-float-fl32.aif",
+      "fileHash": "d3ea70591593a5ec77821096550207b319da65088d5162a7abe8d9fce3944e7e",
+      "audioHash": "4ab91927afbfe7a5831af5361bd288c26f16a91ebbd3608f4428bfc3a5554f20"
     },
     {
       "file": "tone-float.wav",

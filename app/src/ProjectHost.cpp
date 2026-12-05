@@ -9,9 +9,10 @@ namespace collabgod
 {
     // ------------------------------------------------------------------ background work
 
-    BackgroundThread::BackgroundThread (const juce::String& threadName)
+    BackgroundThread::BackgroundThread (const juce::String& threadName, AtQuit quit)
         : pool (juce::ThreadPoolOptions {}.withThreadName (threadName).withNumberOfThreads (1)),
-          alive (std::make_shared<bool> (true))
+          alive (std::make_shared<bool> (true)),
+          atQuit (quit)
     {
     }
 
@@ -21,7 +22,7 @@ namespace collabgod
         // Let every save already given finish: a person who saves and quits expects the save.
         // removeAllJobs waits only for the job that is running and deletes the queued ones unrun,
         // so wait for the queue to empty first.
-        if (! waitUntilIdle (30000))
+        if (atQuit == AtQuit::finishWaitingWork && ! waitUntilIdle (30000))
             collabgod::log ("Quit with saves still waiting after 30 seconds; they are lost");
         pool.removeAllJobs (true, 1000);
     }

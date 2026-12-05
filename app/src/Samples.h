@@ -6,6 +6,8 @@
 #include "BridgeContract.h"
 #include "ProjectHost.h"
 
+#include <array>
+#include <atomic>
 #include <functional>
 #include <optional>
 
@@ -38,12 +40,44 @@ namespace collabgod
         on every sample. Container and byte order are left out. */
     juce::String canonicalDescriptor (const PcmLayout&);
 
-    /** SHA-256 of a file's bytes, 64 lowercase hex digits; empty if it cannot be read. */
-    juce::String fileSha256 (const juce::File&);
+    /** SHA-256, fed a piece at a time, so that one read of a file can feed two hashes.
+        juce::SHA256 only hashes a whole stream at once. */
+    class Sha256
+    {
+    public:
+        void update (const void* data, size_t bytes);
+        /** The hash of everything given, 64 lowercase hex digits. Call it once. */
+        juce::String finish();
 
-    /** SHA-256 of the canonical descriptor and then the samples as little-endian signed values (ADR-0008);
-        empty if the samples cannot be read. */
-    juce::String audioSha256 (const juce::File&, const PcmLayout&);
+    private:
+        void compress();
+
+        std::array<juce::uint32, 8> state { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                                            0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+        std::array<juce::uint8, 64> block {};
+        size_t filled = 0;
+        juce::uint64 total = 0;
+    };
+
+    /** Set to stop work on samples: the app is closing. */
+    using StopFlag = std::atomic<bool>;
+
+    struct SampleHashes
+    {
+        /** Why there are no hashes, to follow the file's name: "cannot be read". */
+        juce::String error;
+        /** The error is that `stop` was set. */
+        bool stopped = false;
+        /** SHA-256 of the file's bytes, 64 lowercase hex digits. */
+        juce::String fileHash;
+        /** SHA-256 of the canonical descriptor and then the samples as little-endian signed values
+            (ADR-0008), for PCM WAV, AIFF and AIFF-C; empty for anything else. */
+        juce::String audioHash;
+    };
+
+    /** Both of a file's hashes, from one read of it, so that both are of the same bytes (ADR-0008).
+        Stops early, with an error, once `stop` is set. Blocking: call it off the message thread. */
+    SampleHashes hashSample (const juce::File&, const StopFlag* stop = nullptr);
 
     /** A sample read whole: its info, or why it cannot be a clip. */
     struct SampleReading
@@ -54,7 +88,7 @@ namespace collabgod
 
     /** Hashes `file` and reads its format: what `analyseSample` answers. Blocking: call it off the
         message thread. */
-    SampleReading analyseSample (const juce::File& file, juce::AudioFormatManager&);
+    SampleReading analyseSample (const juce::File& file, juce::AudioFormatManager&, const StopFlag* stop = nullptr);
 
     struct PeaksReading
     {
@@ -65,7 +99,11 @@ namespace collabgod
     /** Decodes `file` and gives the lowest and highest sample of every `framesPerPeak` frames over all
         channels, quantised as the page's `buildPeaks` does (packages/interface/src/timeline/peaks.ts).
         Blocking: call it off the message thread. */
-    PeaksReading readPeaks (const juce::File& file, int framesPerPeak, juce::AudioFormatManager&);
+    PeaksReading readPeaks (const juce::File& file, int framesPerPeak, juce::AudioFormatManager&,
+                            const StopFlag* stop = nullptr);
+
+    /** The most frames per peak `readPeaks` takes; the page asks for 256. */
+    constexpr int maxFramesPerPeak = 65536;
 
     /** Shows a dialog to pick audio files and answers on the message thread: none if cancelled. */
     using AudioFileDialogs =
@@ -88,6 +126,8 @@ namespace collabgod
     {
     public:
         SampleHost (Background, AudioFileDialogs);
+        /** Stops the file being read, and the ones waiting, without reading them. */
+        ~SampleHost();
 
         void analyseSample (const bridge::SamplePath&, const bridge::Reply<bridge::SampleInfo>&);
         void samplePeaks (const bridge::PeaksRequest&, const bridge::Reply<bridge::SamplePeaks>&);
@@ -95,6 +135,7 @@ namespace collabgod
 
     private:
         std::shared_ptr<juce::AudioFormatManager> formatManager;
+        const std::shared_ptr<StopFlag> stopping;
         const Background background;
         const AudioFileDialogs dialogs;
 

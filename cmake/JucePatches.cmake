@@ -78,8 +78,11 @@ collabgod_patch_source("${_juce_gui_extra}/native/juce_WebBrowserComponent_windo
                                                                      if (const auto path = callMethodWithLpwstrResult (file.get(), &ICoreWebView2File::get_Path))
                                                                          paths.add (*path);
                                                              }
-                                                             const auto target = event[\"eventId\"].toString() == \"__juce__invoke\" ? event[\"payload\"][\"params\"][0]
-                                                                                                                                : event[\"payload\"];
+                                                             // var's [int] needs an array with that element in it.
+                                                             const auto params = event[\"payload\"][\"params\"];
+                                                             const auto target = event[\"eventId\"].toString() != \"__juce__invoke\" ? event[\"payload\"]
+                                                                                 : params.isArray() && params.size() > 0 ? params[0]
+                                                                                                                          : var();
                                                              if (auto* object = target.getDynamicObject())
                                                                  object->setProperty (\"files\", paths);
                                                          }

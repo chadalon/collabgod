@@ -9,8 +9,10 @@
 
 #include "Samples.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace collabgod
 {
@@ -41,9 +43,15 @@ namespace collabgod
             return bigEndian ? juce::ByteOrder::bigEndianShort (p) : juce::ByteOrder::littleEndianShort (p);
         }
 
+        /** A chunk id as text. A byte that is not printable ASCII (the start of an MP3, say) becomes
+            '?', so it matches no id and never reaches juce::String as raw bytes. */
         juce::String fourCc (const juce::MemoryBlock& b, size_t at)
         {
-            return juce::String (static_cast<const char*> (b.getData()) + at, 4);
+            const auto* bytes = static_cast<const juce::uint8*> (b.getData()) + at;
+            char text[5] {};
+            for (size_t i = 0; i < 4; ++i)
+                text[i] = bytes[i] >= 0x20 && bytes[i] < 0x7f ? (char) bytes[i] : '?';
+            return juce::String (text);
         }
 
         int frameBytes (int bits, int channels)
@@ -312,98 +320,6 @@ namespace collabgod
             return text;
         }
 
-        /** The descriptor, then the samples converted to little-endian signed, as one stream. */
-        class CanonicalPcmStream final : public juce::InputStream
-        {
-        public:
-            CanonicalPcmStream (const juce::File& file, const PcmLayout& layout)
-                : source (file),
-                  prefix (canonicalDescriptor (layout).toStdString()),
-                  remaining (layout.dataLength),
-                  sampleBytes (layout.bits / 8),
-                  swap (layout.bigEndian && layout.bits > 8),
-                  flip8 (layout.unsigned8),
-                  buffer ((size_t) chunk)
-            {
-                ok = source.openedOk() && source.setPosition (layout.dataOffset);
-            }
-
-            bool openedOk() const { return ok; }
-
-            juce::int64 getTotalLength() override { return -1; }
-            bool isExhausted() override { return prefixAt >= prefix.size() && at >= ready && remaining <= 0; }
-            juce::int64 getPosition() override { return position; }
-            bool setPosition (juce::int64) override { return false; }
-
-            int read (void* destination, int bytes) override
-            {
-                auto* out = static_cast<char*> (destination);
-                int written = 0;
-                while (written < bytes)
-                {
-                    if (prefixAt < prefix.size())
-                    {
-                        const auto n = (int) juce::jmin ((size_t) (bytes - written), prefix.size() - prefixAt);
-                        std::memcpy (out + written, prefix.data() + prefixAt, (size_t) n);
-                        prefixAt += (size_t) n;
-                        written += n;
-                        continue;
-                    }
-                    if (at >= ready && ! refill())
-                        break;
-                    const auto n = juce::jmin (bytes - written, ready - at);
-                    std::memcpy (out + written, buffer.getData() + at, (size_t) n);
-                    at += n;
-                    written += n;
-                }
-                position += written;
-                return written;
-            }
-
-        private:
-            bool refill()
-            {
-                if (remaining <= 0 || ! ok)
-                    return false;
-                // Whole samples only, so a sample is never split between two refills.
-                const auto want =
-                    (int) juce::jmin ((juce::int64) (chunk - chunk % juce::jmax (1, sampleBytes)), remaining);
-                auto got = source.read (buffer.getData(), want);
-                got -= got % juce::jmax (1, sampleBytes);
-                if (got <= 0)
-                {
-                    remaining = 0; // the file shrank while it was read
-                    return false;
-                }
-                remaining -= got;
-                auto* bytes = buffer.getData();
-                if (flip8)
-                    for (int i = 0; i < got; ++i)
-                        bytes[i] ^= 0x80;
-                else if (swap)
-                    for (int i = 0; i < got; i += sampleBytes)
-                        std::reverse (bytes + i, bytes + i + sampleBytes);
-                at = 0;
-                ready = got;
-                return true;
-            }
-
-            static constexpr int chunk = 1 << 16;
-
-            juce::FileInputStream source;
-            const std::string prefix;
-            size_t prefixAt = 0;
-            juce::int64 remaining;
-            const int sampleBytes;
-            const bool swap;
-            const bool flip8;
-            bool ok = false;
-            juce::HeapBlock<juce::uint8> buffer;
-            int at = 0;
-            int ready = 0;
-            juce::int64 position = 0;
-        };
-
         /** A sample value in -1 to 1 as a byte, rounded down or up, as peaks.ts quantises. */
         int quantise (float v, bool up)
         {
@@ -458,32 +374,190 @@ namespace collabgod
                + " " + juce::String (layout.channels) + " " + javascriptNumber (layout.sampleRate) + "\n";
     }
 
-    juce::String fileSha256 (const juce::File& file)
+    void Sha256::update (const void* data, size_t bytes)
     {
-        juce::FileInputStream raw (file);
-        if (! raw.openedOk())
-            return {};
-        juce::BufferedInputStream in (raw, 1 << 16);
-        return juce::SHA256 (in).toHexString();
+        const auto* from = static_cast<const juce::uint8*> (data);
+        total += bytes;
+        while (bytes > 0)
+        {
+            const auto take = juce::jmin (bytes, block.size() - filled);
+            std::memcpy (block.data() + filled, from, take);
+            filled += take;
+            from += take;
+            bytes -= take;
+            if (filled == block.size())
+            {
+                compress();
+                filled = 0;
+            }
+        }
     }
 
-    juce::String audioSha256 (const juce::File& file, const PcmLayout& layout)
+    juce::String Sha256::finish()
     {
-        CanonicalPcmStream in (file, layout);
+        const auto bits = total * 8;
+        const juce::uint8 one = 0x80;
+        const juce::uint8 zero = 0;
+        update (&one, 1);
+        while (filled != 56)
+            update (&zero, 1);
+        std::array<juce::uint8, 8> length {};
+        for (size_t i = 0; i < length.size(); ++i)
+            length[i] = (juce::uint8) (bits >> (56 - 8 * i));
+        update (length.data(), length.size());
+        juce::String hex;
+        for (const auto word : state)
+            hex << juce::String::toHexString ((juce::int64) word).paddedLeft ('0', 8);
+        return hex;
+    }
+
+    void Sha256::compress()
+    {
+        static constexpr std::array<juce::uint32, 64> k {
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+        };
+        const auto rotr = [] (juce::uint32 x, int n) { return (x >> n) | (x << (32 - n)); };
+        std::array<juce::uint32, 64> w {};
+        for (size_t i = 0; i < 16; ++i)
+            w[i] = juce::ByteOrder::bigEndianInt (block.data() + 4 * i);
+        for (size_t i = 16; i < 64; ++i)
+        {
+            const auto s0 = rotr (w[i - 15], 7) ^ rotr (w[i - 15], 18) ^ (w[i - 15] >> 3);
+            const auto s1 = rotr (w[i - 2], 17) ^ rotr (w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        auto [a, b, c, d, e, f, g, h] = state;
+        for (size_t i = 0; i < 64; ++i)
+        {
+            const auto t1 = h + (rotr (e, 6) ^ rotr (e, 11) ^ rotr (e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];
+            const auto t2 = (rotr (a, 2) ^ rotr (a, 13) ^ rotr (a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+            h = g;
+            g = f;
+            f = e;
+            e = d + t1;
+            d = c;
+            c = b;
+            b = a;
+            a = t1 + t2;
+        }
+        const std::array<juce::uint32, 8> add { a, b, c, d, e, f, g, h };
+        for (size_t i = 0; i < state.size(); ++i)
+            state[i] += add[i];
+    }
+
+    SampleHashes hashSample (const juce::File& file, const StopFlag* stop)
+    {
+        SampleHashes out;
+        juce::FileInputStream in (file);
         if (! in.openedOk())
-            return {};
-        return juce::SHA256 (in).toHexString();
+        {
+            out.error = "cannot be read";
+            return out;
+        }
+        // Only the chunk headers are read here; every byte is then read once, for both hashes.
+        juce::String reason;
+        const auto layout = readPcmLayout (in, reason);
+        if (! in.setPosition (0))
+        {
+            out.error = "cannot be read";
+            return out;
+        }
+
+        Sha256 whole;
+        Sha256 audio;
+        juce::int64 dataStart = 0;
+        juce::int64 dataEnd = 0;
+        size_t sampleBytes = 1;
+        bool swap = false;
+        bool flip8 = false;
+        if (layout.has_value())
+        {
+            const auto descriptor = canonicalDescriptor (*layout).toStdString();
+            audio.update (descriptor.data(), descriptor.size());
+            dataStart = layout->dataOffset;
+            dataEnd = layout->dataOffset + layout->dataLength;
+            sampleBytes = (size_t) juce::jmax (1, layout->bits / 8);
+            swap = layout->bigEndian && layout->bits > 8;
+            flip8 = layout->unsigned8;
+        }
+
+        // A sample can be split between two reads: its first bytes wait here for the rest.
+        std::vector<juce::uint8> pending;
+        pending.reserve (sampleBytes);
+        const auto feedAudio = [&] (juce::uint8* bytes, size_t count)
+        {
+            const auto take = [&] (juce::uint8* sample)
+            {
+                if (flip8)
+                    sample[0] ^= 0x80;
+                else if (swap)
+                    std::reverse (sample, sample + sampleBytes);
+                audio.update (sample, sampleBytes);
+            };
+            size_t i = 0;
+            while (! pending.empty() && i < count)
+            {
+                pending.push_back (bytes[i++]);
+                if (pending.size() == sampleBytes)
+                {
+                    take (pending.data());
+                    pending.clear();
+                }
+            }
+            for (; i + sampleBytes <= count; i += sampleBytes)
+                take (bytes + i);
+            pending.insert (pending.end(), bytes + i, bytes + count);
+        };
+
+        constexpr int chunk = 1 << 16;
+        juce::HeapBlock<juce::uint8> buffer ((size_t) chunk);
+        juce::int64 position = 0;
+        for (;;)
+        {
+            if (stop != nullptr && stop->load())
+            {
+                out.stopped = true;
+                out.error = "was not read: CollabGod is closing";
+                return out;
+            }
+            const auto got = in.read (buffer.getData(), chunk);
+            if (got <= 0)
+                break;
+            whole.update (buffer.getData(), (size_t) got);
+            const auto from = juce::jmax (position, dataStart);
+            const auto to = juce::jmin (position + got, dataEnd);
+            if (from < to)
+                feedAudio (buffer.getData() + (from - position), (size_t) (to - from));
+            position += got;
+        }
+        out.fileHash = whole.finish();
+        // A file that ended in the middle of a sample: the partial sample is left out, as the spike does.
+        if (layout.has_value())
+            out.audioHash = audio.finish();
+        return out;
     }
 
     // ------------------------------------------------------------------ reading a sample
 
-    SampleReading analyseSample (const juce::File& file, juce::AudioFormatManager& formats)
+    SampleReading analyseSample (const juce::File& file, juce::AudioFormatManager& formats, const StopFlag* stop)
     {
         SampleReading out;
         auto& info = out.info;
         info.path = file.getFullPathName();
         info.name = file.getFileName();
 
+        if (file.isDirectory())
+        {
+            out.error = "\"" + file.getFileName() + "\" is a folder; add the audio files in it instead";
+            return out;
+        }
         const auto before = stampOf (file);
         if (before.size < 0)
         {
@@ -491,20 +565,14 @@ namespace collabgod
             return out;
         }
 
-        info.fileHash = fileSha256 (file);
-        if (info.fileHash.isEmpty())
+        const auto hashes = hashSample (file, stop);
+        if (hashes.error.isNotEmpty())
         {
-            out.error = "\"" + file.getFileName() + "\" cannot be read";
+            out.error = "\"" + file.getFileName() + "\" " + hashes.error;
             return out;
         }
-
-        {
-            juce::FileInputStream in (file);
-            juce::String reason;
-            if (in.openedOk())
-                if (const auto layout = readPcmLayout (in, reason))
-                    info.audioHash = audioSha256 (file, *layout);
-        }
+        info.fileHash = hashes.fileHash;
+        info.audioHash = hashes.audioHash;
 
         const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
         if (reader == nullptr)
@@ -533,12 +601,13 @@ namespace collabgod
         return out;
     }
 
-    PeaksReading readPeaks (const juce::File& file, int framesPerPeak, juce::AudioFormatManager& formats)
+    PeaksReading readPeaks (const juce::File& file, int framesPerPeak, juce::AudioFormatManager& formats,
+                            const StopFlag* stop)
     {
         PeaksReading out;
-        if (framesPerPeak < 1)
+        if (framesPerPeak < 1 || framesPerPeak > maxFramesPerPeak)
         {
-            out.error = "framesPerPeak must be 1 or more";
+            out.error = "framesPerPeak must be from 1 to " + juce::String (maxFramesPerPeak);
             return out;
         }
         const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
@@ -561,6 +630,11 @@ namespace collabgod
 
         for (juce::int64 first = 0; first < count; first += peaksPerBlock)
         {
+            if (stop != nullptr && stop->load())
+            {
+                out.error = "\"" + file.getFileName() + "\" was not read: CollabGod is closing";
+                return out;
+            }
             const auto start = first * framesPerPeak;
             const auto n = (int) juce::jmin ((juce::int64) blockFrames, frames - start);
             if (n > 0)
@@ -640,10 +714,17 @@ namespace collabgod
 
     SampleHost::SampleHost (Background b, AudioFileDialogs d)
         : formatManager (std::make_shared<juce::AudioFormatManager>()),
+          stopping (std::make_shared<StopFlag> (false)),
           background (std::move (b)),
           dialogs (std::move (d))
     {
         formatManager->registerBasicFormats();
+    }
+
+    SampleHost::~SampleHost()
+    {
+        // A file being read stops within one block, and those waiting are not read at all.
+        stopping->store (true);
     }
 
     void SampleHost::analyseSample (const bridge::SamplePath& params, const bridge::Reply<bridge::SampleInfo>& reply)
@@ -655,8 +736,8 @@ namespace collabgod
             return;
         }
         auto reading = std::make_shared<SampleReading>();
-        background ([file = juce::File (params.path), reading, formats = formatManager]
-                    { *reading = collabgod::analyseSample (file, *formats); },
+        background ([file = juce::File (params.path), reading, formats = formatManager, stop = stopping]
+                    { *reading = collabgod::analyseSample (file, *formats, stop.get()); },
                     [reading, reply]
                     {
                         if (reading->error.isNotEmpty())
@@ -674,8 +755,10 @@ namespace collabgod
             return;
         }
         auto reading = std::make_shared<PeaksReading>();
-        background ([file = juce::File (params.path), every = (int) params.framesPerPeak, reading,
-                     formats = formatManager] { *reading = readPeaks (file, every, *formats); },
+        // Clamped here too: the int below must not wrap.
+        const auto every = (int) juce::jlimit (0.0, (double) maxFramesPerPeak + 1, (double) params.framesPerPeak);
+        background ([file = juce::File (params.path), every, reading, formats = formatManager, stop = stopping]
+                    { *reading = readPeaks (file, every, *formats, stop.get()); },
                     [reading, reply]
                     {
                         if (reading->error.isNotEmpty())
