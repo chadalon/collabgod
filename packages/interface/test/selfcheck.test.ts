@@ -24,6 +24,7 @@ import { EngineProjector, holdsEngineCommands } from '../src/engine/projector';
 import { cssRgb, type Report, runSelfCheck } from '../src/selfcheck';
 import type { ShaderProgramSource } from '../src/shaders';
 import type { BenchmarkReport } from '../src/timeline/benchmark';
+import { idleTransport, Transport } from '../src/transport';
 import { InlinePeakComputer, type PeakComputer } from '../src/timeline/peakWorker';
 import { FakeEngine } from './engineHelpers';
 import { FakeGl, type FakeGlOptions } from './fakegl';
@@ -147,7 +148,17 @@ function setup(
   const fakeGl = options.gl === null ? undefined : new FakeGl(options.gl ?? { webkit: true });
   let released = 0;
   let benchmarks = 0;
-  const makeFrame = (): Frame => ({ seq: seq++, hostTimeMs: seq * 16.7, lastProbe, lateCallbacks: 0 });
+  // The transport: moves on 16.7 ms a frame while playing, and wraps in the loop.
+  let transport = { ...idleTransport };
+  const makeFrame = (): Frame => {
+    if (transport.playing) {
+      let position = transport.position + 0.0167;
+      if (transport.looping && transport.position < transport.loopEnd && position >= transport.loopEnd)
+        position = transport.loopStart + (position - transport.loopEnd);
+      transport = { ...transport, position };
+    }
+    return { seq: seq++, hostTimeMs: seq * 16.7, lastProbe, lateCallbacks: 0, transport: { ...transport } };
+  };
 
   // Audio: the contract's example status, on a simulated type with one or two devices.
   const outputs = options.oneAudioDevice ? ['Simulated Output 1'] : ['Simulated Output 1', 'Simulated Output 2'];
@@ -195,6 +206,18 @@ function setup(
       clipSet: (args) => engine.apply([{ type: 'clipSet', args }]),
       clipRemove: (args) => engine.apply([{ type: 'clipRemove', args }]),
       engineReset: (args) => engine.apply([{ type: 'engineReset', args }]),
+      timelineSet: (args) => engine.apply([{ type: 'timelineSet', args }]),
+      transportPlay: () => void (transport = { ...transport, playing: true }),
+      transportStop: () => void (transport = { ...transport, playing: false }),
+      transportSeek: (args) => {
+        engine.apply([{ type: 'transportSeek', args }]);
+        transport = { ...transport, position: args.position };
+      },
+      transportLoop: (args) => {
+        engine.apply([{ type: 'transportLoop', args }]);
+        transport = { ...transport, looping: args.looping, loopStart: args.start, loopEnd: args.end };
+      },
+      metronome: (args) => void (transport = { ...transport, metronome: args.on }),
     },
   });
 
@@ -220,6 +243,8 @@ function setup(
     noSamples,
   );
   queue.addProducer(() => projector.produce());
+  const pageTransport = new Transport({ push: (c) => queue.pushCommand(c), request: () => queue.request() });
+  queue.addProducer(() => pageTransport.produce());
   const feed = new FrameFeed(
     'pull',
     () => client.call('pullFrame'),
@@ -297,6 +322,7 @@ function setup(
       drawTimeline: () => Promise.resolve(options.drawFailures ?? []),
       closeRequests: () => closeRequests,
       projectState: () => ({ title: 'Untitled - CollabGod', unsaved: false }),
+      transport: pageTransport,
       benchmark: options.noTimeline
         ? undefined
         : () => {

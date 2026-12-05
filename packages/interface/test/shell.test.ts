@@ -10,7 +10,7 @@ import { projectOf, saveProject } from '@collabgod/project';
 import { opIdSource, Replica, Sequencer, Session } from '@collabgod/session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MEMBER_COLOURS } from '../src/project';
-import { Shell } from '../src/shell';
+import { Shell, typesSpace } from '../src/shell';
 import type { Surface } from '../src/surface';
 
 const hex = (n: number, length = 64): string => n.toString(16).padStart(length, '0');
@@ -38,6 +38,18 @@ function commandsSince(host: FakeHost, from: number): string[] {
     .slice(from)
     .flat()
     .map((c: Command) => `${c.type} ${'id' in c.args ? String(c.args.id) : ''}`.trim());
+}
+
+const transportCommands = new Set(['transportPlay', 'transportStop', 'transportSeek', 'transportLoop', 'metronome']);
+
+/** The engine commands since `from`, without the transport's. */
+function engineCommandsSince(host: FakeHost, from: number): string[] {
+  return commandsSince(host, from).filter((c) => !transportCommands.has(c));
+}
+
+/** The transport's commands since `from`. */
+function transportCommandsSince(host: FakeHost, from: number): string[] {
+  return commandsSince(host, from).filter((c) => transportCommands.has(c));
 }
 
 describe('the shell', () => {
@@ -83,25 +95,47 @@ describe('the shell', () => {
     let from = host.batches.length;
     expect(await shell.project.openPath('/songs/theirs.collabgod')).toBe(true);
     expect(shell.projector.session).toBe(shell.project.view);
-    await vi.waitFor(() => expect(commandsSince(host, from)).toEqual(['trackAdd t1']));
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackAdd t1']));
+    // Another project: the transport stops at the start with no loop (#30).
+    expect(transportCommandsSince(host, from)).toEqual(['transportStop', 'transportSeek', 'transportLoop']);
 
     from = host.batches.length;
     expect(await shell.project.edit({ type: 'track.add', track: { id: 't2', name: 'Bass', position: 'r' } })).toBe(
       true,
     );
-    await vi.waitFor(() => expect(commandsSince(host, from)).toEqual(['trackAdd t2']));
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackAdd t2']));
+    // An edit leaves the transport alone.
+    expect(transportCommandsSince(host, from)).toEqual([]);
 
     from = host.batches.length;
     expect(await shell.project.undo()).toBe(true);
-    await vi.waitFor(() => expect(commandsSince(host, from)).toEqual(['trackRemove t2']));
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackRemove t2']));
 
     from = host.batches.length;
     expect(await shell.project.redo()).toBe(true);
-    await vi.waitFor(() => expect(commandsSince(host, from)).toEqual(['trackAdd t2']));
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackAdd t2']));
 
     from = host.batches.length;
     expect(await shell.project.newProject()).toBe(true);
     expect(shell.projector.session).toBe(shell.project.view);
-    await vi.waitFor(() => expect(commandsSince(host, from).sort()).toEqual(['trackRemove t1', 'trackRemove t2']));
+    await vi.waitFor(() =>
+      expect(engineCommandsSince(host, from).sort()).toEqual(['trackRemove t1', 'trackRemove t2']),
+    );
+    expect(transportCommandsSince(host, from)).toEqual(['transportStop', 'transportSeek', 'transportLoop']);
+  });
+});
+
+describe('Space', () => {
+  const el = (tagName: string, type?: string, isContentEditable = false) => ({
+    tagName,
+    isContentEditable,
+    ...(type === undefined ? {} : { type }),
+  });
+
+  it('plays and stops on buttons, lists and numbers, and types a space in text fields (#187)', () => {
+    for (const target of [el('BUTTON'), el('SELECT'), el('INPUT', 'number'), el('INPUT', 'checkbox'), el('DIV')])
+      expect(typesSpace(target)).toBe(false);
+    for (const target of [el('INPUT', 'text'), el('INPUT', 'search'), el('TEXTAREA'), el('DIV', undefined, true)])
+      expect(typesSpace(target)).toBe(true);
   });
 });

@@ -57,6 +57,10 @@ target_sources(collabgod PRIVATE
     src/EngineProjection.h
     src/EngineProjectionTests.cpp
     src/EngineProjectionTests.h
+    src/EngineTransport.cpp
+    src/EngineTransport.h
+    src/EngineTransportTests.cpp
+    src/EngineTransportTests.h
     src/Log.cpp
     src/Log.h
     src/Main.cpp
@@ -241,6 +245,13 @@ add_test(NAME app_projection COMMAND collabgod --projection-test)
 # About 30 s here and 3 minutes on CI's Mac runner, mostly the sweeps of edits through the
 # look-ahead.
 set_tests_properties(app_projection PROPERTIES TIMEOUT 480)
+
+# The transport (#30): play held until the engine settles and stop forgetting it, seek and play
+# heard within a block or two, the loop, the metronome on the beat and following the tempo,
+# a tempo change moving no clip, and play coming back after the transport stops by itself.
+# Simulated sound cards, no window.
+add_test(NAME app_transport COMMAND collabgod --transport-test)
+set_tests_properties(app_transport PROPERTIES TIMEOUT 300)
 
 # The edit check (#29) that people run on their own machines, kept working: short phases on a
 # simulated sound card whose audio thread is held up now and then, as on a busy machine (CI's

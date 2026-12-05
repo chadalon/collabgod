@@ -270,6 +270,108 @@
           }
         }
       ]
+    },
+    {
+      "what": "a tempo below 20",
+      "commands": [
+        {
+          "type": "timelineSet",
+          "args": {
+            "tempo": 19.5,
+            "numerator": 4,
+            "denominator": 4
+          }
+        }
+      ]
+    },
+    {
+      "what": "a tempo above 999",
+      "commands": [
+        {
+          "type": "timelineSet",
+          "args": {
+            "tempo": 1000,
+            "numerator": 4,
+            "denominator": 4
+          }
+        }
+      ]
+    },
+    {
+      "what": "no beats in a bar",
+      "commands": [
+        {
+          "type": "timelineSet",
+          "args": {
+            "tempo": 120,
+            "numerator": 0,
+            "denominator": 4
+          }
+        }
+      ]
+    },
+    {
+      "what": "more than 32 beats in a bar",
+      "commands": [
+        {
+          "type": "timelineSet",
+          "args": {
+            "tempo": 120,
+            "numerator": 33,
+            "denominator": 4
+          }
+        }
+      ]
+    },
+    {
+      "what": "a beat that is not a 1, 2, 4, 8, 16 or 32 note",
+      "commands": [
+        {
+          "type": "timelineSet",
+          "args": {
+            "tempo": 120,
+            "numerator": 4,
+            "denominator": 6
+          }
+        }
+      ]
+    },
+    {
+      "what": "a seek before 0",
+      "commands": [
+        {
+          "type": "transportSeek",
+          "args": {
+            "position": -0.5
+          }
+        }
+      ]
+    },
+    {
+      "what": "a loop that ends where it starts",
+      "commands": [
+        {
+          "type": "transportLoop",
+          "args": {
+            "looping": true,
+            "start": 2,
+            "end": 2
+          }
+        }
+      ]
+    },
+    {
+      "what": "a loop that starts before 0",
+      "commands": [
+        {
+          "type": "transportLoop",
+          "args": {
+            "looping": false,
+            "start": -1,
+            "end": 2
+          }
+        }
+      ]
     }
   ],
   "readback": {
@@ -291,6 +393,11 @@
           }
         ]
       }
-    ]
+    ],
+    "timeline": {
+      "tempo": 120,
+      "numerator": 4,
+      "denominator": 4
+    }
   }
 }

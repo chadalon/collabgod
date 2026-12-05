@@ -11,6 +11,8 @@ export {
   isMemberName,
   isSampleName,
   isSampleRef,
+  isTempo,
+  isTimeSignature,
   isTrackName,
   MAX_CLIP_GAIN_DB,
   MAX_ID_LENGTH,

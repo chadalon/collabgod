@@ -35,6 +35,9 @@ export const colours = {
   clipText: hex('#f1f4fa', 0.92),
   missingText: hex('#c9ced9', 0.85),
   playhead: hex('#ff5c7a'),
+  /** The loop range on the ruler, looping and not. */
+  loop: hex('#4f8cff', 0.9),
+  loopOff: hex('#6c7487', 0.55),
 } as const;
 
 /** Track colours, by row, until tracks have colours of their own. */

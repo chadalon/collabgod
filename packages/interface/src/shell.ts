@@ -5,6 +5,7 @@
 
 import { BridgeClient, CommandQueue, type EventName, type JuceBackend } from '@collabgod/bridge';
 import { AudioPanel, type AudioStatus } from './audio';
+import { isTempo, isTimeSignature } from '@collabgod/session';
 import { type Diagnostics, formatDiagnostics, type HostInfo, ProbeTracker } from './diagnostics';
 import { noSamples } from './engine/document';
 import { EngineProjector, holdsEngineCommands } from './engine/projector';
@@ -28,6 +29,7 @@ import { GeneratedSamples } from './timeline/generated';
 import { generatedSource, noLocalSamples } from './timeline/peakCache';
 import { type PeakComputer, startPeakComputer } from './timeline/peakWorker';
 import { Timeline } from './timeline/timeline';
+import { formatPosition, idleTransport, PlayheadClock, Transport } from './transport';
 
 export interface ShellOptions {
   /** The peak worker's bundled script; without it peaks are built on the main thread. */
@@ -36,7 +38,23 @@ export interface ShellOptions {
   readonly snapButton?: HTMLButtonElement | null;
   /** Asks the person about unsaved changes and files that will not open; without it every answer is "cancel". */
   readonly prompts?: ProjectPrompts;
+  /** The transport bar's controls; without them the transport is driven by keys and the ruler only. */
+  readonly transportBar?: TransportBar;
 }
+
+/** The transport bar (#30): plain HTML until the design system (#33) restyles it. */
+export interface TransportBar {
+  readonly play: HTMLButtonElement;
+  readonly loop: HTMLButtonElement;
+  readonly metronome: HTMLButtonElement;
+  readonly tempo: HTMLInputElement;
+  readonly numerator: HTMLInputElement;
+  readonly denominator: HTMLSelectElement;
+  readonly position: HTMLElement;
+}
+
+/** The transport commands the bar and the keyboard give. */
+export type TransportCommand = 'play' | 'loop' | 'metronome';
 
 /** How often the engine is read back and checked against the session (engine-projection finding 2). */
 export const ENGINE_CHECK_MS = 5000;
@@ -56,6 +74,11 @@ export class Shell {
   private readonly queue: CommandQueue;
   /** Keeps the engine a projection of the session (#29). */
   readonly projector: EngineProjector;
+  /** This person's transport (#30): personal, never part of the session. */
+  readonly transport: Transport;
+  private readonly clock = new PlayheadClock();
+  private readonly bar: TransportBar | undefined;
+  private shownPosition = '';
   private readonly feed: FrameFeed;
   private readonly probes = new ProbeTracker();
   private readonly roundTrip = new RollingTimings(120);
@@ -100,7 +123,12 @@ export class Shell {
       this.timeline = undefined;
       this.report('error', 'This web view has no WebGL2, so the timeline cannot be drawn (webview-ui finding 3)');
     } else {
-      this.timeline = new Timeline(surface.gl, { peaks, report: (level, text) => this.report(level, text) });
+      this.timeline = new Timeline(surface.gl, {
+        peaks,
+        report: (level, text) => this.report(level, text),
+        onSeek: (tick) => this.transport.seek(tick),
+        onLoop: (range) => this.transport.setLoop(range),
+      });
       this.timeline.attach(surface.canvas);
       surface.setPainter(this.timeline);
     }
@@ -152,6 +180,14 @@ export class Shell {
       (level, text) => this.report(level, text),
     );
     this.queue.addProducer(() => this.projector.produce());
+    // After the projector's, so a tempo change's new playhead and loop go with the clips' moves.
+    this.transport = new Transport({
+      push: (command) => this.queue.pushCommand(command),
+      request: () => this.queue.request(),
+    });
+    this.queue.addProducer(() => this.transport.produce());
+    this.bar = options.transportBar;
+    if (this.bar !== undefined) this.attachTransportBar(this.bar);
     this.feed = new FrameFeed(
       'pull',
       () => this.client.call('pullFrame'),
@@ -199,6 +235,10 @@ export class Shell {
 
     requestAnimationFrame((t) => this.tick(t));
     window.addEventListener('keydown', (e) => this.key(e));
+    // A focused button presses itself on Space's key up; Space is play and stop instead.
+    window.addEventListener('keyup', (e) => {
+      if (isSpace(e) && !takesSpace(e.target)) e.preventDefault();
+    });
 
     // The engine may still hold what an earlier page sent (a reload in development):
     // read it back and send what makes it match this page's session. From here on it
@@ -206,6 +246,8 @@ export class Shell {
     // frames, so it goes on while the window is out of sight.
     this.engineFollows = true;
     this.projector.setSession(this.project.view);
+    // The engine may still play what an earlier page asked for: put it as this page has it.
+    this.transport.reset(this.project.view.timeline);
     await this.projector.reconcile('start').catch((e: unknown) => this.report('error', `Engine: ${message(e)}`));
     setInterval(
       () => void this.projector.check().catch((e: unknown) => this.report('warning', `Engine check: ${message(e)}`)),
@@ -254,6 +296,7 @@ export class Shell {
         benchmark: this.timeline === undefined ? undefined : () => this.runBenchmark(quickPlan, true),
         closeRequests: () => this.closeRequests,
         projectState: () => ({ title: this.project.title, unsaved: this.project.unsaved }),
+        transport: this.transport,
       });
       this.selfChecking = false;
       console.info('Bridge self-check', report);
@@ -292,6 +335,9 @@ export class Shell {
   private showProject(): void {
     const view = this.project.view;
     if (this.benchmarkOnScreen) return;
+    // Another project starts stopped at the start; the same one keeps its place in the music.
+    if (this.projector.session !== view && this.engineFollows) this.transport.reset(view.timeline);
+    else this.transport.setTimeline(view.timeline);
     if (this.timeline !== undefined) {
       if (this.timeline.session === view) this.timeline.sessionChanged();
       else this.timeline.setSession(view);
@@ -314,6 +360,7 @@ export class Shell {
     const frame = this.feed.beginDraw();
     // A command counts as shown when a frame that includes it is drawn, pushed or pulled alike.
     if (frame !== undefined) this.probes.seen(frame.lastProbe, performance.now());
+    this.drawTransport(frame);
 
     const benchmark = this.benchmark;
     if (benchmark !== undefined && !benchmark.run.frame(timestamp)) {
@@ -332,6 +379,70 @@ export class Shell {
         this.lastBenchmark ?? 'B runs the timeline benchmark: 1,000 clips, about 25 seconds; leave the window alone',
       ].join('\n');
     }
+  }
+
+  /**
+   * The playhead for this drawn frame, from the latest engine frame's position and time,
+   * moved on by the clock (webview-ui finding 6), and the transport bar to match.
+   */
+  private drawTransport(frame: Parameters<FrameFeed['receive']>[0] | undefined): void {
+    const state = frame?.transport ?? idleTransport;
+    const hostNow = this.feed.hostTimeNowMs(performance.now()) ?? frame?.hostTimeMs ?? 0;
+    const seconds = this.clock.position(state, frame?.hostTimeMs ?? 0, hostNow);
+    this.transport.observe(seconds);
+    const view = this.project.view;
+    const loop = this.transport.loopRange;
+    if (this.timeline !== undefined && !this.benchmarkOnScreen) {
+      this.timeline.setPlayhead(this.transport.ticks(seconds));
+      this.timeline.setLoop(loop === undefined ? undefined : { ...loop, on: this.transport.isLooping });
+    }
+    const bar = this.bar;
+    if (bar === undefined) return;
+    const text = formatPosition(seconds, view.timeline) + (state.waiting ? ' · waiting for the audio output' : '');
+    if (text !== this.shownPosition) {
+      this.shownPosition = text;
+      bar.position.textContent = text;
+    }
+    setPressed(bar.play, this.transport.playing);
+    setPressed(bar.loop, this.transport.isLooping);
+    setPressed(bar.metronome, this.transport.metronome);
+    const focused = typeof document === 'undefined' ? undefined : document.activeElement;
+    if (focused !== bar.tempo) setValue(bar.tempo, String(view.timeline.tempo));
+    if (focused !== bar.numerator) setValue(bar.numerator, String(view.timeline.timeSignature.numerator));
+    if (focused !== bar.denominator) setValue(bar.denominator, String(view.timeline.timeSignature.denominator));
+  }
+
+  /** Runs a transport command from the bar or the keyboard. Personal: never an edit. */
+  transportCommand(which: TransportCommand): void {
+    if (which === 'play') this.transport.toggle();
+    else if (which === 'loop') this.transport.toggleLoop();
+    else this.transport.toggleMetronome();
+  }
+
+  /** Sets the project's tempo: an edit to the session, shared and undoable (DAW-5). */
+  setTempo(tempo: number): void {
+    if (!isTempo(tempo) || tempo === this.project.view.timeline.tempo) return;
+    this.project.edit({ type: 'tempo.set', tempo }).catch((e: unknown) => this.report('error', `Tempo: ${message(e)}`));
+  }
+
+  /** Sets the project's time signature: an edit to the session (DAW-5). */
+  setTimeSignature(numerator: number, denominator: number): void {
+    const timeSignature = { numerator, denominator };
+    const now = this.project.view.timeline.timeSignature;
+    if (!isTimeSignature(timeSignature) || (now.numerator === numerator && now.denominator === denominator)) return;
+    this.project
+      .edit({ type: 'timeSignature.set', timeSignature })
+      .catch((e: unknown) => this.report('error', `Time signature: ${message(e)}`));
+  }
+
+  private attachTransportBar(bar: TransportBar): void {
+    bar.play.addEventListener('click', () => this.transportCommand('play'));
+    bar.loop.addEventListener('click', () => this.transportCommand('loop'));
+    bar.metronome.addEventListener('click', () => this.transportCommand('metronome'));
+    bar.tempo.addEventListener('change', () => this.setTempo(Number(bar.tempo.value)));
+    const signature = (): void => this.setTimeSignature(Number(bar.numerator.value), Number(bar.denominator.value));
+    bar.numerator.addEventListener('change', signature);
+    bar.denominator.addEventListener('change', signature);
   }
 
   private status(): string {
@@ -485,6 +596,13 @@ export class Shell {
         this.lastBenchmark = 'Timeline benchmark running: leave the window alone for about 25 seconds';
         this.runBenchmark().catch((err: unknown) => this.report('warning', `Benchmark: ${message(err)}`));
       }
+    } else if (isSpace(e) && !takesSpace(e.target)) {
+      // Space plays and stops wherever the focus is, as in other DAWs, except in a field
+      // where it types a space. It never presses the focused button.
+      e.preventDefault();
+      if (!e.repeat) this.transportCommand('play');
+    } else if (bare && e.key.toLowerCase() === 'l') {
+      this.transportCommand('loop');
     } else if (bare && e.key === 'Escape' && this.benchmark === undefined) {
       this.endBenchmarkSession();
     }
@@ -508,9 +626,39 @@ function projectKey(key: string, shift: boolean): ProjectCommand | undefined {
 }
 
 /** Whether a key goes to a control that takes text or choices: a field, a list, or editable text. */
+function isSpace(e: KeyboardEvent): boolean {
+  return e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey;
+}
+
+/** Whether Space types a space where the focus is, so is not play and stop there. */
+function takesSpace(target: EventTarget | null): boolean {
+  if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
+  return typesSpace(target);
+}
+
+/** Text fields take a typed space; buttons, lists, numbers and the rest do not (#187). */
+export function typesSpace(element: {
+  readonly tagName: string;
+  readonly isContentEditable: boolean;
+  readonly type?: string;
+}): boolean {
+  if (element.isContentEditable || element.tagName === 'TEXTAREA') return true;
+  if (element.tagName !== 'INPUT') return false;
+  return ['text', 'search', 'email', 'url', 'password', 'tel', ''].includes((element.type ?? 'text').toLowerCase());
+}
+
 function typing(target: EventTarget | null): boolean {
   if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);
+}
+
+function setPressed(button: HTMLButtonElement, on: boolean): void {
+  const value = String(on);
+  if (button.getAttribute('aria-pressed') !== value) button.setAttribute('aria-pressed', value);
+}
+
+function setValue(input: { value: string }, value: string): void {
+  if (input.value !== value) input.value = value;
 }
 
 function message(e: unknown): string {

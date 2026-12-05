@@ -1,0 +1,797 @@
+// CollabGod. Copyright (C) 2026 chadalon and contributors.
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// `CollabGod --transport-test` (#30). The transport on Tracktion, on simulated sound cards the
+// test drives block by block, so the playhead moves only when a test says, and what played can
+// be measured sample by sample.
+
+#include "EngineTransportTests.h"
+
+#include "BridgeHost.h"
+#include "EngineHost.h"
+#include "EngineProjection.h"
+#include "EngineTransport.h"
+#include "Log.h"
+#include "SimulatedAudio.h"
+
+#include <cmath>
+#include <iostream>
+#include <thread>
+#include <utility>
+
+namespace collabgod
+{
+    namespace
+    {
+        struct Results
+        {
+            int passed = 0;
+            int failed = 0;
+
+            bool expect (bool condition, const juce::String& what)
+            {
+                if (condition)
+                    ++passed;
+                else
+                {
+                    ++failed;
+                    std::cout << "FAIL " << what << std::endl;
+                }
+                return condition;
+            }
+        };
+
+        void say (const juce::String& line)
+        {
+            std::cout << line << std::endl;
+        }
+
+        struct TempFolder
+        {
+            TempFolder() : folder (juce::File::createTempFile ("collabgod-transport-test"))
+            {
+                folder.createDirectory();
+            }
+            ~TempFolder() { folder.deleteRecursively(); }
+            TempFolder (const TempFolder&) = delete;
+            TempFolder& operator= (const TempFolder&) = delete;
+            TempFolder (TempFolder&&) = delete;
+            TempFolder& operator= (TempFolder&&) = delete;
+            juce::File folder;
+        };
+
+        bool pumpUntil (const std::function<bool()>& done, int timeoutMs = 5000)
+        {
+            const auto end = juce::Time::getMillisecondCounter() + static_cast<juce::uint32> (timeoutMs);
+            while (! done())
+            {
+                if (juce::Time::getMillisecondCounter() > end)
+                    return false;
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            }
+            return true;
+        }
+
+        void pumpFor (int ms)
+        {
+            pumpUntil ([] { return false; }, ms);
+        }
+
+        constexpr double sampleRate = 44100.0;
+        constexpr int block = 441; // the simulated device's default: 10 ms
+        constexpr double blockSeconds = block / sampleRate;
+
+        juce::File writeTone (const juce::File& file, double hz, double seconds)
+        {
+            const auto n = static_cast<int> (seconds * sampleRate);
+            juce::AudioBuffer<float> buffer (2, n);
+            for (int i = 0; i < n; ++i)
+            {
+                const auto v = 0.25f
+                               * static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * hz
+                                                               * static_cast<double> (i) / sampleRate));
+                buffer.setSample (0, i, v);
+                buffer.setSample (1, i, v);
+            }
+            file.deleteFile();
+            std::unique_ptr<juce::OutputStream> out = std::make_unique<juce::FileOutputStream> (file);
+            juce::WavAudioFormat wav;
+            const auto writer = wav.createWriterFor (out, juce::AudioFormatWriterOptions()
+                                                              .withSampleRate (sampleRate)
+                                                              .withNumChannels (2)
+                                                              .withBitsPerSample (24));
+            if (writer != nullptr)
+                writer->writeFromAudioSampleBuffer (buffer, 0, n);
+            return file;
+        }
+
+        //==============================================================================
+        /** An engine on a simulated sound card, its projection and transport, and the bridge's side. */
+        struct Fixture
+        {
+            explicit Fixture (const juce::File& folder)
+            {
+                auto t = std::make_unique<SimulatedAudioDeviceType> (SimulatedAudioDeviceType::Clock::manual);
+                type = t.get();
+                EngineHost::Options options;
+                options.settingsFolder = folder.getChildFile ("settings");
+                options.systemDevices = false;
+                options.extraTypes.push_back (std::move (t));
+                options.watchForStalls = false;
+                host = std::make_unique<EngineHost> (std::move (options));
+                projection = std::make_unique<EngineProjection> (*host);
+                transport = std::make_unique<EngineTransport> (*host);
+                bridge = std::make_unique<BridgeHost> (HostSettings {});
+                bridge->setProjection (projection.get());
+                bridge->setTransport (transport.get());
+            }
+
+            ~Fixture()
+            {
+                transport->stop();
+                bridge.reset();
+                transport.reset();
+                projection.reset();
+                host.reset();
+            }
+
+            Fixture (const Fixture&) = delete;
+            Fixture& operator= (const Fixture&) = delete;
+            Fixture (Fixture&&) = delete;
+            Fixture& operator= (Fixture&&) = delete;
+
+            SimulatedAudioDevice* device() const
+            {
+                if (auto* d = host->getDeviceManager().getCurrentAudioDevice())
+                    return type->findOpenDevice (d->getName());
+                return nullptr;
+            }
+
+            bool settle() const
+            {
+                return pumpUntil ([this] { return host->isSettled(); }, 8000);
+            }
+
+            /** Renders blocks on a thread of its own, as a driver would, then lets the message
+                thread run its timers. */
+            void render (int blocks) const
+            {
+                if (auto* d = device())
+                {
+                    std::thread audio ([d, blocks] { d->render (blocks); });
+                    audio.join();
+                }
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+            }
+
+            /** Renders in steps of a few blocks, letting timers run between, as real time would. */
+            void play (int blocks) const
+            {
+                for (int done = 0; done < blocks; done += 4)
+                {
+                    render (std::min (4, blocks - done));
+                    pumpFor (2);
+                }
+            }
+
+            /** Records the next `blocks` blocks, rendered one at a time. */
+            juce::AudioBuffer<float> record (int blocks) const
+            {
+                auto* d = device();
+                if (d == nullptr)
+                    return {};
+                d->startRecording (blocks * block);
+                for (int i = 0; i < blocks; ++i)
+                    render (1);
+                return d->getRecording();
+            }
+
+            /** Runs a measurement of timing again, up to three times, if Tracktion stopped the
+                transport during it and it played again (a MIDI rescan, #101): what was recorded
+                then holds a gap the measurement is not about. Playing again is tested on its own. */
+            template<typename Attempt>
+            auto unstopped (Attempt attempt) const
+            {
+                for (int tries = 1;; ++tries)
+                {
+                    const auto before = transport->state().resumes;
+                    auto result = attempt();
+                    if (transport->state().resumes == before || tries == 3)
+                        return result;
+                    log ("Tracktion stopped the transport during a measurement; measuring again");
+                }
+            }
+
+            /** Plays and waits for Tracktion to say it is, past the first graph. */
+            bool start()
+            {
+                if (! settle())
+                    return false;
+                transport->play();
+                pumpUntil ([this] { return transport->state().playing; }, 3000);
+                render (2);
+                return transport->state().playing;
+            }
+
+            juce::var batch (const juce::Array<juce::var>& commands) const
+            {
+                auto* params = new juce::DynamicObject();
+                params->setProperty ("commands", commands);
+                return bridge::dispatch (*bridge, bridge::commandBatchFunction, { juce::var (params) });
+            }
+
+            void addClip (const juce::String& trackId, const juce::String& id, double start, double length,
+                          const juce::File& file) const
+            {
+                projection->beginBatch();
+                if (projection->readback().empty())
+                    projection->trackAdd (trackId, "");
+                projection->clipAdd ({ id, trackId, start, length, 0.0, 0.0, 0.0, 0.0 }, "hash-" + id,
+                                     file.getFullPathName());
+                projection->endBatch();
+            }
+
+            SimulatedAudioDeviceType* type = nullptr; // owned by the device manager
+            std::unique_ptr<EngineHost> host;
+            std::unique_ptr<EngineProjection> projection;
+            std::unique_ptr<EngineTransport> transport;
+            std::unique_ptr<BridgeHost> bridge;
+        };
+
+        juce::var command (const juce::String& type, juce::DynamicObject* args = new juce::DynamicObject())
+        {
+            auto* c = new juce::DynamicObject();
+            c->setProperty ("type", type);
+            c->setProperty ("args", juce::var (args));
+            return juce::var (c);
+        }
+
+        float peakOf (const juce::AudioBuffer<float>& b, int from, int count)
+        {
+            from = juce::jlimit (0, b.getNumSamples(), from);
+            count = juce::jlimit (0, b.getNumSamples() - from, count);
+            return count > 0 ? b.getMagnitude (from, count) : 0.0f;
+        }
+
+        /** The first sample louder than `threshold`, or -1. */
+        int firstSound (const juce::AudioBuffer<float>& b, float threshold = 0.01f)
+        {
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                if (std::abs (b.getSample (0, i)) > threshold)
+                    return i;
+            return -1;
+        }
+
+        /** Where each click starts: a sample over `threshold` after at least 30 ms below it. */
+        std::vector<int> onsets (const juce::AudioBuffer<float>& b, float threshold = 0.02f)
+        {
+            std::vector<int> found;
+            const int quiet = static_cast<int> (0.03 * sampleRate);
+            int lastLoud = -quiet;
+            for (int i = 0; i < b.getNumSamples(); ++i)
+            {
+                if (std::abs (b.getSample (0, i)) <= threshold)
+                    continue;
+                if (i - lastLoud >= quiet)
+                    found.push_back (i);
+                lastLoud = i;
+            }
+            return found;
+        }
+
+        juce::String describe (const std::vector<int>& at)
+        {
+            juce::StringArray s;
+            for (auto i : at)
+                s.add (juce::String (i / sampleRate, 3));
+            return "[" + s.joinIntoString (", ") + "] s";
+        }
+
+        /** Whether the clicks are `spacing` seconds apart, to within a millisecond. */
+        bool evenlySpaced (const std::vector<int>& at, double spacing)
+        {
+            if (at.size() < 3)
+                return false;
+            for (std::size_t i = 1; i < at.size(); ++i)
+                if (std::abs ((at[i] - at[i - 1]) / sampleRate - spacing) > 0.001)
+                    return false;
+            return true;
+        }
+
+        //==============================================================================
+        void testPlayWaitsForTheEngine (Results& r)
+        {
+            say ("Play waits for the engine to settle, and stop forgets it");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+
+            {
+                Fixture f (temp.folder);
+                r.expect (! f.host->isSettled(), "the engine has not settled straight after it starts");
+                f.transport->play();
+                auto s = f.transport->state();
+                r.expect (s.waiting && ! s.playing, "play before the engine has settled waits, and does not play");
+                r.expect (f.settle(), "the engine settles");
+                pumpUntil ([&] { return f.transport->state().playing; }, 3000);
+                s = f.transport->state();
+                r.expect (s.playing && ! s.waiting, "the play that waited plays once the engine has settled");
+            }
+            {
+                Fixture f (temp.folder);
+                f.transport->play();
+                f.transport->stop();
+                r.expect (! f.transport->state().waiting, "stop forgets a play still waiting");
+                f.settle();
+                pumpFor (300);
+                r.expect (! f.transport->state().playing, "a play followed by stop does not play once settled");
+            }
+            {
+                Fixture f (temp.folder);
+                f.settle();
+                f.transport->play();
+                r.expect (! f.transport->state().waiting, "play once the engine has settled does not wait");
+            }
+        }
+
+        void testHeardWithinABlock (Results& r)
+        {
+            say ("Play and seek are heard within a block or two");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            // A tone from 2 s to 4 s, silence elsewhere.
+            f.addClip ("t1", "c1", 2.0, 2.0, writeTone (temp.folder.getChildFile ("tone.wav"), 440.0, 2.0));
+            f.settle();
+
+            // Stopped inside the tone: play, and count the blocks until it is heard.
+            const auto first = f.unstopped (
+                [&]
+                {
+                    f.transport->stop();
+                    f.transport->seek (2.5);
+                    f.render (2);
+                    f.transport->play();
+                    return firstSound (f.record (20));
+                });
+            r.expect (first >= 0 && first < 3 * block,
+                      "play is heard within a block or two of being asked: first sound after " + juce::String (first)
+                          + " samples");
+
+            // Playing in the silence: seek into the tone.
+            const auto [before, heard] = f.unstopped (
+                [&]
+                {
+                    f.transport->seek (0.5);
+                    f.render (4);
+                    const auto silence = peakOf (f.record (2), 0, 2 * block);
+                    f.transport->seek (3.0);
+                    return std::pair { silence, firstSound (f.record (20)) };
+                });
+            r.expect (before < 0.001f, "nothing sounds before the tone");
+            r.expect (heard >= 0 && heard < 3 * block, "a seek while playing is heard within a block or two: after "
+                                                           + juce::String (heard) + " samples");
+
+            // Stop is silence from the next block.
+            f.transport->stop();
+            f.render (2);
+            r.expect (peakOf (f.record (4), 0, 4 * block) < 0.001f, "stop is silent");
+        }
+
+        void testPositionMovesAndStops (Results& r)
+        {
+            say ("The position moves on while playing, stops where it is heard, and plays on from there");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+            f.transport->seek (1.0);
+            r.expect (std::abs (f.transport->state().position - 1.0) < 1e-6, "a seek while stopped moves the playhead");
+            r.expect (f.start(), "it plays");
+            const auto before = f.transport->state().position;
+            f.play (100);
+            const auto after = f.transport->state().position;
+            r.expect (std::abs ((after - before) - 1.0) < 2 * blockSeconds,
+                      "a second of audio moves the position on a second: " + juce::String (after - before, 4));
+
+            // What is heard lags the playhead by the output's latency (a block, on this card).
+            auto* context = f.host->getEdit().getTransport().getCurrentPlaybackContext();
+            const auto playhead = context != nullptr ? context->getPosition().inSeconds() : 0.0;
+            r.expect (playhead - after > 0.0 && playhead - after < 3 * blockSeconds,
+                      "the position is what is heard: behind the playhead by "
+                          + juce::String ((playhead - after) * 1000.0, 1) + " ms");
+
+            f.transport->stop();
+            const auto stopped = f.transport->state();
+            r.expect (! stopped.playing && std::abs (stopped.position - after) < blockSeconds,
+                      "stop leaves the playhead where it was heard: " + juce::String (stopped.position, 4));
+            // A real card keeps calling back while stopped, which is when Tracktion's playhead
+            // takes the new position; until then its timer would copy the old one back after 200 ms.
+            f.render (2);
+            pumpFor (300);
+            r.expect (std::abs (f.transport->state().position - stopped.position) < 1e-6,
+                      "a stopped playhead stays put: " + juce::String (stopped.position, 4) + " then "
+                          + juce::String (f.transport->state().position, 4) + ", the context at "
+                          + juce::String (playhead, 4));
+            r.expect (f.transport->state().resumes == 0, "stopping when asked is not a stop to undo");
+            r.expect (f.start(), "it plays again");
+            r.expect (std::abs (f.transport->state().position - stopped.position) < 4 * blockSeconds,
+                      "play goes on from where it stopped");
+        }
+
+        void testLoop (Results& r)
+        {
+            say ("The loop range");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+            f.transport->setLoop (true, 1.0, 1.5);
+            f.transport->seek (1.0);
+            r.expect (f.start(), "it plays");
+            double lowest = 1e9, highest = -1e9;
+            bool wrapped = false;
+            double last = f.transport->state().position;
+            for (int i = 0; i < 50; ++i)
+            {
+                f.play (4);
+                const auto p = f.transport->state().position;
+                lowest = std::min (lowest, p);
+                highest = std::max (highest, p);
+                wrapped = wrapped || p < last;
+                last = p;
+            }
+            r.expect (wrapped, "the playhead goes back to the start of the loop");
+            r.expect (lowest >= 1.0 - 1e-6 && highest <= 1.5 + 1e-6,
+                      "the position stays in the loop: " + juce::String (lowest, 3) + " to "
+                          + juce::String (highest, 3));
+
+            f.transport->setLoop (false, 1.0, 1.5);
+            f.play (100);
+            r.expect (f.transport->state().position > 1.5,
+                      "with the loop off it plays on past the loop's end: "
+                          + juce::String (f.transport->state().position, 3)
+                          + (f.transport->state().playing ? " playing" : " stopped") + ", resumes "
+                          + juce::String (f.transport->state().resumes));
+            const auto s = f.transport->state();
+            r.expect (! s.looping && juce::exactlyEqual (s.loopStart, 1.0) && juce::exactlyEqual (s.loopEnd, 1.5),
+                      "the range is kept with the loop off");
+        }
+
+        /** Chad's checks on Windows (#187): a seek leaves the loop, play from the loop's start
+            does not show the loop's end first, and play or a seek outside the loop plays there. */
+        void testLoopFromOutside (Results& r)
+        {
+            say ("The loop from outside it, as a DAW's");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+            f.transport->setLoop (true, 2.0, 3.0);
+            const auto at = [&] { return f.transport->state().position; };
+            const auto between = [] (double p, double lo, double hi) { return p >= lo && p <= hi; };
+
+            // Play from after the loop: from there, not from the loop's start.
+            f.transport->seek (4.0);
+            r.expect (f.start(), "it plays");
+            f.play (50);
+            r.expect (between (at(), 4.3, 4.7), "play after the loop plays from there: " + juce::String (at(), 3));
+            r.expect (f.transport->state().looping, "and the loop stays on");
+
+            // A seek back to just after the loop's end, while playing: plays on.
+            f.transport->seek (3.5);
+            f.play (100);
+            r.expect (between (at(), 4.3, 4.7),
+                      "a seek after the loop's end plays on past it: " + juce::String (at(), 3));
+
+            // A seek before the loop, while playing: plays into the loop, then loops.
+            f.transport->seek (1.5);
+            f.play (30);
+            r.expect (between (at(), 1.7, 1.95), "a seek before the loop plays from there: " + juce::String (at(), 3));
+            double lowest = 1e9, highest = -1e9;
+            bool wrapped = false;
+            double last = at();
+            for (int i = 0; i < 50; ++i)
+            {
+                f.play (4);
+                const auto p = at();
+                lowest = std::min (lowest, p);
+                highest = std::max (highest, p);
+                wrapped = wrapped || p < last;
+                last = p;
+            }
+            r.expect (wrapped && highest <= 3.0 + 1e-6 && lowest >= 1.7,
+                      "then into the loop and round it: " + juce::String (lowest, 3) + " to "
+                          + juce::String (highest, 3) + (wrapped ? ", went back" : ", never went back"));
+
+            // A seek out of the loop while it loops: it goes there (Chad could not click out).
+            f.transport->seek (5.0);
+            f.play (30);
+            r.expect (between (at(), 5.2, 5.4),
+                      "a seek out of the loop while looping lands: " + juce::String (at(), 3));
+
+            // Play from the loop's start: never the loop's end first, while the latency drains.
+            f.transport->stop();
+            f.render (2);
+            f.transport->seek (2.0);
+            f.transport->play();
+            pumpUntil ([&] { return f.transport->state().playing; }, 3000);
+            double worst = 2.0;
+            for (int i = 0; i < 6; ++i)
+            {
+                f.render (1);
+                worst = std::max (worst, at());
+            }
+            r.expect (worst < 2.2,
+                      "play from the loop's start never shows the loop's end: up to " + juce::String (worst, 3));
+
+            // The same for a seek to the loop's start while playing.
+            f.play (40);
+            juce::String seen = juce::String (at(), 3) + " then";
+            f.transport->seek (2.0);
+            seen << " " << juce::String (at(), 3);
+            worst = 2.0;
+            for (int i = 0; i < 6; ++i)
+            {
+                f.render (1);
+                f.transport->poll();
+                worst = std::max (worst, at());
+                seen << " " << juce::String (at(), 3);
+            }
+            r.expect (worst < 2.2, "a seek to the loop's start never shows the loop's end: up to "
+                                       + juce::String (worst, 3) + " (" + seen + ")");
+
+            // Play from before the loop, stopped: plays into it.
+            f.transport->stop();
+            f.render (2);
+            f.transport->seek (1.0);
+            r.expect (f.start(), "it plays again");
+            f.play (50);
+            r.expect (between (at(), 1.3, 1.7), "play before the loop plays from there: " + juce::String (at(), 3));
+            f.play (200);
+            r.expect (between (at(), 2.0, 3.0), "and then loops: " + juce::String (at(), 3));
+
+            // The loop turned on while playing after its end does not pull the playhead back.
+            f.transport->setLoop (false, 2.0, 3.0);
+            f.transport->seek (6.0);
+            f.play (10);
+            f.transport->setLoop (true, 2.0, 3.0);
+            f.play (50);
+            r.expect (between (at(), 6.4, 6.8),
+                      "the loop turned on after its end lets it play on: " + juce::String (at(), 3));
+        }
+
+        void testMetronome (Results& r)
+        {
+            say ("The metronome");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+
+            f.transport->seek (0.0);
+            r.expect (f.start(), "it plays");
+            r.expect (peakOf (f.record (50), 0, 50 * block) < 0.001f, "the metronome is off until it is turned on");
+
+            const auto clicks = [&] (double tempo, int numerator, int denominator, int blocks)
+            {
+                return f.unstopped (
+                    [&]
+                    {
+                        f.transport->stop();
+                        f.projection->beginBatch();
+                        f.projection->timelineSet ({ tempo, numerator, denominator });
+                        f.projection->endBatch();
+                        f.transport->seek (0.0);
+                        f.start();
+                        f.transport->seek (0.0);
+                        return f.record (blocks);
+                    });
+            };
+
+            f.transport->setMetronome (true);
+            auto audio = clicks (120.0, 4, 4, 230);
+            auto at = onsets (audio);
+            r.expect (evenlySpaced (at, 0.5), "at 120 in 4/4 a click every half second: " + describe (at));
+            if (at.size() >= 5)
+            {
+                const auto bar = peakOf (audio, at[0], 2000), beat = peakOf (audio, at[1], 2000),
+                           nextBar = peakOf (audio, at[4], 2000);
+                r.expect (std::abs (bar - beat) > 1e-3 && std::abs (bar - nextBar) < 1e-3,
+                          "the first beat of each bar is accented: " + juce::String (bar, 3) + " against "
+                              + juce::String (beat, 3));
+            }
+
+            at = onsets (clicks (90.0, 6, 8, 230));
+            r.expect (evenlySpaced (at, 60.0 / 90.0 / 2.0),
+                      "at 90 quarter notes a minute in 6/8 a click every eighth note: " + describe (at));
+
+            at = onsets (clicks (480.0, 4, 4, 100));
+            r.expect (evenlySpaced (at, 0.125),
+                      "above Tracktion's fastest tempo, at 480, every 1/8 s: " + describe (at));
+            const auto t = f.projection->timeline();
+            r.expect (std::abs (t.tempo - 480.0) < 1e-9 && t.numerator == 4 && t.denominator == 4,
+                      "and the timeline reads back as 480 in 4/4");
+
+            f.transport->setMetronome (false);
+            r.expect (peakOf (f.record (50), 0, 50 * block) < 0.001f, "turned off, it is silent");
+        }
+
+        void testTempoMovesNoClip (Results& r)
+        {
+            say ("A tempo change moves no clip: the page sends where each one goes");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.addClip ("t1", "c1", 1.0, 0.5, writeTone (temp.folder.getChildFile ("tone.wav"), 440.0, 1.0));
+            f.projection->beginBatch();
+            f.projection->timelineSet ({ 60.0, 3, 4 });
+            f.projection->endBatch();
+            pumpFor (100);
+            const auto back = f.projection->readback();
+            const bool same = back.size() == 1 && back[0].clips.size() == 1
+                              && std::abs (back[0].clips[0].values.start - 1.0) < 1e-9
+                              && std::abs (back[0].clips[0].values.length - 0.5) < 1e-9;
+            r.expect (same, "the clip is where it was: "
+                                + (back.size() == 1 && back[0].clips.size() == 1
+                                       ? juce::String (back[0].clips[0].values.start) + " s + "
+                                             + juce::String (back[0].clips[0].values.length) + " s"
+                                       : juce::String ("no clip, ") + juce::String (back.size()) + " tracks"));
+            const auto t = f.projection->timeline();
+            r.expect (std::abs (t.tempo - 60.0) < 1e-9 && t.numerator == 3 && t.denominator == 4,
+                      "the tempo and time signature read back as set");
+
+            f.projection->beginBatch();
+            f.projection->reset ("test");
+            f.projection->endBatch();
+            r.expect (f.projection->timeline() == EngineProjection::Timeline {}, "a reset puts back 120 in 4/4");
+        }
+
+        void testKeepsPlaying (Results& r)
+        {
+            say ("The transport never stops by itself");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+            f.transport->seek (3.0);
+            r.expect (f.start(), "it plays");
+            f.play (50);
+            const auto was = f.transport->state().position;
+
+            // As Tracktion does after a MIDI device scan finds a change (#101).
+            f.host->getEdit().getTransport().stop (false, false);
+            r.expect (pumpUntil ([&] { return f.transport->state().playing; }, 3000),
+                      "stopped by Tracktion, it plays again");
+            const auto s = f.transport->state();
+            r.expect (s.resumes == 1, "and counts it: " + juce::String (s.resumes));
+            r.expect (std::abs (s.position - was) < 0.1,
+                      "from where it was: " + juce::String (s.position, 3) + " against " + juce::String (was, 3));
+
+            // A seek, then Tracktion stops before the audio thread has had a block: play goes on
+            // from the seek, not from where the audio thread last was (the self-check found it).
+            f.play (20);
+            f.transport->seek (6.0);
+            f.transport->poll();
+            r.expect (std::abs (f.transport->state().position - 6.0) < 1e-9,
+                      "a seek not yet heard is reported where it goes: "
+                          + juce::String (f.transport->state().position, 3));
+            f.host->getEdit().getTransport().stop (false, false);
+            r.expect (pumpUntil ([&] { return f.transport->state().playing; }, 3000),
+                      "stopped by Tracktion just after a seek, it plays again");
+            f.play (10);
+            const auto after = f.transport->state().position;
+            r.expect (after > 5.9 && after < 6.5, "from the seek: " + juce::String (after, 3) + " ("
+                                                      + juce::String (f.transport->state().resumes) + " resumes)");
+
+            // A seek, then a stop asked for before the audio thread has had a block: stopped at the seek.
+            f.transport->seek (9.0);
+            f.transport->stop();
+            r.expect (std::abs (f.transport->state().position - 9.0) < 1e-6,
+                      "stopped just after a seek, the playhead is at the seek: "
+                          + juce::String (f.transport->state().position, 3));
+            r.expect (f.start(), "and plays again");
+            f.play (10);
+
+            // The output changes while playing: play comes back once the new one has settled.
+            const auto* const other =
+                f.host->getDeviceManager().getCurrentAudioDevice()->getName() == "Simulated Output 1"
+                    ? "Simulated Output 2"
+                    : "Simulated Output 1";
+            f.host->choose ({ SimulatedAudioDeviceType::typeName, other, 0.0, 0, 0 });
+            r.expect (pumpUntil ([&] { return f.host->isSettled() && f.transport->state().playing; }, 10000),
+                      "after the output changes it is playing again");
+            f.render (4);
+            f.transport->stop();
+            pumpFor (300);
+            r.expect (! f.transport->state().playing, "stop when asked stays stopped");
+        }
+
+        void testThroughTheBridge (Results& r)
+        {
+            say ("The commands through the bridge, and the frame");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+
+            auto* seek = new juce::DynamicObject();
+            seek->setProperty ("position", 2.0);
+            auto* loop = new juce::DynamicObject();
+            loop->setProperty ("looping", true);
+            loop->setProperty ("start", 2.0);
+            loop->setProperty ("end", 4.0);
+            auto* click = new juce::DynamicObject();
+            click->setProperty ("on", true);
+            auto* timeline = new juce::DynamicObject();
+            timeline->setProperty ("tempo", 100.0);
+            timeline->setProperty ("numerator", 7);
+            timeline->setProperty ("denominator", 8);
+            auto answer =
+                f.batch ({ command ("timelineSet", timeline), command ("transportLoop", loop),
+                           command ("metronome", click), command ("transportSeek", seek), command ("transportPlay") });
+            r.expect (static_cast<bool> (answer["ok"]), "a batch of transport commands is carried out");
+            pumpUntil ([&] { return f.transport->state().playing; }, 3000);
+            f.play (10);
+
+            const auto frame = f.bridge->buildFrame();
+            r.expect (frame.transport.playing && ! frame.transport.waiting, "the frame says it is playing");
+            r.expect (frame.transport.position >= 2.0 && frame.transport.position < 2.3,
+                      "the frame has the position: " + juce::String (frame.transport.position, 3));
+            r.expect (frame.transport.looping && juce::exactlyEqual (frame.transport.loopStart, 2.0)
+                          && juce::exactlyEqual (frame.transport.loopEnd, 4.0),
+                      "the frame has the loop");
+            r.expect (frame.transport.metronome, "the frame has the metronome");
+            const auto back = f.bridge->engineReadback();
+            r.expect (std::abs (back.timeline.tempo - 100.0) < 1e-9 && back.timeline.numerator == 7
+                          && back.timeline.denominator == 8,
+                      "the readback has the timeline");
+
+            answer = f.batch ({ command ("transportStop") });
+            r.expect (static_cast<bool> (answer["ok"]) && ! f.bridge->buildFrame().transport.playing,
+                      "transportStop stops");
+
+            const auto refused = [&] (const juce::var& c, const juce::String& what)
+            {
+                const auto a = f.batch ({ c });
+                r.expect (! static_cast<bool> (a["ok"]) && static_cast<int> (a["failedAt"]) == 0,
+                          what + " is refused: " + a["error"].toString());
+            };
+            auto* back1 = new juce::DynamicObject();
+            back1->setProperty ("position", -1.0);
+            refused (command ("transportSeek", back1), "a seek before 0");
+            auto* empty = new juce::DynamicObject();
+            empty->setProperty ("looping", true);
+            empty->setProperty ("start", 3.0);
+            empty->setProperty ("end", 3.0);
+            refused (command ("transportLoop", empty), "a loop that ends where it starts");
+            auto* slow = new juce::DynamicObject();
+            slow->setProperty ("tempo", 10.0);
+            slow->setProperty ("numerator", 4);
+            slow->setProperty ("denominator", 4);
+            refused (command ("timelineSet", slow), "a tempo of 10");
+            auto* odd = new juce::DynamicObject();
+            odd->setProperty ("tempo", 120.0);
+            odd->setProperty ("numerator", 4);
+            odd->setProperty ("denominator", 6);
+            refused (command ("timelineSet", odd), "a beat of a sixth note");
+            const auto t = f.projection->timeline();
+            r.expect (std::abs (t.tempo - 100.0) < 1e-9 && t.denominator == 8, "a refused timeline changes nothing");
+        }
+    }
+
+    int runTransportTests()
+    {
+        Results r;
+        testPlayWaitsForTheEngine (r);
+        testHeardWithinABlock (r);
+        testPositionMovesAndStops (r);
+        testLoop (r);
+        testLoopFromOutside (r);
+        testMetronome (r);
+        testTempoMovesNoClip (r);
+        testKeepsPlaying (r);
+        testThroughTheBridge (r);
+        say (juce::String (r.passed) + " passed, " + juce::String (r.failed) + " failed");
+        return r.failed == 0 ? 0 : 1;
+    }
+}

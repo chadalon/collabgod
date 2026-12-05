@@ -1,0 +1,138 @@
+{
+  "description": "The tempo and time signature: timelineSet moves no clip, so a tempo change sends every clip's new place in the same batch; engineReset puts back 120 in 4/4. Above Tracktion's fastest tempo, 300, the app gives Tracktion a fraction of it with the same multiple of the denominator. The transport's commands change nothing here",
+  "commands": [
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t1",
+        "after": ""
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c1",
+        "trackId": "t1",
+        "start": 1,
+        "length": 0.5,
+        "offset": 0,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "file": "${samples}/a.wav"
+      }
+    },
+    {
+      "type": "timelineSet",
+      "args": {
+        "tempo": 60,
+        "numerator": 3,
+        "denominator": 4
+      }
+    },
+    {
+      "type": "clipSet",
+      "args": {
+        "id": "c1",
+        "trackId": "t1",
+        "start": 2,
+        "length": 1,
+        "offset": 0,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0
+      }
+    },
+    {
+      "type": "engineReset",
+      "args": {
+        "reason": "the timeline goes back too"
+      }
+    },
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t1",
+        "after": ""
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c1",
+        "trackId": "t1",
+        "start": 0.25,
+        "length": 0.125,
+        "offset": 0,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "file": "${samples}/a.wav"
+      }
+    },
+    {
+      "type": "timelineSet",
+      "args": {
+        "tempo": 480,
+        "numerator": 7,
+        "denominator": 8
+      }
+    },
+    {
+      "type": "transportSeek",
+      "args": {
+        "position": 2.5
+      }
+    },
+    {
+      "type": "transportLoop",
+      "args": {
+        "looping": true,
+        "start": 0,
+        "end": 1
+      }
+    },
+    {
+      "type": "metronome",
+      "args": {
+        "on": true
+      }
+    },
+    {
+      "type": "transportPlay",
+      "args": {}
+    },
+    {
+      "type": "transportStop",
+      "args": {}
+    }
+  ],
+  "readback": {
+    "tracks": [
+      {
+        "id": "t1",
+        "clips": [
+          {
+            "id": "c1",
+            "trackId": "t1",
+            "start": 0.25,
+            "length": 0.125,
+            "offset": 0,
+            "gainDb": 0,
+            "fadeIn": 0,
+            "fadeOut": 0,
+            "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "file": "${samples}/a.wav"
+          }
+        ]
+      }
+    ],
+    "timeline": {
+      "tempo": 480,
+      "numerator": 7,
+      "denominator": 8
+    }
+  }
+}
