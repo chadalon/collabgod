@@ -17,6 +17,7 @@
 #include <cmath>
 #include <iostream>
 #include <thread>
+#include <utility>
 
 namespace collabgod
 {
@@ -185,6 +186,22 @@ namespace collabgod
                 return d->getRecording();
             }
 
+            /** Runs a measurement of timing again, up to three times, if Tracktion stopped the
+                transport during it and it played again (a MIDI rescan, #101): what was recorded
+                then holds a gap the measurement is not about. Playing again is tested on its own. */
+            template<typename Attempt>
+            auto unstopped (Attempt attempt) const
+            {
+                for (int tries = 1;; ++tries)
+                {
+                    const auto before = transport->state().resumes;
+                    auto result = attempt();
+                    if (transport->state().resumes == before || tries == 3)
+                        return result;
+                    log ("Tracktion stopped the transport during a measurement; measuring again");
+                }
+            }
+
             /** Plays and waits for Tracktion to say it is, past the first graph. */
             bool start()
             {
@@ -327,22 +344,30 @@ namespace collabgod
             f.settle();
 
             // Stopped inside the tone: play, and count the blocks until it is heard.
-            f.transport->seek (2.5);
-            f.render (2);
-            f.transport->play();
-            const auto played = f.record (20);
-            const auto first = firstSound (played);
+            const auto first = f.unstopped (
+                [&]
+                {
+                    f.transport->stop();
+                    f.transport->seek (2.5);
+                    f.render (2);
+                    f.transport->play();
+                    return firstSound (f.record (20));
+                });
             r.expect (first >= 0 && first < 3 * block,
                       "play is heard within a block or two of being asked: first sound after " + juce::String (first)
                           + " samples");
 
             // Playing in the silence: seek into the tone.
-            f.transport->seek (0.5);
-            f.render (4);
-            r.expect (peakOf (f.record (2), 0, 2 * block) < 0.001f, "nothing sounds before the tone");
-            f.transport->seek (3.0);
-            const auto sought = f.record (20);
-            const auto heard = firstSound (sought);
+            const auto [before, heard] = f.unstopped (
+                [&]
+                {
+                    f.transport->seek (0.5);
+                    f.render (4);
+                    const auto silence = peakOf (f.record (2), 0, 2 * block);
+                    f.transport->seek (3.0);
+                    return std::pair { silence, firstSound (f.record (20)) };
+                });
+            r.expect (before < 0.001f, "nothing sounds before the tone");
             r.expect (heard >= 0 && heard < 3 * block, "a seek while playing is heard within a block or two: after "
                                                            + juce::String (heard) + " samples");
 
@@ -446,14 +471,18 @@ namespace collabgod
 
             const auto clicks = [&] (double tempo, int numerator, int denominator, int blocks)
             {
-                f.transport->stop();
-                f.projection->beginBatch();
-                f.projection->timelineSet ({ tempo, numerator, denominator });
-                f.projection->endBatch();
-                f.transport->seek (0.0);
-                f.start();
-                f.transport->seek (0.0);
-                return f.record (blocks);
+                return f.unstopped (
+                    [&]
+                    {
+                        f.transport->stop();
+                        f.projection->beginBatch();
+                        f.projection->timelineSet ({ tempo, numerator, denominator });
+                        f.projection->endBatch();
+                        f.transport->seek (0.0);
+                        f.start();
+                        f.transport->seek (0.0);
+                        return f.record (blocks);
+                    });
             };
 
             f.transport->setMetronome (true);
