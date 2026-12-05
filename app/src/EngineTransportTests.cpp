@@ -457,6 +457,109 @@ namespace collabgod
                       "the range is kept with the loop off");
         }
 
+        /** Chad's checks on Windows (#187): a seek leaves the loop, play from the loop's start
+            does not show the loop's end first, and play or a seek outside the loop plays there. */
+        void testLoopFromOutside (Results& r)
+        {
+            say ("The loop from outside it, as a DAW's");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+            f.transport->setLoop (true, 2.0, 3.0);
+            const auto at = [&] { return f.transport->state().position; };
+            const auto between = [] (double p, double lo, double hi) { return p >= lo && p <= hi; };
+
+            // Play from after the loop: from there, not from the loop's start.
+            f.transport->seek (4.0);
+            r.expect (f.start(), "it plays");
+            f.play (50);
+            r.expect (between (at(), 4.3, 4.7), "play after the loop plays from there: " + juce::String (at(), 3));
+            r.expect (f.transport->state().looping, "and the loop stays on");
+
+            // A seek back to just after the loop's end, while playing: plays on.
+            f.transport->seek (3.5);
+            f.play (100);
+            r.expect (between (at(), 4.3, 4.7),
+                      "a seek after the loop's end plays on past it: " + juce::String (at(), 3));
+
+            // A seek before the loop, while playing: plays into the loop, then loops.
+            f.transport->seek (1.5);
+            f.play (30);
+            r.expect (between (at(), 1.7, 1.95), "a seek before the loop plays from there: " + juce::String (at(), 3));
+            double lowest = 1e9, highest = -1e9;
+            bool wrapped = false;
+            double last = at();
+            for (int i = 0; i < 50; ++i)
+            {
+                f.play (4);
+                const auto p = at();
+                lowest = std::min (lowest, p);
+                highest = std::max (highest, p);
+                wrapped = wrapped || p < last;
+                last = p;
+            }
+            r.expect (wrapped && highest <= 3.0 + 1e-6 && lowest >= 1.7,
+                      "then into the loop and round it: " + juce::String (lowest, 3) + " to "
+                          + juce::String (highest, 3) + (wrapped ? ", went back" : ", never went back"));
+
+            // A seek out of the loop while it loops: it goes there (Chad could not click out).
+            f.transport->seek (5.0);
+            f.play (30);
+            r.expect (between (at(), 5.2, 5.4),
+                      "a seek out of the loop while looping lands: " + juce::String (at(), 3));
+
+            // Play from the loop's start: never the loop's end first, while the latency drains.
+            f.transport->stop();
+            f.render (2);
+            f.transport->seek (2.0);
+            f.transport->play();
+            pumpUntil ([&] { return f.transport->state().playing; }, 3000);
+            double worst = 2.0;
+            for (int i = 0; i < 6; ++i)
+            {
+                f.render (1);
+                worst = std::max (worst, at());
+            }
+            r.expect (worst < 2.2,
+                      "play from the loop's start never shows the loop's end: up to " + juce::String (worst, 3));
+
+            // The same for a seek to the loop's start while playing.
+            f.play (40);
+            juce::String seen = juce::String (at(), 3) + " then";
+            f.transport->seek (2.0);
+            seen << " " << juce::String (at(), 3);
+            worst = 2.0;
+            for (int i = 0; i < 6; ++i)
+            {
+                f.render (1);
+                f.transport->poll();
+                worst = std::max (worst, at());
+                seen << " " << juce::String (at(), 3);
+            }
+            r.expect (worst < 2.2, "a seek to the loop's start never shows the loop's end: up to "
+                                       + juce::String (worst, 3) + " (" + seen + ")");
+
+            // Play from before the loop, stopped: plays into it.
+            f.transport->stop();
+            f.render (2);
+            f.transport->seek (1.0);
+            r.expect (f.start(), "it plays again");
+            f.play (50);
+            r.expect (between (at(), 1.3, 1.7), "play before the loop plays from there: " + juce::String (at(), 3));
+            f.play (200);
+            r.expect (between (at(), 2.0, 3.0), "and then loops: " + juce::String (at(), 3));
+
+            // The loop turned on while playing after its end does not pull the playhead back.
+            f.transport->setLoop (false, 2.0, 3.0);
+            f.transport->seek (6.0);
+            f.play (10);
+            f.transport->setLoop (true, 2.0, 3.0);
+            f.play (50);
+            r.expect (between (at(), 6.4, 6.8),
+                      "the loop turned on after its end lets it play on: " + juce::String (at(), 3));
+        }
+
         void testMetronome (Results& r)
         {
             say ("The metronome");
@@ -683,6 +786,7 @@ namespace collabgod
         testHeardWithinABlock (r);
         testPositionMovesAndStops (r);
         testLoop (r);
+        testLoopFromOutside (r);
         testMetronome (r);
         testTempoMovesNoClip (r);
         testKeepsPlaying (r);

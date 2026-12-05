@@ -88,9 +88,67 @@ namespace collabgod
     void EngineTransport::startNow()
     {
         auto& transport = edit.getTransport();
+        const auto from = transport.getPosition().inSeconds();
+        // Tracktion's loop would start play at the loop's start from outside it.
+        if (transport.looping.get())
+            transport.looping = false;
         transport.ensureContextAllocated();
         transport.play (false);
+        if (auto* context = transport.getCurrentPlaybackContext())
+            loopPlayhead (loopsFrom (from),
+                          te::toSamples (te::TimePosition::fromSeconds (from), context->getSampleRate()));
+        if (loopsFrom (from))
+            transport.looping = true;
+        heardFrom = from;
         stoppedSince = -1.0;
+    }
+
+    bool EngineTransport::loopsFrom (double seconds) const
+    {
+        return loopOn && seconds < loopEnd;
+    }
+
+    void EngineTransport::loopPlayhead (bool loops, int64_t samples)
+    {
+        auto* context = edit.getTransport().getCurrentPlaybackContext();
+        auto* playhead = context != nullptr ? context->getNodePlayHead() : nullptr;
+        if (playhead == nullptr)
+            return;
+        if (! loops)
+        {
+            playhead->setLoopRange (false, {}, false);
+            return;
+        }
+        // The same range Tracktion's transport gives the playhead every tenth tick of its timer,
+        // so that does not change it again.
+        auto range = edit.getTransport().getLoopRange();
+        range = range.withEnd (std::max (range.getEnd(), range.getStart() + te::TimeDuration::fromSeconds (0.001)));
+        const auto samplesRange = te::toSamples (range, context->getSampleRate());
+        playhead->setLoopRange (true, samplesRange, false);
+        // Before the loop it plays into it; the playhead clamps into the loop otherwise.
+        if (samples < samplesRange.getStart())
+            playhead->setRollInToLoop (samples);
+    }
+
+    void EngineTransport::placePlaying (double seconds)
+    {
+        auto& transport = edit.getTransport();
+        // Off first, so that Tracktion does not clamp the position into the loop.
+        if (transport.looping.get())
+            transport.looping = false;
+        const auto target = te::TimePosition::fromSeconds (seconds);
+        transport.setPosition (target);
+        auto* context = transport.getCurrentPlaybackContext();
+        // Tracktion posts a position to the playhead only when its own position value changes,
+        // and while playing that value follows the playhead only on its timer: a seek back to
+        // where play started would be dropped. Posting it again costs nothing.
+        if (context != nullptr)
+            context->postPosition (target);
+        if (context != nullptr)
+            loopPlayhead (loopsFrom (seconds),
+                          te::toSamples (te::TimePosition::fromSeconds (seconds), context->getSampleRate()));
+        if (loopsFrom (seconds))
+            transport.looping = true;
     }
 
     void EngineTransport::stop()
@@ -105,8 +163,12 @@ namespace collabgod
             // Stops where it is heard, so the playhead the page shows is where play goes on from.
             const auto at = audiblePosition();
             transport.stop (false, false);
+            if (transport.looping.get())
+                transport.looping = false;
             transport.setPosition (te::TimePosition::fromSeconds (at));
+            loopPlayhead (false, 0);
         }
+        heardFrom = -1.0;
     }
 
     void EngineTransport::seek (double seconds)
@@ -114,12 +176,17 @@ namespace collabgod
         if (! finite (seconds) || seconds < 0.0)
             refuse ("the playhead must be at 0 seconds or more");
         auto& transport = edit.getTransport();
-        transport.setPosition (te::TimePosition::fromSeconds (seconds));
+        const bool playing = transport.isPlaying();
+        if (playing)
+            placePlaying (seconds);
+        else
+            transport.setPosition (te::TimePosition::fromSeconds (seconds));
         lastPlaying = seconds;
         // Playing, the audio thread takes the new position at its next block. Until then the
         // context reports where it was, which must not be taken as where to stop or play again.
         seekTarget = seconds;
-        seekedAt = transport.isPlaying() ? nowMs() : -1.0;
+        seekedAt = playing ? nowMs() : -1.0;
+        heardFrom = playing ? seconds : -1.0;
     }
 
     bool EngineTransport::seekPending() const
@@ -129,30 +196,37 @@ namespace collabgod
         auto* context = edit.getTransport().getCurrentPlaybackContext();
         if (context == nullptr)
             return false;
-        // Pending until the audio's playhead is at the target or a little past it.
-        const auto at = context->getPosition().inSeconds();
-        return at < seekTarget - 1.0e-6 || at >= seekTarget + 0.5;
+        // Pending until the audio thread has taken the position Tracktion posted it.
+        return context->getPendingPositionChange().has_value();
     }
 
     void EngineTransport::setLoop (bool looping, double start, double end)
     {
         if (! finite (start) || ! finite (end) || start < 0.0 || end <= start)
             refuse ("a loop must start at 0 seconds or more and end after it starts");
+        loopOn = looping;
+        loopStart = start;
+        loopEnd = end;
         auto& transport = edit.getTransport();
+        if (transport.looping.get())
+            transport.looping = false;
         transport.setLoopRange ({ te::TimePosition::fromSeconds (start), te::TimePosition::fromSeconds (end) });
-        if (transport.looping.get() != looping)
-            transport.looping = looping;
+        if (! transport.isPlaying())
+            return;
 
         // Tracktion passes the loop to the playing playhead only every tenth tick of its
         // transport's timer, which can be most of a second; the person expects it at once.
-        // This is what that sync does, done now.
-        if (auto* context = transport.getCurrentPlaybackContext())
-            if (auto* playhead = context->getNodePlayHead())
-            {
-                const auto rate = context->getSampleRate();
-                playhead->setLoopRange (looping, looping ? te::toSamples (transport.getLoopRange(), rate)
-                                                         : juce::Range<int64_t>());
-            }
+        // The playhead stays where it is: at the start of the latest block, which is also where
+        // the node playhead counts from, so nothing jumps.
+        auto* context = transport.getCurrentPlaybackContext();
+        auto* playhead = context != nullptr ? context->getNodePlayHead() : nullptr;
+        if (playhead == nullptr)
+            return;
+        const auto at = playhead->getPosition();
+        const auto loops = loopsFrom (te::TimePosition::fromSamples (at, context->getSampleRate()).inSeconds());
+        loopPlayhead (loops, at);
+        if (loops)
+            transport.looping = true;
     }
 
     void EngineTransport::setMetronome (bool on)
@@ -180,13 +254,17 @@ namespace collabgod
         if (auto* device = host.getDeviceManager().getCurrentAudioDevice())
             latency += device->getOutputLatencyInSamples() / juce::jmax (1.0, device->getCurrentSampleRate());
 
-        auto position = context->getPosition().inSeconds() - latency;
+        const auto playhead = context->getPosition().inSeconds();
+        auto position = playhead - latency;
+        // Just after play or a seek, what is heard is where it started, not the latency before it.
+        if (heardFrom >= 0.0 && playhead >= heardFrom && position < heardFrom)
+            return heardFrom;
         if (transport.looping.get())
         {
             const auto loop = transport.getLoopRange();
             const auto start = loop.getStart().inSeconds(), end = loop.getEnd().inSeconds();
             // Just after the loop went back, what is heard is still the end of the loop.
-            if (position < start && context->getPosition().inSeconds() >= start && end > start)
+            if (position < start && playhead >= start && end > start)
                 position = end - (start - position);
         }
         return juce::jmax (0.0, position);
@@ -199,10 +277,9 @@ namespace collabgod
         s.playing = transport.isPlaying();
         s.waiting = waiting;
         s.position = audiblePosition();
-        s.looping = transport.looping.get();
-        const auto loop = transport.getLoopRange();
-        s.loopStart = loop.getStart().inSeconds();
-        s.loopEnd = loop.getEnd().inSeconds();
+        s.looping = loopOn;
+        s.loopStart = loopStart;
+        s.loopEnd = loopEnd;
         s.metronome = edit.clickTrackEnabled.get();
         s.resumes = resumes;
         return s;
@@ -217,6 +294,11 @@ namespace collabgod
             lastPlaying = audiblePosition();
             if (! seekPending())
                 seekedAt = -1.0;
+            // Once the audio has played past where play or a seek started, the latency is behind it.
+            if (heardFrom >= 0.0 && ! seekPending())
+                if (auto* context = transport.getCurrentPlaybackContext())
+                    if (playedPosition() > heardFrom || context->getPosition().inSeconds() < heardFrom)
+                        heardFrom = -1.0;
             stoppedSince = -1.0;
             return;
         }

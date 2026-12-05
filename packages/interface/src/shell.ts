@@ -235,6 +235,10 @@ export class Shell {
 
     requestAnimationFrame((t) => this.tick(t));
     window.addEventListener('keydown', (e) => this.key(e));
+    // A focused button presses itself on Space's key up; Space is play and stop instead.
+    window.addEventListener('keyup', (e) => {
+      if (isSpace(e) && !takesSpace(e.target)) e.preventDefault();
+    });
 
     // The engine may still hold what an earlier page sent (a reload in development):
     // read it back and send what makes it match this page's session. From here on it
@@ -592,10 +596,11 @@ export class Shell {
         this.lastBenchmark = 'Timeline benchmark running: leave the window alone for about 25 seconds';
         this.runBenchmark().catch((err: unknown) => this.report('warning', `Benchmark: ${message(err)}`));
       }
-    } else if (bare && e.key === ' ' && !(e.target instanceof HTMLButtonElement)) {
-      // Space plays and stops, unless a button has focus: Space presses that button.
+    } else if (isSpace(e) && !takesSpace(e.target)) {
+      // Space plays and stops wherever the focus is, as in other DAWs, except in a field
+      // where it types a space. It never presses the focused button.
       e.preventDefault();
-      this.transportCommand('play');
+      if (!e.repeat) this.transportCommand('play');
     } else if (bare && e.key.toLowerCase() === 'l') {
       this.transportCommand('loop');
     } else if (bare && e.key === 'Escape' && this.benchmark === undefined) {
@@ -621,6 +626,27 @@ function projectKey(key: string, shift: boolean): ProjectCommand | undefined {
 }
 
 /** Whether a key goes to a control that takes text or choices: a field, a list, or editable text. */
+function isSpace(e: KeyboardEvent): boolean {
+  return e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey;
+}
+
+/** Whether Space types a space where the focus is, so is not play and stop there. */
+function takesSpace(target: EventTarget | null): boolean {
+  if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
+  return typesSpace(target);
+}
+
+/** Text fields take a typed space; buttons, lists, numbers and the rest do not (#187). */
+export function typesSpace(element: {
+  readonly tagName: string;
+  readonly isContentEditable: boolean;
+  readonly type?: string;
+}): boolean {
+  if (element.isContentEditable || element.tagName === 'TEXTAREA') return true;
+  if (element.tagName !== 'INPUT') return false;
+  return ['text', 'search', 'email', 'url', 'password', 'tel', ''].includes((element.type ?? 'text').toLowerCase());
+}
+
 function typing(target: EventTarget | null): boolean {
   if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);

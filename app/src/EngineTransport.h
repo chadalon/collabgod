@@ -27,8 +27,15 @@ namespace collabgod
           MIDI device scan, #101, or the output restarting) this plays again from where it was,
           once the engine has settled, and counts it. Doing so with no gap is #125.
         - The position in a frame is what is heard at the moment the frame is built: the
-          playhead at the latest audio block, less the graph's and the output's latency. The
-          page moves it on by the clock (webview-ui finding 6).
+          playhead at the latest audio block, less the graph's and the output's latency, and
+          never before where play or a seek started. The page moves it on by the clock
+          (webview-ui finding 6).
+        - The loop is on or off as the person set it, and the playhead follows it as a DAW's
+          does: from before the loop it plays into the loop and then loops, inside it loops,
+          and from the loop's end or later it plays on. A seek or play goes where it was asked
+          wherever the loop is. Tracktion's own loop clamps a seek into the loop and starts
+          play at the loop's start, so this sets Tracktion's loop only once the playhead is
+          placed, and only while the playhead is before the loop's end.
 
         Message thread only.
     */
@@ -83,6 +90,12 @@ namespace collabgod
         /** Plays once the engine has settled, unless stop or another play comes first. */
         void playWhenSettled();
         void startNow();
+        /** Places the playing playhead at `seconds` and sets Tracktion's loop for it. */
+        void placePlaying (double seconds);
+        /** Whether the playhead at `seconds` loops: the loop is on and it is before the loop's end. */
+        bool loopsFrom (double seconds) const;
+        /** Sets the node playhead's loop for a playhead at `samples`, rolling into the loop from before it. */
+        void loopPlayhead (bool loops, int64_t samples);
         /** What is heard now, in seconds on the edit's timeline: a seek the audio has not yet
             picked up counts as heard. */
         double audiblePosition() const;
@@ -96,6 +109,12 @@ namespace collabgod
         tracktion::Edit& edit;
 
         bool wantPlaying = false;
+        /** The loop as the person set it; Tracktion's own loop follows the playhead (loopsFrom). */
+        bool loopOn = false;
+        double loopStart = 0.0, loopEnd = defaultLoopEnd;
+        /** Where play or a seek while playing started: what is heard is never before it until the
+            audio has played past it. Negative when there is none. */
+        double heardFrom = -1.0;
         bool waiting = false;
         /** Counts play requests, so one that waited is dropped if stop or another play came since. */
         juce::uint32 request = 0;

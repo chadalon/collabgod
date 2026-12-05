@@ -10,7 +10,7 @@ import { projectOf, saveProject } from '@collabgod/project';
 import { opIdSource, Replica, Sequencer, Session } from '@collabgod/session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MEMBER_COLOURS } from '../src/project';
-import { Shell } from '../src/shell';
+import { Shell, typesSpace } from '../src/shell';
 import type { Surface } from '../src/surface';
 
 const hex = (n: number, length = 64): string => n.toString(16).padStart(length, '0');
@@ -122,5 +122,20 @@ describe('the shell', () => {
       expect(engineCommandsSince(host, from).sort()).toEqual(['trackRemove t1', 'trackRemove t2']),
     );
     expect(transportCommandsSince(host, from)).toEqual(['transportStop', 'transportSeek', 'transportLoop']);
+  });
+});
+
+describe('Space', () => {
+  const el = (tagName: string, type?: string, isContentEditable = false) => ({
+    tagName,
+    isContentEditable,
+    ...(type === undefined ? {} : { type }),
+  });
+
+  it('plays and stops on buttons, lists and numbers, and types a space in text fields (#187)', () => {
+    for (const target of [el('BUTTON'), el('SELECT'), el('INPUT', 'number'), el('INPUT', 'checkbox'), el('DIV')])
+      expect(typesSpace(target)).toBe(false);
+    for (const target of [el('INPUT', 'text'), el('INPUT', 'search'), el('TEXTAREA'), el('DIV', undefined, true)])
+      expect(typesSpace(target)).toBe(true);
   });
 });

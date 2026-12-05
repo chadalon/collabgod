@@ -98,8 +98,8 @@ The examples in `app/test/projection` are shared with the app. `07-random-edits.
 
 | Control | Keys | What it does |
 | --- | --- | --- |
-| **Play** | Space, unless a button has focus | Play or stop. Play waits until the engine has settled after an audio change; stop holds the playhead where it was heard |
-| **Loop** | L | The loop on or off. With no range yet, four bars from the bar the playhead is in |
+| **Play** | Space, wherever the focus is except a text field | Play or stop. Play waits until the engine has settled after an audio change; stop holds the playhead where it was heard |
+| **Loop** | L | The loop on or off. With no range yet, four bars from the bar the playhead is in. As in other DAWs, the playhead plays into the loop from before it and plays on from its end or later, and a seek goes where it is asked |
 | **Click** | | The metronome, accenting the first beat of each bar |
 | Tempo, time signature | | The project's one tempo (20 to 999) and time signature, as edits to the session |
 
