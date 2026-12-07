@@ -14,7 +14,8 @@
 //   Alt+wheel                    zoom track height about the pointer
 //   middle-button drag           pan
 //   click on the ruler           move the playhead there (seek)
-//   drag on the ruler            up or down zooms time about the pointer, sideways pans
+//   drag on the ruler            holds the moment pressed under the pointer: sideways pans,
+//                                up or down zooms time about it, both at once
 //   drag in the loop band        an end resizes the loop, the middle moves it, elsewhere
 //                                draws a new one
 // The playhead and the loop land on the grid unless Shift is held (`ruler.ts`).
@@ -416,9 +417,7 @@ export class Timeline implements Painter {
       drag.y = e.offsetY;
     } else {
       this.apply(drag.gesture.move(this.rulerPointer(e)));
-      if (drag.gesture.kind === 'ruler' && drag.gesture.dragAxis !== 'undecided') {
-        canvas.style.cursor = drag.gesture.dragAxis === 'zoom' ? 'ns-resize' : 'grabbing';
-      }
+      if (drag.gesture.kind === 'ruler' && drag.gesture.dragging) canvas.style.cursor = 'grabbing';
     }
   }
 

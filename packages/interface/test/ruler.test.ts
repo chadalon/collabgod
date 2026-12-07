@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // What the mouse does on the ruler (#30, #187): a click seeks, on the grid unless Shift is
-// held; a drag zooms (up and down) or pans (sideways), never both and never seeking; and
+// held; a drag holds the moment pressed under the pointer, zooming (up and down) and
+// panning (sideways) at once, and never seeks; and
 // the loop band along the bottom resizes, moves or draws the loop.
 
 import { describe, expect, it } from 'vitest';
@@ -14,9 +15,9 @@ import {
   type RulerContext,
   type RulerEffect,
   RulerGesture,
-  rulerAxis,
   rulerPart,
   rulerZoomFactor,
+  ZOOM_DEAD_ZONE_PX,
 } from '../src/timeline/ruler';
 
 const GRID = 960;
@@ -74,41 +75,59 @@ describe('the ruler', () => {
     });
   });
 
-  it('zooms time about where the drag began when it moves down or up, and never seeks', () => {
-    // Away from the start, which the view cannot scroll before.
-    const g = RulerGesture.begin(context({ camera: { ...camera, originTick: 20_000 } }), at(100, RULER))!;
-    const zoomedIn = cameraOf(g.move(at(103, RULER + 100)));
-    expect(g.dragAxis).toBe('zoom');
+  // Away from the start, which the view cannot scroll before.
+  const mid = { ...camera, originTick: 20_000 };
+
+  it('zooms time about the moment pressed when the drag goes down or up, and never seeks', () => {
+    const g = RulerGesture.begin(context({ camera: mid }), at(100, RULER))!;
+    const zoomedIn = cameraOf(g.move(at(100, RULER + 100 + ZOOM_DEAD_ZONE_PX)));
+    expect(g.dragging).toBe(true);
     expect(zoomedIn.ticksPerPx).toBeCloseTo(10 / Math.E, 9);
     expect(xToTick(zoomedIn, 100)).toBeCloseTo(21_000, 6);
-    const zoomedOut = cameraOf(g.move(at(100, RULER - 50)));
+    const zoomedOut = cameraOf(g.move(at(100, RULER - 50 - ZOOM_DEAD_ZONE_PX)));
     expect(zoomedOut.ticksPerPx).toBeCloseTo(10 * Math.exp(0.5), 9);
     expect(xToTick(zoomedOut, 100)).toBeCloseTo(21_000, 6);
-    // Back where it began: the camera it began with.
-    expect(cameraOf(g.move(at(100, RULER))).ticksPerPx).toBeCloseTo(10, 9);
-    expect(g.end(at(100, RULER))).toBeUndefined();
+    expect(g.end(at(100, RULER - 50 - ZOOM_DEAD_ZONE_PX))).toBeUndefined();
   });
 
-  it('pans when it moves sideways, and goes on panning whatever the pointer does next', () => {
-    const from = { ...camera, originTick: 5000 };
-    const g = RulerGesture.begin(context({ camera: from }), at(100, RULER))!;
-    expect(cameraOf(g.move(at(150, RULER + 2))).originTick).toBe(4500);
-    expect(g.dragAxis).toBe('pan');
-    const later = cameraOf(g.move(at(80, RULER + 300)));
-    expect(later.ticksPerPx).toBe(10);
-    expect(later.originTick).toBe(5200);
-    expect(later.scrollY).toBe(0);
-    expect(g.end(at(80, RULER + 300))).toBeUndefined();
+  it('pans sideways without zooming while the drag stays within a few pixels up or down', () => {
+    const g = RulerGesture.begin(context({ camera: { ...camera, originTick: 5000 } }), at(100, RULER))!;
+    const panned = cameraOf(g.move(at(150, RULER + ZOOM_DEAD_ZONE_PX)));
+    expect(panned.ticksPerPx).toBe(10);
+    expect(panned.originTick).toBe(4500);
+    expect(panned.scrollY).toBe(0);
+    expect(cameraOf(g.move(at(80, RULER - ZOOM_DEAD_ZONE_PX))).originTick).toBe(5200);
+    expect(g.end(at(80, RULER))).toBeUndefined();
   });
 
-  it('chooses zoom or pan from the first few pixels, and keeps it', () => {
-    expect(rulerAxis('undecided', 1, 2)).toBe('undecided');
-    expect(rulerAxis('undecided', 1, DRAG_THRESHOLD_PX)).toBe('zoom');
-    expect(rulerAxis('undecided', -DRAG_THRESHOLD_PX, 1)).toBe('pan');
-    expect(rulerAxis('zoom', 100, 0)).toBe('zoom');
-    expect(rulerAxis('pan', 0, 100)).toBe('pan');
+  it('zooms and pans at once, keeping the moment pressed under the pointer', () => {
+    const g = RulerGesture.begin(context({ camera: mid }), at(100, RULER))!;
+    for (const [x, y] of [
+      [300, RULER + 110],
+      [40, RULER + 30],
+      [500, RULER - 80],
+    ] as const) {
+      const view = cameraOf(g.move(at(x, y)));
+      expect(view.ticksPerPx).toBeCloseTo(10 / rulerZoomFactor(y - RULER), 9);
+      expect(xToTick(view, x)).toBeCloseTo(21_000, 6);
+    }
+    // Back where it began: the view it began with.
+    const back = cameraOf(g.move(at(100, RULER)));
+    expect(back.ticksPerPx).toBeCloseTo(10, 9);
+    expect(back.originTick).toBeCloseTo(20_000, 6);
+  });
+
+  it('cannot scroll the view before the start', () => {
+    const g = RulerGesture.begin(context(), at(100, RULER))!;
+    expect(cameraOf(g.move(at(400, RULER))).originTick).toBe(0);
+  });
+
+  it('counts a few pixels up or down as no zoom, and the rest from there', () => {
     expect(rulerZoomFactor(0)).toBe(1);
-    expect(rulerZoomFactor(10)).toBeGreaterThan(1);
+    expect(rulerZoomFactor(ZOOM_DEAD_ZONE_PX)).toBe(1);
+    expect(rulerZoomFactor(-ZOOM_DEAD_ZONE_PX)).toBe(1);
+    expect(rulerZoomFactor(ZOOM_DEAD_ZONE_PX + 100)).toBeCloseTo(Math.E, 9);
+    expect(rulerZoomFactor(-ZOOM_DEAD_ZONE_PX - 100)).toBeCloseTo(1 / Math.E, 9);
   });
 });
 

@@ -4,15 +4,15 @@
 // browser. `Timeline` hands it the pointer and carries out what it returns. The ruler has
 // two parts:
 //
-// - The ruler itself, with the bar numbers. A click moves the playhead there. A drag zooms
-//   or pans, as in Ableton Live, Studio One and Bitwig: up or down zooms time about where
-//   the drag started (down zooms in), sideways pans. Which one is decided by the first few
-//   pixels, and then kept, so a drag never does both.
+// - The ruler itself, with the bar numbers. A click moves the playhead there. A drag takes
+//   hold of the moment pressed, as Ableton Live's and Bitwig's rulers do: it stays under the
+//   pointer, so sideways pans, and up or down zooms time about it (down zooms in), both at
+//   once. A few pixels up or down count for nothing, so a sideways pan does not zoom.
 // - The loop band, along the bottom of the ruler. Drag an end of the loop to move that end,
 //   the middle to slide the whole loop, or anywhere else in the band to draw a new loop.
 //   Everything lands on the grid unless Shift is held, as the playhead does.
 
-import { type Bounds, type Camera, pan, tickToX, xToTick, zoomTime } from './camera';
+import { type Bounds, type Camera, clampCamera, tickToX, xToTick, zoomTime } from './camera';
 
 /** The loop band's height, in CSS pixels, at the bottom of the ruler. */
 export const LOOP_BAND_HEIGHT = 8;
@@ -20,8 +20,10 @@ export const LOOP_BAND_HEIGHT = 8;
 export const DRAG_THRESHOLD_PX = 4;
 /** How near an end of the loop, in pixels, grabs that end. */
 export const EDGE_GRAB_PX = 5;
-/** A drag of this many pixels down zooms in by a factor of e; up zooms out. */
+/** A drag of this many pixels down, past the dead zone, zooms in by a factor of e; up zooms out. */
 export const ZOOM_PX_PER_E = 100;
+/** How far up or down a drag on the ruler goes before it zooms, so a sideways pan does not. */
+export const ZOOM_DEAD_ZONE_PX = 6;
 
 /** Which part of the ruler is at `y`, or none below the ruler. */
 export function rulerPart(y: number, rulerHeight: number): 'ruler' | 'loopBand' | undefined {
@@ -74,18 +76,20 @@ export function draggedLoop(
   return range(start, start + (from.end - from.start));
 }
 
-/** What a drag on the ruler does, decided by its first few pixels and then kept. */
-export type RulerAxis = 'undecided' | 'zoom' | 'pan';
-
-export function rulerAxis(current: RulerAxis, dx: number, dy: number): RulerAxis {
-  if (current !== 'undecided') return current;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < DRAG_THRESHOLD_PX) return 'undecided';
-  return Math.abs(dy) > Math.abs(dx) ? 'zoom' : 'pan';
+/** How much a drag `dy` pixels down zooms time: above 1 zooms in, 1 within the dead zone. */
+export function rulerZoomFactor(dy: number): number {
+  return Math.exp((Math.sign(dy) * Math.max(0, Math.abs(dy) - ZOOM_DEAD_ZONE_PX)) / ZOOM_PX_PER_E);
 }
 
-/** How much a drag of `dy` pixels zooms time: above 1 zooms in. */
-export function rulerZoomFactor(dy: number): number {
-  return Math.exp(dy / ZOOM_PX_PER_E);
+/**
+ * The view while a drag on the ruler goes on: `from` zoomed by the drag's height, with the
+ * moment that was under `startX` now under `x`. Always from the view as the press found it,
+ * so moving the pointer back puts the view back.
+ */
+export function grabbedView(from: Camera, startX: number, x: number, dy: number, bounds: Bounds): Camera {
+  const held = xToTick(from, startX);
+  const { ticksPerPx } = zoomTime(from, rulerZoomFactor(dy), startX, bounds);
+  return clampCamera({ ...from, ticksPerPx, originTick: held - x * ticksPerPx }, bounds);
 }
 
 /** The pointer's look over the ruler, so each part says what a drag there does. */
@@ -126,11 +130,11 @@ export type RulerEffect =
 /**
  * One press on the ruler, from the button going down to its coming up. A press on the
  * ruler is a click (a seek, sent when the button comes up, so a drag never seeks) until
- * it moves `DRAG_THRESHOLD_PX`, and then a zoom or a pan for the rest of it. A press in
+ * it moves `DRAG_THRESHOLD_PX`, and then zooms and pans for the rest of it. A press in
  * the loop band edits the loop as it moves, sending each new range once.
  */
 export class RulerGesture {
-  private axis: RulerAxis = 'undecided';
+  private moved = false;
   private sent: { start: number; end: number } | undefined;
 
   private constructor(
@@ -162,27 +166,25 @@ export class RulerGesture {
     return this.part;
   }
 
-  /** What the drag decided to do, on the ruler: undecided until it has moved far enough. */
-  get dragAxis(): RulerAxis {
-    return this.axis;
+  /** Whether a press on the ruler has moved far enough to be a drag, not a click. */
+  get dragging(): boolean {
+    return this.moved;
   }
 
   move(p: RulerPointer): RulerEffect | undefined {
-    const { camera, bounds } = this.context;
     if (this.part === 'loopBand') return this.loopTo(p);
-    this.axis = rulerAxis(this.axis, p.x - this.start.x, p.y - this.start.y);
-    // From the camera as it was when the press began, so the drag is undone by moving back.
-    if (this.axis === 'zoom') {
-      return { type: 'camera', camera: zoomTime(camera, rulerZoomFactor(p.y - this.start.y), this.start.x, bounds) };
-    }
-    if (this.axis === 'pan') return { type: 'camera', camera: pan(camera, p.x - this.start.x, 0, bounds) };
-    return undefined;
+    const dx = p.x - this.start.x;
+    const dy = p.y - this.start.y;
+    this.moved ||= Math.max(Math.abs(dx), Math.abs(dy)) >= DRAG_THRESHOLD_PX;
+    if (!this.moved) return undefined;
+    const { camera, bounds } = this.context;
+    return { type: 'camera', camera: grabbedView(camera, this.start.x, p.x, dy, bounds) };
   }
 
   /** The button came up at `p`. */
   end(p: RulerPointer): RulerEffect | undefined {
     if (this.part === 'loopBand') return this.loopTo(p);
-    if (this.axis !== 'undecided') return undefined;
+    if (this.moved) return undefined;
     const tick = xToTick(this.context.camera, this.start.x);
     return { type: 'seek', tick: Math.max(0, this.context.snap(tick, this.context.snapping && !p.shift)) };
   }

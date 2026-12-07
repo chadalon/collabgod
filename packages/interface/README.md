@@ -37,8 +37,7 @@ A Release build serves the copy beside it, so it runs without the source tree.
 | Alt+wheel | Zoom track height about the pointer |
 | Middle-button drag | Pan |
 | Click on the ruler | Move the playhead there on the grid, playing or not; hold Shift to place it between grid lines. Sent when the button comes up, so a drag never moves the playhead |
-| Drag up or down on the ruler | Zoom time about where the drag began: down zooms in, up zooms out |
-| Drag sideways on the ruler | Pan across. The first few pixels decide between zoom and pan, and the drag keeps to it |
+| Drag on the ruler | Take hold of the moment pressed: it stays under the pointer, so dragging sideways pans, and dragging down zooms in about it and up zooms out, both at once. The first 6 px up or down do not zoom, so a sideways pan stays at its zoom |
 | Drag in the loop band, the strip along the bottom of the ruler | On an end of the loop: move that end. In the middle: move the loop, keeping its length. Elsewhere: draw a new loop. On the grid unless Shift is held; any edit turns the loop on |
 | **Snap** button | Snapping to the grid on or off. The grid follows the zoom, from a 1/64 note to many bars, so a snap always lands on a line you can see |
 
