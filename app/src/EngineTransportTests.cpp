@@ -187,7 +187,7 @@ namespace collabgod
             }
 
             /** Runs a measurement of timing again, up to three times, if Tracktion stopped the
-                transport during it and it played again (a MIDI rescan, #101): what was recorded
+                transport during it (a MIDI rescan, #101), whether or not it has played again yet: what was recorded
                 then holds a gap the measurement is not about. Playing again is tested on its own. */
             template<typename Attempt>
             auto unstopped (Attempt attempt) const
@@ -196,9 +196,13 @@ namespace collabgod
                 {
                     const auto before = transport->state().resumes;
                     auto result = attempt();
-                    if (transport->state().resumes == before || tries == 3)
+                    // Every measurement ends playing. Still stopped means Tracktion stopped it and
+                    // it has not played again yet, which happens on the message thread a little later.
+                    const auto stopped = ! transport->state().playing;
+                    if ((transport->state().resumes == before && ! stopped) || tries == 3)
                         return result;
                     log ("Tracktion stopped the transport during a measurement; measuring again");
+                    pumpUntil ([this] { return transport->state().playing; }, 3000);
                 }
             }
 
@@ -470,23 +474,53 @@ namespace collabgod
             const auto at = [&] { return f.transport->state().position; };
             const auto between = [] (double p, double lo, double hi) { return p >= lo && p <= hi; };
 
+            // Each position below is measured again if Tracktion stopped the transport while
+            // it was (#101): play comes back from where it was heard, which shortens the time.
+            const auto measured = [&] (auto steps)
+            {
+                return f.unstopped (
+                    [&]
+                    {
+                        steps();
+                        return at();
+                    });
+            };
+
             // Play from after the loop: from there, not from the loop's start.
-            f.transport->seek (4.0);
-            r.expect (f.start(), "it plays");
-            f.play (50);
-            r.expect (between (at(), 4.3, 4.7), "play after the loop plays from there: " + juce::String (at(), 3));
+            bool plays = false;
+            const auto afterLoop = measured (
+                [&]
+                {
+                    f.transport->stop();
+                    f.render (2);
+                    f.transport->seek (4.0);
+                    plays = f.start();
+                    f.play (50);
+                });
+            r.expect (plays, "it plays");
+            r.expect (between (afterLoop, 4.3, 4.7),
+                      "play after the loop plays from there: " + juce::String (afterLoop, 3));
             r.expect (f.transport->state().looping, "and the loop stays on");
 
             // A seek back to just after the loop's end, while playing: plays on.
-            f.transport->seek (3.5);
-            f.play (100);
-            r.expect (between (at(), 4.3, 4.7),
-                      "a seek after the loop's end plays on past it: " + juce::String (at(), 3));
+            const auto pastEnd = measured (
+                [&]
+                {
+                    f.transport->seek (3.5);
+                    f.play (100);
+                });
+            r.expect (between (pastEnd, 4.3, 4.7),
+                      "a seek after the loop's end plays on past it: " + juce::String (pastEnd, 3));
 
             // A seek before the loop, while playing: plays into the loop, then loops.
-            f.transport->seek (1.5);
-            f.play (30);
-            r.expect (between (at(), 1.7, 1.95), "a seek before the loop plays from there: " + juce::String (at(), 3));
+            const auto beforeLoop = measured (
+                [&]
+                {
+                    f.transport->seek (1.5);
+                    f.play (30);
+                });
+            r.expect (between (beforeLoop, 1.7, 1.95),
+                      "a seek before the loop plays from there: " + juce::String (beforeLoop, 3));
             double lowest = 1e9, highest = -1e9;
             bool wrapped = false;
             double last = at();
@@ -504,10 +538,14 @@ namespace collabgod
                           + juce::String (highest, 3) + (wrapped ? ", went back" : ", never went back"));
 
             // A seek out of the loop while it loops: it goes there (Chad could not click out).
-            f.transport->seek (5.0);
-            f.play (30);
-            r.expect (between (at(), 5.2, 5.4),
-                      "a seek out of the loop while looping lands: " + juce::String (at(), 3));
+            const auto outOfLoop = measured (
+                [&]
+                {
+                    f.transport->seek (5.0);
+                    f.play (30);
+                });
+            r.expect (between (outOfLoop, 5.2, 5.4),
+                      "a seek out of the loop while looping lands: " + juce::String (outOfLoop, 3));
 
             // Play from the loop's start: never the loop's end first, while the latency drains.
             f.transport->stop();
@@ -541,23 +579,34 @@ namespace collabgod
                                        + juce::String (worst, 3) + " (" + seen + ")");
 
             // Play from before the loop, stopped: plays into it.
-            f.transport->stop();
-            f.render (2);
-            f.transport->seek (1.0);
-            r.expect (f.start(), "it plays again");
-            f.play (50);
-            r.expect (between (at(), 1.3, 1.7), "play before the loop plays from there: " + juce::String (at(), 3));
+            bool playsAgain = false;
+            const auto stoppedBefore = measured (
+                [&]
+                {
+                    f.transport->stop();
+                    f.render (2);
+                    f.transport->seek (1.0);
+                    playsAgain = f.start();
+                    f.play (50);
+                });
+            r.expect (playsAgain, "it plays again");
+            r.expect (between (stoppedBefore, 1.3, 1.7),
+                      "play before the loop plays from there: " + juce::String (stoppedBefore, 3));
             f.play (200);
             r.expect (between (at(), 2.0, 3.0), "and then loops: " + juce::String (at(), 3));
 
             // The loop turned on while playing after its end does not pull the playhead back.
-            f.transport->setLoop (false, 2.0, 3.0);
-            f.transport->seek (6.0);
-            f.play (10);
-            f.transport->setLoop (true, 2.0, 3.0);
-            f.play (50);
-            r.expect (between (at(), 6.4, 6.8),
-                      "the loop turned on after its end lets it play on: " + juce::String (at(), 3));
+            const auto turnedOn = measured (
+                [&]
+                {
+                    f.transport->setLoop (false, 2.0, 3.0);
+                    f.transport->seek (6.0);
+                    f.play (10);
+                    f.transport->setLoop (true, 2.0, 3.0);
+                    f.play (50);
+                });
+            r.expect (between (turnedOn, 6.4, 6.8),
+                      "the loop turned on after its end lets it play on: " + juce::String (turnedOn, 3));
         }
 
         void testMetronome (Results& r)
