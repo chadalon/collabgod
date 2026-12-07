@@ -457,6 +457,18 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
     }
   });
 
+  // A drag on the ruler locks the pointer where the web view offers it, so it can zoom out
+  // past the top of the screen (#187). Granted only after a real click, which this check
+  // cannot make, so it says only whether the web view offers it at all; never a failure.
+  await step('pointer lock', async () => {
+    const offered =
+      typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.requestPointerLock === 'function';
+    await call('log', {
+      level: 'info',
+      message: `Pointer lock: ${offered ? 'offered by this web view' : 'not offered by this web view; a ruler drag held at the edge of the screen goes on zooming instead'}`,
+    });
+  });
+
   // Waveform peaks are built in a worker (#31). The worker is a blob URL; check it starts
   // in this web view, and that what it builds comes back.
   await step('peak worker', async () => {

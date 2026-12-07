@@ -332,7 +332,7 @@ jobs:
             # app is a GUI program whose standard output goes nowhere, so there it shows nothing;
             # the check's pass or fail is still its exit code.
             echo '```'
-            grep -h -E 'Shaders:|Self-check from the page|FAIL' build/Testing/Temporary/LastTest*.log 2>/dev/null | tee /dev/stderr || echo "(nothing in ctest's log)"
+            grep -h -E 'Shaders:|Pointer lock:|Self-check from the page|FAIL' build/Testing/Temporary/LastTest*.log 2>/dev/null | tee /dev/stderr || echo "(nothing in ctest's log)"
             echo '```'
             echo ""
             echo "Runner: $(uname -a), $(nproc 2>/dev/null || sysctl -n hw.ncpu) cores"
@@ -444,7 +444,7 @@ jobs:
             echo '```'
             echo ""
             echo '```'
-            grep -h -E 'Shaders:|Self-check from the page|FAIL' build/Testing/Temporary/LastTest*.log 2>/dev/null | tee /dev/stderr || echo "(no ctest log)"
+            grep -h -E 'Shaders:|Pointer lock:|Self-check from the page|FAIL' build/Testing/Temporary/LastTest*.log 2>/dev/null | tee /dev/stderr || echo "(no ctest log)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

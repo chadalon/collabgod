@@ -15,7 +15,8 @@
 //   middle-button drag           pan
 //   click on the ruler           move the playhead there (seek)
 //   drag on the ruler            holds the moment pressed under the pointer: sideways pans,
-//                                up or down zooms time about it, both at once
+//                                up or down zooms time about it, both at once; the pointer
+//                                is locked while it drags, or held at the screen's edge goes on
 //   drag in the loop band        an end resizes the loop, the middle moves it, elsewhere
 //                                draws a new one
 // The playhead and the loop land on the grid unless Shift is held (`ruler.ts`).
@@ -51,7 +52,7 @@ import { OverflowGuard } from './overflow';
 import { metrics } from './palette';
 import { PeakCache, type PeakSource } from './peakCache';
 import { TimelineRenderer } from './renderer';
-import { type RulerContext, type RulerEffect, RulerGesture, type RulerPointer } from './ruler';
+import { DragPointer, type RulerContext, type RulerEffect, RulerGesture, type RulerPointer, screenEdge } from './ruler';
 
 export interface TimelineOptions {
   readonly peaks: PeakSource;
@@ -102,8 +103,21 @@ export class Timeline implements Painter {
   private lastDrawMs = 0;
   private drag:
     | { pointerId: number; kind: 'pan'; x: number; y: number }
-    | { pointerId: number; kind: 'ruler'; gesture: RulerGesture }
+    | {
+        pointerId: number;
+        kind: 'ruler';
+        gesture: RulerGesture;
+        pointer: DragPointer;
+        shift: boolean;
+        /** The edge of the screen the pointer is held at, when it is not locked. */
+        edge: { x: -1 | 0 | 1; y: -1 | 0 | 1 };
+        lockAsked: boolean;
+        pushedAt: number;
+      }
     | undefined;
+  private canvas: HTMLCanvasElement | undefined;
+  /** Said once: the web view refused to lock the pointer for a ruler drag. */
+  private lockRefusalReported = false;
 
   constructor(
     gl: WebGL2RenderingContext,
@@ -241,6 +255,7 @@ export class Timeline implements Painter {
       this.version += 1;
     }
 
+    this.pushAtEdge(started);
     const before = this.cameraNow();
     if (!sameCamera(before, this.lastCamera)) {
       this.version += 1;
@@ -364,6 +379,7 @@ export class Timeline implements Painter {
 
   /** Listens to the canvas for pan, zoom, playhead placement and the loop. */
   attach(canvas: HTMLCanvasElement): void {
+    this.canvas = canvas;
     canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     canvas.addEventListener('pointerdown', (e) => this.pointerDown(e, canvas));
     canvas.addEventListener('pointermove', (e) => this.pointerMove(e, canvas));
@@ -371,6 +387,18 @@ export class Timeline implements Painter {
     canvas.addEventListener('pointercancel', (e) => this.pointerEnd(e, true));
     // A middle click would otherwise start the browser's autoscroll on some platforms.
     canvas.addEventListener('auxclick', (e) => e.preventDefault());
+    document.addEventListener('pointerlockchange', () => {
+      // A lock granted after the drag ended, as when the button came up quickly, is let go.
+      if (document.pointerLockElement === canvas && this.drag?.kind !== 'ruler') document.exitPointerLock();
+    });
+    document.addEventListener('pointerlockerror', () => {
+      if (this.lockRefusalReported) return;
+      this.lockRefusalReported = true;
+      this.options.report(
+        'info',
+        'The web view refused to lock the pointer for a drag on the ruler; holding the pointer at the edge of the screen goes on zooming or panning instead',
+      );
+    });
   }
 
   private wheel(e: WheelEvent): void {
@@ -395,9 +423,19 @@ export class Timeline implements Painter {
       e.preventDefault();
       this.drag = { pointerId: e.pointerId, kind: 'pan', x: e.offsetX, y: e.offsetY };
     } else if (e.button === 0) {
-      const gesture = RulerGesture.begin(this.rulerContext(), this.rulerPointer(e));
+      const at = { x: e.offsetX, y: e.offsetY };
+      const gesture = RulerGesture.begin(this.rulerContext(), this.rulerPointer(at, e.shiftKey));
       if (gesture === undefined) return;
-      this.drag = { pointerId: e.pointerId, kind: 'ruler', gesture };
+      this.drag = {
+        pointerId: e.pointerId,
+        kind: 'ruler',
+        gesture,
+        pointer: new DragPointer(at),
+        shift: e.shiftKey,
+        edge: { x: 0, y: 0 },
+        lockAsked: false,
+        pushedAt: performance.now(),
+      };
     } else {
       return;
     }
@@ -407,7 +445,7 @@ export class Timeline implements Painter {
   private pointerMove(e: PointerEvent, canvas: HTMLCanvasElement): void {
     const drag = this.drag;
     if (drag === undefined) {
-      canvas.style.cursor = RulerGesture.hover(this.rulerContext(), this.rulerPointer(e));
+      canvas.style.cursor = RulerGesture.hover(this.rulerContext(), this.rulerPointer({ x: e.offsetX, y: e.offsetY }));
       return;
     }
     if (drag.pointerId !== e.pointerId) return;
@@ -415,9 +453,20 @@ export class Timeline implements Painter {
       this.camera = pan(this.cameraNow(), e.offsetX - drag.x, e.offsetY - drag.y, this.bounds());
       drag.x = e.offsetX;
       drag.y = e.offsetY;
-    } else {
-      this.apply(drag.gesture.move(this.rulerPointer(e)));
-      if (drag.gesture.kind === 'ruler' && drag.gesture.dragging) canvas.style.cursor = 'grabbing';
+      return;
+    }
+    const locked = document.pointerLockElement === canvas;
+    const at = drag.pointer.moved(e, locked);
+    drag.shift = e.shiftKey;
+    drag.edge = locked ? { x: 0, y: 0 } : screenEdge({ x: e.screenX, y: e.screenY }, screenArea());
+    this.apply(drag.gesture.move(this.rulerPointer(at, e.shiftKey)));
+    if (drag.gesture.kind === 'ruler' && drag.gesture.dragging) {
+      canvas.style.cursor = 'grabbing';
+      // Locked, the pointer has no edge to stop at, so a drag up can zoom out as far as it likes.
+      if (!drag.lockAsked) {
+        drag.lockAsked = true;
+        lockPointer(canvas);
+      }
     }
   }
 
@@ -425,11 +474,26 @@ export class Timeline implements Painter {
     const drag = this.drag;
     if (drag?.pointerId !== e.pointerId) return;
     this.drag = undefined;
-    if (drag.kind === 'ruler' && !cancelled) this.apply(drag.gesture.end(this.rulerPointer(e)));
+    const locked = this.canvas !== undefined && document.pointerLockElement === this.canvas;
+    if (drag.kind === 'ruler' && !cancelled) {
+      const at = drag.pointer.moved(e, locked);
+      this.apply(drag.gesture.end(this.rulerPointer(at, e.shiftKey)));
+    }
+    if (locked) document.exitPointerLock();
   }
 
-  private rulerPointer(e: PointerEvent): RulerPointer {
-    return { x: e.offsetX - arrangementArea(this.size).x, y: e.offsetY, shift: e.shiftKey };
+  /** Each frame: a drag held at an edge of the screen goes on that way. */
+  private pushAtEdge(now: number): void {
+    const drag = this.drag;
+    if (drag?.kind !== 'ruler') return;
+    const ms = now - drag.pushedAt;
+    drag.pushedAt = now;
+    this.apply(drag.gesture.push(drag.edge.x, drag.edge.y, ms));
+  }
+
+  /** A place on the canvas as the ruler takes it: x from the arrangement's left edge. */
+  private rulerPointer(at: { readonly x: number; readonly y: number }, shift = false): RulerPointer {
+    return { x: at.x - arrangementArea(this.size).x, y: at.y, shift };
   }
 
   private rulerContext(): RulerContext {
@@ -456,6 +520,24 @@ export class Timeline implements Painter {
       this.loop = { ...effect.range, on: true };
       this.options.onLoop?.(effect.range);
     }
+  }
+}
+
+/** The part of the screen windows can use, in the screen's pixels, as the pointer's `screenX` and `screenY` are. */
+function screenArea(): { left: number; top: number; width: number; height: number } {
+  // `availLeft` and `availTop` are not in the standard, but WebKit and Chromium have them.
+  const s = screen as Screen & { readonly availLeft?: number; readonly availTop?: number };
+  return { left: s.availLeft ?? 0, top: s.availTop ?? 0, width: s.availWidth, height: s.availHeight };
+}
+
+/** Asks for the pointer to be locked to `canvas`; a refusal comes as `pointerlockerror`. */
+function lockPointer(canvas: HTMLCanvasElement): void {
+  // Older web views return nothing, newer ones a promise that rejects on a refusal.
+  try {
+    const asked: unknown = canvas.requestPointerLock();
+    if (asked instanceof Promise) asked.catch(() => undefined);
+  } catch {
+    // Not offered at all: the edge of the screen goes on zooming instead.
   }
 }
 
