@@ -29,7 +29,7 @@ Tracktion's tempo calls move clips to keep their beat, cap the tempo at 300, han
 
 - A seek or play reaches the engine within a display frame and is heard after the graph and the output's latency. The engine's position runs a block or two behind, which the page's clock hides.
 - A tempo change rewrites every clip, which costs a graph rebuild at the session's size, as any batch does.
-- A playhead a person drags sends a seek for every new grid position; each is cheap, since no graph is rebuilt.
+- A click on the ruler sends one seek; a drag there zooms or pans the view and never seeks (#187). A loop a person drags in the ruler's loop band sends a loop command for every new grid position; each is cheap, since no graph is rebuilt.
 - The playhead and loop are lost when the app closes; keeping them between sessions would be a personal setting, not the project file.
 
 ## How we will know

@@ -13,8 +13,11 @@
 //   Ctrl/Cmd+wheel or pinch      zoom time about the pointer
 //   Alt+wheel                    zoom track height about the pointer
 //   middle-button drag           pan
-//   click or drag on the ruler   move the playhead (seek), on the grid unless Shift is held
-//   Ctrl/Cmd+drag on the ruler   set the loop range, on the grid unless Shift is held
+//   click on the ruler           move the playhead there (seek)
+//   drag on the ruler            up or down zooms time about the pointer, sideways pans
+//   drag in the loop band        an end resizes the loop, the middle moves it, elsewhere
+//                                draws a new one
+// The playhead and the loop land on the grid unless Shift is held (`ruler.ts`).
 // Snapping is on unless turned off (`setSnap`).
 
 import { Session, type SessionView } from '@collabgod/session';
@@ -28,7 +31,6 @@ import {
   pan,
   rowToY,
   tickToX,
-  xToTick,
   zoomTime,
   zoomTracks,
 } from './camera';
@@ -48,13 +50,14 @@ import { OverflowGuard } from './overflow';
 import { metrics } from './palette';
 import { PeakCache, type PeakSource } from './peakCache';
 import { TimelineRenderer } from './renderer';
+import { type RulerContext, type RulerEffect, RulerGesture, type RulerPointer } from './ruler';
 
 export interface TimelineOptions {
   readonly peaks: PeakSource;
   readonly report: (level: 'info' | 'warning' | 'error', message: string) => void;
   /** The person moved the playhead on the ruler: the transport seeks there (#30). */
   readonly onSeek?: (tick: number) => void;
-  /** The person dragged out a loop range on the ruler. */
+  /** The person drew, moved or resized the loop in the ruler's loop band. */
   readonly onLoop?: (range: { readonly start: number; readonly end: number }) => void;
 }
 
@@ -97,7 +100,9 @@ export class Timeline implements Painter {
   private snapping = true;
   private lastDrawMs = 0;
   private drag:
-    { pointerId: number; kind: 'pan' | 'playhead' | 'loop'; x: number; y: number; anchor: number } | undefined;
+    | { pointerId: number; kind: 'pan'; x: number; y: number }
+    | { pointerId: number; kind: 'ruler'; gesture: RulerGesture }
+    | undefined;
 
   constructor(
     gl: WebGL2RenderingContext,
@@ -356,16 +361,13 @@ export class Timeline implements Painter {
 
   // -------------------------------------------------------------------------- input
 
-  /** Listens to the canvas for pan, zoom and playhead placement. */
+  /** Listens to the canvas for pan, zoom, playhead placement and the loop. */
   attach(canvas: HTMLCanvasElement): void {
     canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     canvas.addEventListener('pointerdown', (e) => this.pointerDown(e, canvas));
-    canvas.addEventListener('pointermove', (e) => this.pointerMove(e));
-    const end = (e: PointerEvent): void => {
-      if (this.drag?.pointerId === e.pointerId) this.drag = undefined;
-    };
-    canvas.addEventListener('pointerup', end);
-    canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('pointermove', (e) => this.pointerMove(e, canvas));
+    canvas.addEventListener('pointerup', (e) => this.pointerEnd(e, false));
+    canvas.addEventListener('pointercancel', (e) => this.pointerEnd(e, true));
     // A middle click would otherwise start the browser's autoscroll on some platforms.
     canvas.addEventListener('auxclick', (e) => e.preventDefault());
   }
@@ -388,49 +390,73 @@ export class Timeline implements Painter {
   }
 
   private pointerDown(e: PointerEvent, canvas: HTMLCanvasElement): void {
-    const area = arrangementArea(this.size);
     if (e.button === 1) {
       e.preventDefault();
-      this.drag = { pointerId: e.pointerId, kind: 'pan', x: e.offsetX, y: e.offsetY, anchor: 0 };
-    } else if (e.button === 0 && e.offsetY < metrics.rulerHeight && e.offsetX >= area.x) {
-      const loop = (e.ctrlKey || e.metaKey) && this.options.onLoop !== undefined;
-      const anchor = this.rulerTick(e);
-      this.drag = { pointerId: e.pointerId, kind: loop ? 'loop' : 'playhead', x: e.offsetX, y: e.offsetY, anchor };
-      if (!loop) this.placePlayhead(e);
+      this.drag = { pointerId: e.pointerId, kind: 'pan', x: e.offsetX, y: e.offsetY };
+    } else if (e.button === 0) {
+      const gesture = RulerGesture.begin(this.rulerContext(), this.rulerPointer(e));
+      if (gesture === undefined) return;
+      this.drag = { pointerId: e.pointerId, kind: 'ruler', gesture };
     } else {
       return;
     }
     canvas.setPointerCapture(e.pointerId);
   }
 
-  private pointerMove(e: PointerEvent): void {
+  private pointerMove(e: PointerEvent, canvas: HTMLCanvasElement): void {
     const drag = this.drag;
-    if (drag?.pointerId !== e.pointerId) return;
+    if (drag === undefined) {
+      canvas.style.cursor = RulerGesture.hover(this.rulerContext(), this.rulerPointer(e));
+      return;
+    }
+    if (drag.pointerId !== e.pointerId) return;
     if (drag.kind === 'pan') {
       this.camera = pan(this.cameraNow(), e.offsetX - drag.x, e.offsetY - drag.y, this.bounds());
       drag.x = e.offsetX;
       drag.y = e.offsetY;
-    } else if (drag.kind === 'loop') {
-      const tick = this.rulerTick(e);
-      if (tick !== drag.anchor)
-        this.options.onLoop?.({ start: Math.min(tick, drag.anchor), end: Math.max(tick, drag.anchor) });
     } else {
-      this.placePlayhead(e);
+      this.apply(drag.gesture.move(this.rulerPointer(e)));
+      if (drag.gesture.kind === 'ruler' && drag.gesture.dragAxis !== 'undecided') {
+        canvas.style.cursor = drag.gesture.dragAxis === 'zoom' ? 'ns-resize' : 'grabbing';
+      }
     }
   }
 
-  /** The tick under the pointer on the ruler, on the grid unless Shift is held. */
-  private rulerTick(e: PointerEvent): number {
-    const area = arrangementArea(this.size);
-    const tick = xToTick(this.cameraNow(), e.offsetX - area.x);
-    return Math.max(0, this.snapTick(tick, this.snapping && !e.shiftKey));
+  private pointerEnd(e: PointerEvent, cancelled: boolean): void {
+    const drag = this.drag;
+    if (drag?.pointerId !== e.pointerId) return;
+    this.drag = undefined;
+    if (drag.kind === 'ruler' && !cancelled) this.apply(drag.gesture.end(this.rulerPointer(e)));
   }
 
-  private placePlayhead(e: PointerEvent): void {
-    const tick = this.rulerTick(e);
-    if (tick === this.playheadTick && this.drag?.kind === 'playhead' && e.type === 'pointermove') return;
-    this.setPlayhead(tick);
-    this.options.onSeek?.(tick);
+  private rulerPointer(e: PointerEvent): RulerPointer {
+    return { x: e.offsetX - arrangementArea(this.size).x, y: e.offsetY, shift: e.shiftKey };
+  }
+
+  private rulerContext(): RulerContext {
+    return {
+      rulerHeight: metrics.rulerHeight,
+      camera: this.cameraNow(),
+      bounds: this.bounds(),
+      snap: (tick, on) => this.snapTick(tick, on),
+      snapping: this.snapping,
+      loop: this.loop,
+      canLoop: this.options.onLoop !== undefined,
+    };
+  }
+
+  private apply(effect: RulerEffect | undefined): void {
+    if (effect === undefined) return;
+    if (effect.type === 'camera') {
+      this.camera = effect.camera;
+    } else if (effect.type === 'seek') {
+      this.setPlayhead(effect.tick);
+      this.options.onSeek?.(effect.tick);
+    } else {
+      // Drawn at once, before the transport's own copy comes back.
+      this.loop = { ...effect.range, on: true };
+      this.options.onLoop?.(effect.range);
+    }
   }
 }
 
