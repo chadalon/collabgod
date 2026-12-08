@@ -130,9 +130,26 @@ namespace collabgod
                 te::PropertyStorage::removeProperty (setting);
         }
 
+        /** Tracktion reads its virtual MIDI devices each time it builds a MIDI device list,
+            at the start of `DeviceManager::applyNewMidiDeviceList`. The first time, the list
+            always differs from the empty one before it (it holds the "All MIDI Ins" virtual
+            input), so it is applied on the message thread before that returns: the first read
+            means the first list has been applied (#192). Its change message cannot say so,
+            since the device manager sends the same message for its wave device list. The
+            audio test checks the read still happens. */
+        juce::var getProperty (te::SettingID setting, const juce::var& defaultValue) override
+        {
+            if (setting == te::SettingID::virtualmididevices)
+                midiListsBuilt.fetch_add (1, std::memory_order_relaxed);
+            return te::PropertyStorage::getProperty (setting, defaultValue);
+        }
+
+        int midiDeviceListsBuilt() const noexcept { return midiListsBuilt.load (std::memory_order_relaxed); }
+
     private:
         const juce::File folder;
         std::function<std::unique_ptr<juce::XmlElement>()> deviceSetup;
+        std::atomic<int> midiListsBuilt { 0 };
     };
 
     //==============================================================================
@@ -250,7 +267,8 @@ namespace collabgod
         : settings (options.settingsFolder == juce::File() ? SettingsFile::defaultFolder() : options.settingsFolder),
           chosen (settings.audioChoice()),
           audioThreadsOverride (juce::jmax (0, options.audioThreadsOverride)),
-          watchForStalls (options.watchForStalls)
+          watchForStalls (options.watchForStalls),
+          midiListWaitMs (options.firstMidiListMaxMs)
     {
         audioThreads.store (threadsFor (chosen));
         timing = std::make_unique<CallbackTimer>();
@@ -262,9 +280,11 @@ namespace collabgod
             const auto c = effectiveChoice (chosen);
             return c.device.isEmpty() ? nullptr : c.toDeviceSetupXml();
         };
-        engine = std::make_unique<te::Engine> (
-            std::make_unique<Storage> (settings.getFolder().getChildFile ("Engine"), std::move (deviceSetup)), nullptr,
-            std::make_unique<Behaviour> (audioThreads, options.systemDevices));
+        auto engineStorage =
+            std::make_unique<Storage> (settings.getFolder().getChildFile ("Engine"), std::move (deviceSetup));
+        storage = engineStorage.get();
+        engine = std::make_unique<te::Engine> (std::move (engineStorage), nullptr,
+                                               std::make_unique<Behaviour> (audioThreads, options.systemDevices));
 
         auto& dm = getDeviceManager();
 
@@ -277,8 +297,14 @@ namespace collabgod
         dm.addAudioCallback (&timing->end);
 
         startSettling();
+        engineStart = nowMs();
         // No inputs: v1 does not record, and opening inputs makes macOS ask for the microphone.
         engine->getDeviceManager().initialise (0, 2);
+        // initialise asks for the first MIDI device list in 5 ms, then puts it off to the next
+        // periodic rescan, 4 s on, by when something may be playing; applying it stops a playing
+        // transport (#101). Ask again, so it comes from the message loop's next turn. Settling
+        // waits for it either way (#192).
+        engine->getDeviceManager().rescanMidiDeviceList();
 
         if (chosen.device.isNotEmpty() && dm.getCurrentAudioDevice() != nullptr
             && dm.getCurrentAudioDevice()->getName() != chosen.device)
@@ -608,11 +634,11 @@ namespace collabgod
     {
         if (source == &engine->getDeviceManager())
         {
-            // Tracktion's device lists (MIDI and wave devices): its first MIDI scan, and every
-            // rescan that found a change, rebuild devices and can stop a playing transport (#101).
+            // Tracktion's device lists (MIDI and wave devices): a MIDI list that changed
+            // something, and every rescan that found a change, rebuild devices and can stop a
+            // playing transport (#101). Its first MIDI list is seen in poll() (#192).
             ++deviceListChanges;
             lastDeviceChange = nowMs();
-            firstScanDone = true;
             return;
         }
 
@@ -958,6 +984,7 @@ namespace collabgod
 
         const double now = nowMs();
         watchDevice (now);
+        seeFirstMidiList (now);
 
         if (! settled)
         {
@@ -968,9 +995,11 @@ namespace collabgod
             const double counted = lastPollMs < 0.0 ? 0.0 : juce::jlimit (0.0, maxCountedPollMs, now - lastPollMs);
             lastPollMs = now;
 
+            // Tracktion's first MIDI device list stops a playing transport (#101), so settling
+            // waits for it, unless it is never seen (#192).
             const bool hasDevice = getDeviceManager().getCurrentAudioDevice() != nullptr;
-            const bool ready = hasDevice && edit->getTransport().isPlayContextActive()
-                               && (firstScanDone || now - settleStart >= firstDeviceScanMaxMs);
+            const bool midiListIn = firstScanDone || now - engineStart >= midiListWaitMs;
+            const bool ready = hasDevice && edit->getTransport().isPlayContextActive() && midiListIn;
             const bool changed = juce::jmax (lastContextChange, lastDeviceChange) > previousPoll;
 
             if (! ready || changed)
@@ -981,7 +1010,8 @@ namespace collabgod
             watchedMs += counted;
 
             const bool quiet = ready && quietMs >= settleQuietMs;
-            const bool tooLong = hasDevice && now - settleStart >= settleMaxMs && watchedMs >= settleObserveMs;
+            const bool tooLong =
+                hasDevice && midiListIn && now - settleStart >= settleMaxMs && watchedMs >= settleObserveMs;
 
             if (quiet || tooLong)
             {
@@ -999,6 +1029,33 @@ namespace collabgod
         }
 
         notifyIfChanged();
+    }
+
+    void EngineHost::seeFirstMidiList (double now)
+    {
+        if (firstScanDone || storage->midiDeviceListsBuilt() == 0)
+            return;
+
+        // Applied on the message thread, so it is over by now; the change message it sent, and
+        // the playback context it rebuilt, come after this and count as changes as usual.
+        firstScanDone = true;
+        lastDeviceChange = now;
+        log ("Tracktion applied its first MIDI device list " + juce::String (juce::roundToInt (now - engineStart))
+             + " ms after the engine started");
+
+        if (settled)
+        {
+            // Settling gave up waiting for it, and it may have stopped what was playing. What
+            // whenSettled already ran is not run again, and a stopped transport stays stopped:
+            // a MIDI device list that stops playback is #125's.
+            log ("That was after the engine settled; waiting for it to settle again");
+            settled = false;
+        }
+
+        // Settling starts over from here, so that only quiet settles it: on a slow machine the
+        // limit on settling has run out by now, and would settle in this poll, before what
+        // Tracktion does after the list.
+        startSettling();
     }
 
     void EngineHost::reportAudioThread (double now)
