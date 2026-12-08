@@ -131,10 +131,12 @@ namespace collabgod
         }
 
         /** Tracktion reads its virtual MIDI devices each time it builds a MIDI device list,
-            at the start of `DeviceManager::applyNewMidiDeviceList`, which then applies the
-            list on the message thread before it returns. So a read means a list has been
-            applied, even one with no devices and no change, which sends no change message
-            (#192). The audio test checks it still happens. */
+            at the start of `DeviceManager::applyNewMidiDeviceList`. The first time, the list
+            always differs from the empty one before it (it holds the "All MIDI Ins" virtual
+            input), so it is applied on the message thread before that returns: the first read
+            means the first list has been applied (#192). Its change message cannot say so,
+            since the device manager sends the same message for its wave device list. The
+            audio test checks the read still happens. */
         juce::var getProperty (te::SettingID setting, const juce::var& defaultValue) override
         {
             if (setting == te::SettingID::virtualmididevices)
@@ -1034,7 +1036,7 @@ namespace collabgod
         if (firstScanDone || storage->midiDeviceListsBuilt() == 0)
             return;
 
-        // Applied on the message thread, so it is over by now; a change message it sent, and
+        // Applied on the message thread, so it is over by now; the change message it sent, and
         // the playback context it rebuilt, come after this and count as changes as usual.
         firstScanDone = true;
         lastDeviceChange = now;
@@ -1043,11 +1045,17 @@ namespace collabgod
 
         if (settled)
         {
-            // Settling gave up waiting for it, and it may have stopped what was playing.
+            // Settling gave up waiting for it, and it may have stopped what was playing. What
+            // whenSettled already ran is not run again, and a stopped transport stays stopped:
+            // a MIDI device list that stops playback is #125's.
             log ("That was after the engine settled; waiting for it to settle again");
             settled = false;
-            startSettling();
         }
+
+        // Settling starts over from here, so that only quiet settles it: on a slow machine the
+        // limit on settling has run out by now, and would settle in this poll, before what
+        // Tracktion does after the list.
+        startSettling();
     }
 
     void EngineHost::reportAudioThread (double now)

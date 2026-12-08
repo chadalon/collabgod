@@ -664,15 +664,23 @@ namespace collabgod
                       "the playback context is ready and the first MIDI device list has not been applied");
             r.expect (! ran && ! f.host->isSettled(), "the engine does not settle before the first MIDI device list");
 
+            // By now the limit on settling has run out, so it must not settle in the poll that
+            // sees the list, before what Tracktion does after it: only once it has been quiet.
+            double seen = -1.0;
             r.expect (pumpUntil (
                           [&]
                           {
                               f.host->poll();
+                              if (seen < 0.0 && f.host->firstMidiListApplied())
+                                  seen = juce::Time::getMillisecondCounterHiRes();
                               return ran;
                           },
                           6000),
                       "it settles once the list is in");
-            r.expect (f.host->firstMidiListApplied(), "and has seen it");
+            r.expect (seen >= 0.0, "and has seen it");
+            const auto waited = juce::Time::getMillisecondCounterHiRes() - seen;
+            r.expect (seen >= 0.0 && waited >= EngineHost::settleQuietMs - 20.0,
+                      "after it was quiet: " + juce::String (juce::roundToInt (waited)) + " ms after the list");
         }
 
         /** If the first MIDI device list comes after settling stopped waiting for it, the engine
