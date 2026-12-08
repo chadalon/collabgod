@@ -84,7 +84,8 @@ namespace collabgod
                               SimulatedAudioDeviceType::Clock clock = SimulatedAudioDeviceType::Clock::manual,
                               const juce::String& typeName = SimulatedAudioDeviceType::typeName, int defaultBlock = 441,
                               int threadsOverride = 0, const juce::String& otherTypeName = {}, bool pollOnTimer = true,
-                              bool opensAtDefaultBlock = false)
+                              bool opensAtDefaultBlock = false,
+                              double firstMidiListMaxMs = EngineHost::firstMidiListMaxMs)
             {
                 const juce::StringArray names { "Simulated Output 1", "Simulated Output 2" };
                 auto t = std::make_unique<SimulatedAudioDeviceType> (clock, names, typeName, defaultBlock);
@@ -106,6 +107,7 @@ namespace collabgod
                 options.audioThreadsOverride = threadsOverride;
                 options.watchForStalls = clock == SimulatedAudioDeviceType::Clock::realTime;
                 options.pollOnTimer = pollOnTimer;
+                options.firstMidiListMaxMs = firstMidiListMaxMs;
                 host = std::make_unique<EngineHost> (std::move (options));
             }
 
@@ -295,6 +297,8 @@ namespace collabgod
 
             r.expect (f.settle(), "the engine settles within 6 s");
             r.expect (ran, "what was waiting runs once it has");
+            r.expect (f.host->firstMidiListApplied(),
+                      "after Tracktion's first MIDI device list, which the app sees through its settings (#192)");
 
             bool ranAfter = false;
             f.host->whenSettled ([&] { ranAfter = true; });
@@ -629,6 +633,101 @@ namespace collabgod
                       "it runs once the new device has settled");
         }
 
+        /** Polls without the message loop, so nothing Tracktion does from a timer or a message,
+            its first MIDI device list included, happens in between. */
+        void pollAlone (EngineHost& host, int ms)
+        {
+            for (const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) ms;
+                 juce::Time::getMillisecondCounter() < end;)
+            {
+                juce::Thread::sleep (20);
+                host.poll();
+            }
+        }
+
+        /** Tracktion applies its first MIDI device list from a timer after the engine starts, and
+            applying it stops a playing transport (#101). On a slow machine it came after settling
+            had stopped waiting for it, and stopped tests that had started playing (#192). */
+        void testSettlingWaitsForTheFirstMidiList (Results& r)
+        {
+            const ScopedSilentLog silent;
+            TempFolder temp;
+            Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, SimulatedAudioDeviceType::typeName, 441, 0,
+                       {}, false);
+            bool ran = false;
+            f.host->whenSettled ([&] { ran = true; });
+
+            // Past the old 1.5 s wait for it and the 3 s limit on settling, with the first list held
+            // back: only the message loop runs Tracktion's timer.
+            pollAlone (*f.host, 3500);
+            r.expect (f.host->getEdit().getTransport().isPlayContextActive() && ! f.host->firstMidiListApplied(),
+                      "the playback context is ready and the first MIDI device list has not been applied");
+            r.expect (! ran && ! f.host->isSettled(), "the engine does not settle before the first MIDI device list");
+
+            // By now the limit on settling has run out, so it must not settle in the poll that
+            // sees the list, before what Tracktion does after it: only once it has been quiet.
+            double seen = -1.0;
+            r.expect (pumpUntil (
+                          [&]
+                          {
+                              f.host->poll();
+                              if (seen < 0.0 && f.host->firstMidiListApplied())
+                                  seen = juce::Time::getMillisecondCounterHiRes();
+                              return ran;
+                          },
+                          6000),
+                      "it settles once the list is in");
+            r.expect (seen >= 0.0, "and has seen it");
+            const auto waited = juce::Time::getMillisecondCounterHiRes() - seen;
+            r.expect (seen >= 0.0 && waited >= EngineHost::settleQuietMs - 20.0,
+                      "after it was quiet: " + juce::String (juce::roundToInt (waited)) + " ms after the list");
+        }
+
+        /** If the first MIDI device list comes after settling stopped waiting for it, the engine
+            has not settled after all until it is quiet again (#192). */
+        void testLateFirstMidiListUnsettles (Results& r)
+        {
+            const ScopedSilentLog silent;
+            TempFolder temp;
+            Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, SimulatedAudioDeviceType::typeName, 441, 0,
+                       {}, false, false, 200.0);
+
+            // Settling stops waiting for the list after 200 ms here, and the list is held back.
+            for (const auto end = juce::Time::getMillisecondCounter() + 3000u;
+                 ! f.host->isSettled() && juce::Time::getMillisecondCounter() < end;)
+                pollAlone (*f.host, 20);
+            r.expect (f.host->isSettled() && ! f.host->firstMidiListApplied(),
+                      "with a short wait, it settles before the first MIDI device list");
+
+            r.expect (pumpUntil (
+                          [&]
+                          {
+                              f.host->poll();
+                              return f.host->firstMidiListApplied();
+                          },
+                          3000),
+                      "the list is applied once the message loop runs");
+            r.expect (! f.host->isSettled() && ! f.host->status().settled,
+                      "a first list after settling makes the engine unsettled again");
+
+            bool ran = false;
+            f.host->whenSettled ([&] { ran = true; });
+            r.expect (! ran, "and what starts playback waits again");
+
+            const auto unsettled = juce::Time::getMillisecondCounterHiRes();
+            r.expect (pumpUntil (
+                          [&]
+                          {
+                              f.host->poll();
+                              return ran;
+                          },
+                          6000),
+                      "until it has settled again");
+            const auto waited = juce::Time::getMillisecondCounterHiRes() - unsettled;
+            r.expect (waited >= EngineHost::settleQuietMs - 20.0,
+                      "after it was quiet: " + juce::String (juce::roundToInt (waited)) + " ms");
+        }
+
         /** In exclusive mode, a device that lists the safe block size but opens smaller is tried once, not
             reopened on every change message. */
         void testExclusiveModeTriesOnce (Results& r)
@@ -898,6 +997,8 @@ namespace collabgod
         testDriverTypeWithNoDevices (r);
         testChangesDuringAFallback (r);
         testSettlingSeesADeviceChangeBeforeItsMessage (r);
+        testSettlingWaitsForTheFirstMidiList (r);
+        testLateFirstMidiListUnsettles (r);
         testExclusiveModeTriesOnce (r);
         testExclusiveModeAppliesAgainAfterAReopen (r);
         testDropoutsSurviveADeviceChange (r);

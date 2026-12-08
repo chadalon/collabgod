@@ -101,6 +101,9 @@ namespace collabgod
             /** Say so when an open device stops calling back. Off for a test's manual device,
                 which calls back only when the test asks. */
             bool watchForStalls = true;
+            /** How long settling waits for Tracktion's first MIDI device list before it gives
+                up. Tests shorten it to see a first list that comes after settling. */
+            double firstMidiListMaxMs = EngineHost::firstMidiListMaxMs;
         };
 
         explicit EngineHost (Options);
@@ -149,9 +152,14 @@ namespace collabgod
         /** The block size it uses in exclusive mode when none was chosen. See AudioSettings.h. */
         static constexpr double exclusiveMinimumBlockMs = 10.0;
 
-        /** How long settling waits for the first MIDI device scan, quiet after the last change,
-            and in all (webview-ui finding 8). */
-        static constexpr double firstDeviceScanMaxMs = 1500.0;
+        /** Whether Tracktion has applied its first MIDI device list, which stops a playing
+            transport (#101, #192). Settling waits for it. */
+        bool firstMidiListApplied() const { return firstScanDone; }
+
+        /** How long settling waits for Tracktion's first MIDI device list after the engine
+            starts, if it never sees it applied; quiet after the last change; and in all once
+            the first list is in (webview-ui finding 8, #192). */
+        static constexpr double firstMidiListMaxMs = 10000.0;
         static constexpr double settleQuietMs = 300.0;
         static constexpr double settleMaxMs = 3000.0;
 
@@ -184,6 +192,8 @@ namespace collabgod
         bool opensOnItsOwn (const AudioChoice&);
         void useSafeExclusiveBlockSize();
         void startSettling();
+        /** Notices Tracktion's first MIDI device list, which can stop a playing transport (#192). */
+        void seeFirstMidiList (double now);
         void updateDropouts();
         void watchDevice (double now);
         /** Whether this is the device deviceChanged last saw, at the same type, name, rate and size. */
@@ -233,9 +243,13 @@ namespace collabgod
         juce::int64 dropoutsBefore = 0, dropoutsNow = -1;
         juce::String dropoutDevice;
 
-        // Settling (engine-toolchain finding 8, webview-ui finding 8)
+        // Settling (engine-toolchain finding 8, webview-ui finding 8, #192)
         bool settled = false;
+        // Tracktion's first MIDI device list has been applied: seen through Storage (#192).
         bool firstScanDone = false;
+        Storage* storage = nullptr; // owned by the engine
+        const double midiListWaitMs;
+        double engineStart = 0.0;
         double settleStart = 0.0, lastContextChange = 0.0, lastDeviceChange = 0.0;
         double quietMs = -1.0, watchedMs = 0.0, lastPollMs = -1.0;
         int contextChanges = 0, deviceListChanges = 0;

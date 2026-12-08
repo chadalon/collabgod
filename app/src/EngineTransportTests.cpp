@@ -23,6 +23,10 @@ namespace collabgod
 {
     namespace
     {
+        /** How long a test waits for the engine to settle: past the time settling waits for
+            Tracktion's first MIDI device list when it never sees it (#192), as RealtimeTests does. */
+        constexpr int settleWaitMs = static_cast<int> (EngineHost::firstMidiListMaxMs + EngineHost::settleMaxMs) + 2000;
+
         struct Results
         {
             int passed = 0;
@@ -149,7 +153,7 @@ namespace collabgod
 
             bool settle() const
             {
-                return pumpUntil ([this] { return host->isSettled(); }, 8000);
+                return pumpUntil ([this] { return host->isSettled(); }, settleWaitMs);
             }
 
             /** Renders blocks on a thread of its own, as a driver would, then lets the message

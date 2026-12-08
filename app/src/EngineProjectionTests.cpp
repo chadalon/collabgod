@@ -65,6 +65,11 @@ namespace collabgod
             juce::File folder;
         };
 
+        /** How long a test waits for the engine to settle: past the time settling waits for
+            Tracktion's first MIDI device list when it never sees it, so that a Tracktion that
+            stops showing it still settles here, and app_audio says why (#192). */
+        constexpr int settleWaitMs = static_cast<int> (EngineHost::firstMidiListMaxMs + EngineHost::settleMaxMs) + 2000;
+
         bool pumpUntil (const std::function<bool()>& done, int timeoutMs = 5000)
         {
             const auto end = juce::Time::getMillisecondCounter() + static_cast<juce::uint32> (timeoutMs);
@@ -212,7 +217,7 @@ namespace collabgod
 
             bool start (double fromSeconds)
             {
-                pumpUntil ([this] { return host->isSettled(); }, 8000);
+                pumpUntil ([this] { return host->isSettled(); }, settleWaitMs);
                 auto& tracktionTransport = host->getEdit().getTransport();
                 tracktionTransport.setPosition (te::TimePosition::fromSeconds (fromSeconds));
                 tracktionTransport.play (false);
@@ -1624,7 +1629,7 @@ namespace collabgod
                 files.add (
                     writeTone (folder.getChildFile ("tone-" + juce::String (i) + ".wav"), 110.0 * (1 + i), 1.5, 0.1f));
 
-            pumpUntil ([&] { return f.host->isSettled(); }, 8000);
+            pumpUntil ([&] { return f.host->isSettled(); }, settleWaitMs);
             auto& transport = f.host->getEdit().getTransport();
             transport.setLoopRange ({ te::TimePosition(), te::TimePosition::fromSeconds (8.0) });
             transport.looping = true;

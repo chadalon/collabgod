@@ -78,6 +78,11 @@ namespace collabgod
             juce::File folder;
         };
 
+        /** How long a test waits for the engine to settle: past the time settling waits for
+            Tracktion's first MIDI device list when it never sees it, so that a Tracktion that
+            stops showing it still settles here, and app_audio says why (#192). */
+        constexpr int settleWaitMs = static_cast<int> (EngineHost::firstMidiListMaxMs + EngineHost::settleMaxMs) + 2000;
+
         bool pumpUntil (const std::function<bool()>& done, int timeoutMs = 5000)
         {
             const auto end = juce::Time::getMillisecondCounter() + static_cast<juce::uint32> (timeoutMs);
@@ -811,7 +816,7 @@ namespace collabgod
             Session session (f.host->getEdit(), folder, 6, 40, proxies);
             EngineRun run;
 
-            pumpUntil ([&] { return f.host->isSettled(); }, 8000);
+            pumpUntil ([&] { return f.host->isSettled(); }, settleWaitMs);
             f.host->whenSettled ([&] { session.play(); });
             run.played = pumpUntil ([&] { return f.host->getEdit().getTransport().isPlaying(); }, 3000);
             pumpFor (500); // past the first graph and the first pass of the file reads
@@ -1137,7 +1142,7 @@ namespace collabgod
             if (! r.expect (volume != nullptr, "the track has Tracktion's volume and pan"))
                 return;
 
-            pumpUntil ([&] { return f.host->isSettled(); }, 8000);
+            pumpUntil ([&] { return f.host->isSettled(); }, settleWaitMs);
             edit.getTransport().setPosition (te::TimePosition());
             edit.getTransport().play (false);
             pumpUntil ([&] { return edit.getTransport().isPlaying(); }, 3000);
