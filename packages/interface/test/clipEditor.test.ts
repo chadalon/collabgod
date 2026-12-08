@@ -270,10 +270,72 @@ describe('the clip editor', () => {
       expect.objectContaining({ y: 72, height: 72 }),
       expect.objectContaining({ x: 479, y: 72, width: 2 }),
     ]);
+    // Below the last track: where the new track would be.
     editor.setDropHint({ x: 500, y: 1000 });
+    expect(editor.marks()).toEqual([
+      expect.objectContaining({ y: 144, height: 72 }),
+      expect.objectContaining({ x: 479, y: 144, width: 2 }),
+    ]);
+    editor.setDropHint({ x: 500, y: -10 });
     expect(editor.marks()).toEqual([]);
     editor.setDropHint(undefined);
     expect(editor.marks()).toEqual([]);
+  });
+
+  it('takes the fade a press where the fades meet moves from the way it is dragged', () => {
+    const { editor, apply, clip } = setup();
+    // The fades meet halfway: both handles at x 1440.
+    apply({ type: 'clip.fade', clipId: 'a', fadeIn: 4800, fadeOut: 4800 });
+    editor.select('a');
+    editor.down(1440, 4, none);
+    editor.move(1300, 4, none);
+    editor.up(1300, 4, none);
+    expect(clip('a')).toMatchObject({ fadeIn: 3840, fadeOut: 4800 });
+  });
+
+  it('moves the fade out when one where the fades meet is dragged right', async () => {
+    const { editor, apply, clip } = setup();
+    apply({ type: 'clip.fade', clipId: 'a', fadeIn: 4800, fadeOut: 4800 });
+    editor.select('a');
+    editor.down(1440, 4, none);
+    editor.move(1600, 4, none);
+    editor.up(1600, 4, none);
+    await settle();
+    expect(clip('a')).toMatchObject({ fadeIn: 4800, fadeOut: 2880 });
+  });
+
+  it('trims a clip too narrow for edges inside it from just outside it, so it can be made longer', async () => {
+    const { editor, apply, clip } = setup();
+    // 9600 to 9648 ticks: under 5 pixels wide at 10 ticks a pixel.
+    apply({ type: 'clip.trim', clipId: 'a', to: 0.025 });
+    expect(clip('a')?.length).toBe(48);
+    expect(editor.cursorAt(962, 36)).toBe('grab');
+    expect(editor.cursorAt(966, 36)).toBe('ew-resize');
+    expect(editor.cursorAt(957, 36)).toBe('ew-resize');
+    editor.down(966, 36, none);
+    editor.move(1200, 36, none);
+    editor.up(1200, 36, none);
+    await settle();
+    // To the grid line nearest tick 12000.
+    expect(clip('a')).toMatchObject({ start: 9600, length: 2880 });
+  });
+
+  it('selects what an undo or redo brought back or changed', () => {
+    const { editor, session } = setup();
+    editor.select('a');
+    // A delete undone puts the clip back: it is selected again.
+    editor.followHistory([{ type: 'clip.remove', clipId: 'a' }]);
+    const a = session.clips.get('a');
+    if (a === undefined) throw new Error('no clip');
+    expect(editor.selected?.id).toBe('a');
+    editor.select(undefined);
+    editor.followHistory([{ type: 'clip.add', clip: a }]);
+    expect(editor.selected?.id).toBe('a');
+    // A change to a track selects nothing new, and one to a clip that is gone keeps nothing.
+    editor.followHistory([{ type: 'track.rename', trackId: 't1', name: 'x' }]);
+    expect(editor.selected?.id).toBe('a');
+    editor.followHistory([{ type: 'clip.gain', clipId: 'gone', gain: 1 }]);
+    expect(editor.selected?.id).toBe('a');
   });
 
   it('gives the cursor for what a press would do', () => {

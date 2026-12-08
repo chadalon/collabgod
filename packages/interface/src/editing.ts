@@ -40,7 +40,10 @@ export const handles = {
   edge: 6,
   /** A fade or gain handle: a square this wide at the top of the clip. */
   size: 8,
-  /** A clip narrower than this has no edges to trim and no gain handle, only a body to move. */
+  /**
+   * A clip narrower than this has no edges inside it, only a body to move; its edges are just
+   * outside it instead. It has no gain handle below `minWidthForGain`.
+   */
   minWidthForEdges: 18,
   minWidthForGain: 40,
 } as const;
@@ -107,11 +110,35 @@ export function hitClip(
   const trackId = view.trackOrder[row];
   if (trackId === undefined) return undefined;
   let hit: ClipHit | undefined;
+  let outside: ClipHit | undefined;
   for (const clip of view.clipsOnTrack(trackId)) {
-    const part = partAt(clipBox(clip, row, camera), x, y, clip.id === selectedId);
+    const box = clipBox(clip, row, camera);
+    const part = partAt(box, x, y, clip.id === selectedId);
     if (part !== undefined) hit = { clipId: clip.id, part };
+    const edge = outerEdgeAt(box, x, y);
+    if (edge !== undefined) outside = { clipId: clip.id, part: edge };
   }
-  return hit;
+  // A clip under the pointer comes before the edge of a narrow one beside it.
+  return hit ?? outside;
+}
+
+/**
+ * Whether a box's fade handles are close enough to be pressed together: where the fades meet.
+ * Which one a press takes is then decided by which way it is dragged (`ClipEditor`).
+ */
+export function fadeHandlesMeet(box: ClipBox): boolean {
+  return Math.abs(box.fadeOutX - box.fadeInX) <= handles.size + 2;
+}
+
+/**
+ * The edge of a clip too narrow to have edges inside it (`handles.minWidthForEdges`), when `x`,
+ * `y` is just outside it: otherwise a clip trimmed very short could not be made longer again.
+ */
+function outerEdgeAt(box: ClipBox, x: number, y: number): ClipPart | undefined {
+  if (box.width >= handles.minWidthForEdges || y < box.y || y > box.y + box.height) return undefined;
+  if (x >= box.x - handles.edge && x < box.x) return 'left';
+  if (x > box.x + box.width && x <= box.x + box.width + handles.edge) return 'right';
+  return undefined;
 }
 
 /** What the pointer does to a part, as a cursor. */
@@ -209,15 +236,20 @@ export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureC
       if (edge === end) return undefined;
       return { type: 'clip.trim', clipId: clip.id, to: fileTimeAt(clip, edge, tempo) };
     }
+    // A fade stops where the other begins: fades that overlap are scaled down to fit when they
+    // play and are drawn, so neither handle would stay under the pointer. The other fade is
+    // kept as it is heard, which also mends fades that overlap from before.
     case 'fadeIn': {
-      const fadeIn = clamp(snap(at.tick) - clip.start, 0, clip.length);
-      if (fadeIn === clip.fadeIn) return undefined;
-      return { type: 'clip.fade', clipId: clip.id, fadeIn, fadeOut: clip.fadeOut };
+      const fadeOut = effectiveFades(clip).fadeOut;
+      const fadeIn = clamp(snap(at.tick) - clip.start, 0, clip.length - fadeOut);
+      if (fadeIn === clip.fadeIn && fadeOut === clip.fadeOut) return undefined;
+      return { type: 'clip.fade', clipId: clip.id, fadeIn, fadeOut };
     }
     case 'fadeOut': {
-      const fadeOut = clamp(end - snap(at.tick), 0, clip.length);
-      if (fadeOut === clip.fadeOut) return undefined;
-      return { type: 'clip.fade', clipId: clip.id, fadeIn: clip.fadeIn, fadeOut };
+      const fadeIn = effectiveFades(clip).fadeIn;
+      const fadeOut = clamp(end - snap(at.tick), 0, clip.length - fadeIn);
+      if (fadeIn === clip.fadeIn && fadeOut === clip.fadeOut) return undefined;
+      return { type: 'clip.fade', clipId: clip.id, fadeIn, fadeOut };
     }
     case 'gain': {
       const step = at.fine ? FINE_GAIN_DB_PER_PX : GAIN_DB_PER_PX;
@@ -260,6 +292,30 @@ export function splitChange(clip: Clip, tick: number, newId: () => ClipId): Chan
   const at = Math.round(tick) - clip.start;
   if (at <= 0 || at >= clip.length) return 'Put the playhead inside the clip to split it there.';
   return { type: 'clip.split', clipId: clip.id, newClipId: newId(), at };
+}
+
+/**
+ * The clips a change adds or edits and leaves in place: what an undo or redo that made it
+ * selects. A split's left part keeps the clip's id; a removal leaves nothing to select.
+ */
+export function clipsEditedBy(change: Change): ClipId[] {
+  switch (change.type) {
+    case 'clip.add':
+      return [change.clip.id];
+    case 'clip.remove':
+      return [];
+    case 'clip.move':
+    case 'clip.trim':
+    case 'clip.split':
+    case 'clip.unsplit':
+    case 'clip.resplit':
+    case 'clip.gain':
+    case 'clip.fade':
+    case 'clip.patch':
+      return [change.clipId];
+    default:
+      return [];
+  }
 }
 
 /** A few words on what a gesture is doing, for the status line while it moves. */

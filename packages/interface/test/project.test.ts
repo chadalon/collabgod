@@ -730,15 +730,38 @@ describe('adding audio (#32)', () => {
     ]);
   });
 
-  it('imports what the dialog picks, and asks for a track first when there is none', async () => {
+  it('makes a track for files put where there is none, named after the first file, as its own undo step', async () => {
     const { app, project } = setup();
     await project.start();
-    const notices: string[] = [];
-    project.onNotice = (text) => notices.push(text);
-    expect(await project.importAudio(undefined)).toBe(0);
-    expect(notices).toEqual(['Add a track first: imported audio goes on a track.']);
-    expect(app.calls).not.toContain('chooseAudioFiles');
+    app.audio.set('/music/kick.wav', audioFile('/music/kick.wav', 1));
+    app.audio.set('/music/snare.wav', audioFile('/music/snare.wav', 3));
+    expect(await project.importFiles(['/music/kick.wav', '/music/snare.wav'], { trackId: undefined, start: 0 })).toBe(
+      2,
+    );
+    expect(project.view.trackOrder).toHaveLength(1);
+    const trackId = project.view.trackOrder[0] ?? '';
+    expect(project.view.tracks.get(trackId)?.name).toBe('kick');
+    expect([...project.view.clips.values()].every((c) => c.trackId === trackId)).toBe(true);
+    expect(project.history.undo).toHaveLength(3);
+    // Nothing read, no track.
+    expect(await project.importFiles(['/music/notes.txt'], { trackId: undefined, start: 0 })).toBe(0);
+    expect(project.view.trackOrder).toHaveLength(1);
+  });
 
+  it('tells the page what an undo or redo changed, so it can select it', async () => {
+    const { project, trackId } = await withTrack();
+    const told: string[] = [];
+    project.onHistory = (changes) => told.push(changes.map((c) => c.type).join(','));
+    await project.edit({ type: 'track.rename', trackId, name: 'Kit' });
+    await project.undo();
+    await project.redo();
+    // Undo makes the session's exact inverse of the edit, and redo the inverse of that.
+    expect(told).toEqual(['track.patch', 'track.patch']);
+  });
+
+  it('imports what the dialog picks', async () => {
+    const { app, project } = setup();
+    await project.start();
     const trackId = (await project.addTrack()) ?? '';
     app.audio.set('/music/kick.wav', audioFile('/music/kick.wav', 1));
     app.audioPicks = ['/music/kick.wav'];

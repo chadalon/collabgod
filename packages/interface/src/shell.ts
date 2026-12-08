@@ -11,7 +11,7 @@ import { attachDrop, findWebView2, webView2Paths } from './drop';
 import { EngineProjector, holdsEngineCommands } from './engine/projector';
 import { type FrameDelivery, FrameFeed } from './feed';
 import type { ShaderGl } from './glsl';
-import { bridgeProjectApp, newId, ProjectController, type ProjectPrompts } from './project';
+import { bridgeProjectApp, newId, type Placement, ProjectController, type ProjectPrompts } from './project';
 import { runSelfCheck } from './selfcheck';
 import { RateMeter, RollingTimings } from './stats';
 import { Surface } from './surface';
@@ -169,6 +169,7 @@ export class Shell {
       redraw: () => undefined,
     });
     timeline?.setInput(this.editor);
+    this.project.onHistory = (changes) => this.editor.followHistory(changes);
     this.listenForDrops(surface.canvas);
 
     this.client.on(
@@ -327,11 +328,10 @@ export class Shell {
     run().catch((e: unknown) => this.report('error', `${which}: ${message(e)}`));
   }
 
-  /** Where imported audio goes: the selected clip's track, or the first, at the playhead. */
-  private importPlace(): { trackId: string; start: number } | undefined {
-    const view = this.project.view;
-    const trackId = this.editor.selected?.trackId ?? view.trackOrder[0];
-    return trackId === undefined ? undefined : { trackId, start: Math.round(this.timeline?.playhead ?? 0) };
+  /** Where imported audio goes: the selected clip's track, or the first, or a new one, at the playhead. */
+  private importPlace(): Placement {
+    const trackId = this.editor.selected?.trackId ?? this.project.view.trackOrder[0];
+    return { trackId, start: Math.round(this.timeline?.playhead ?? 0) };
   }
 
   /** Files dropped on the timeline (#32, ADR-0024): from the page in WebView2, from the app in WKWebView. */
@@ -374,8 +374,9 @@ export class Shell {
       return;
     }
     const point = this.timeline?.pointAt(x, y);
-    if (point?.trackId === undefined) {
-      this.notice('Drop audio on a track. Add track makes one.');
+    // In the arrangement but on no track: below the last one, where a new track goes.
+    if (point === undefined || !point.inside) {
+      this.notice('Drop audio on a track, or below the last one for a new track.');
       return;
     }
     const start = this.timeline?.snapTick(point.tick) ?? Math.round(point.tick);

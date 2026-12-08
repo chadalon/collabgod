@@ -209,6 +209,28 @@ describe('gestures', () => {
     expect(clipA(s).length).toBe(1);
   });
 
+  it('never lets fades overlap, and mends fades that overlapped before', () => {
+    const s = session();
+    apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 4800, fadeOut: 0 });
+    const clip = clipA(s);
+    // The fade out dragged all the way to the clip's start stops where the fade in ends.
+    expect(gestureChange({ kind: 'fadeOut', clip }, at(0), context(s))).toEqual({
+      type: 'clip.fade',
+      clipId: 'a',
+      fadeIn: 4800,
+      fadeOut: 4800,
+    });
+    // Fades stored overlapping, as they could be before: the other is kept as it is heard.
+    apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 4800, fadeOut: 9600 });
+    const overlapping = clipA(s);
+    expect(gestureChange({ kind: 'fadeIn', clip: overlapping }, at(9600 + 960), context(s))).toEqual({
+      type: 'clip.fade',
+      clipId: 'a',
+      fadeIn: 960,
+      fadeOut: 6400,
+    });
+  });
+
   it('fades in and out, keeping the other fade and staying inside the clip', () => {
     const s = session();
     apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 0, fadeOut: 480 });
@@ -219,7 +241,11 @@ describe('gestures', () => {
       fadeIn: 960,
       fadeOut: 480,
     });
-    expect(gestureChange({ kind: 'fadeIn', clip }, at(90_000), context(s))).toMatchObject({ fadeIn: 9600 });
+    // Up to where the fade out begins, never past it.
+    expect(gestureChange({ kind: 'fadeIn', clip }, at(90_000), context(s))).toMatchObject({
+      fadeIn: 9120,
+      fadeOut: 480,
+    });
     expect(gestureChange({ kind: 'fadeIn', clip }, at(0), context(s))).toBeUndefined();
     expect(gestureChange({ kind: 'fadeOut', clip }, at(17_300), context(s))).toEqual({
       type: 'clip.fade',

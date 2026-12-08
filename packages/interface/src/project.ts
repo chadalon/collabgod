@@ -190,7 +190,8 @@ export function sampleName(name: string): string {
 
 /** Where a new clip goes: a track, and a tick on it. */
 export interface Placement {
-  readonly trackId: TrackId;
+  /** Undefined: on a new track at the end, named after the first file. */
+  readonly trackId: TrackId | undefined;
   readonly start: number;
 }
 
@@ -232,6 +233,8 @@ export class ProjectController {
   onNotice: (text: string) => void = () => undefined;
   /** Called when samples are found on this machine: their sound and waveforms can be loaded now. */
   onSamplesFound: (fileHashes: readonly string[]) => void = () => undefined;
+  /** Called with what an undo or redo changed, once it is made: the page selects what it brought back. */
+  onHistory: (changes: readonly Change[]) => void = () => undefined;
 
   private readonly report: ProjectReport;
   private readonly load: (text: string) => LoadResult;
@@ -376,11 +379,7 @@ export class ProjectController {
   }
 
   /** Shows the dialog to pick audio files, and adds what is picked at `at`, as `importFiles` does. */
-  async importAudio(at: Placement | undefined): Promise<number> {
-    if (at === undefined) {
-      this.onNotice('Add a track first: imported audio goes on a track.');
-      return 0;
-    }
+  async importAudio(at: Placement): Promise<number> {
     // The dialog waits for the person, so it is not in the queue: edits, undo and saves go on.
     const paths = await this.app.chooseAudioFiles('Import audio');
     return this.importFiles(paths, at);
@@ -390,8 +389,8 @@ export class ProjectController {
    * Adds audio files as clips on a track, one after another from `at`. Each file is read and
    * hashed by the app first, and recorded in this install's sample location table; its clip
    * names it by its hashes and its name, never its path (ADR-0008). Each clip is one
-   * operation. Files that cannot be added are listed to the person together. Returns how many
-   * clips were added.
+   * operation, and so is the new track, when `at` has none. Files that cannot be added are
+   * listed to the person together. Returns how many clips were added.
    *
    * Only recording and the operations wait their turn with the other commands: hashing a long
    * file, and the list of files not added, never hold up an edit, an undo or a save.
@@ -433,6 +432,7 @@ export class ProjectController {
       this.confirm(result.send);
       this.edits += 1;
       await this.changed();
+      this.onHistory(result.send.map((op) => op.change));
       return true;
     });
   }
@@ -445,6 +445,7 @@ export class ProjectController {
       this.confirm(result.send);
       this.edits += 1;
       await this.changed();
+      this.onHistory(result.send.map((op) => op.change));
       return true;
     });
   }
@@ -484,6 +485,20 @@ export class ProjectController {
   /** Records samples just read, and adds them as clips from `at`; any it cannot add go on `failed`. */
   private async addSamples(read: readonly AnalysedSample[], at: Placement, failed: string[]): Promise<number> {
     await this.recordSamples(read);
+    let trackId = at.trackId;
+    if (trackId === undefined) {
+      trackId = newId('track');
+      const first = sampleName(read[0]?.name ?? '');
+      const name = first.includes('.') ? first.slice(0, first.lastIndexOf('.')) : first;
+      const made = await this.editNow({
+        type: 'track.add',
+        track: { id: trackId, name, position: trackPositionAt(this.view, this.view.trackOrder.length) },
+      });
+      if (!made) {
+        for (const sample of read) failed.push(`${sampleName(sample.name)}: no track could be made for it`);
+        return 0;
+      }
+    }
     let start = Math.max(0, Math.round(at.start));
     let added = 0;
     let stopped = false;
@@ -504,7 +519,7 @@ export class ProjectController {
         type: 'clip.add',
         clip: {
           id: newId('clip'),
-          trackId: at.trackId,
+          trackId,
           start,
           length,
           offset: 0,

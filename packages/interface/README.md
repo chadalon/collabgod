@@ -86,16 +86,17 @@ In a browser, the built page with `#benchmark` at the end of its address shows t
 | Click a clip | Select it. Click an empty lane to select nothing; Escape too |
 | Drag a clip | Move it, along its track or onto another, to the grid unless Shift is held |
 | Alt+drag a clip | A copy of it where it is let go, which is then selected |
-| Drag a clip's left or right edge | Trim it. Trimming from the left moves its offset into the file with it, so the audio that remains stays where it was; it stops at the start of the file. The right edge stops at the end of the audio once its length is known |
-| Drag the handle at a top corner of the selected clip | Fade in or out, from the clip's edge to the handle. Handles are only on the selected clip, and only where they are drawn: a clip too narrow for them only moves |
+| Drag a clip's left or right edge | Trim it. A clip too narrow for edges inside it has them just outside it, so one trimmed very short can be made longer again. Trimming from the left moves its offset into the file with it, so the audio that remains stays where it was; it stops at the start of the file. The right edge stops at the end of the audio once its length is known |
+| Drag the handle at a top corner of the selected clip | Fade in or out, from the clip's edge to the handle. A fade stops where the other begins; where they meet, dragging left moves the fade in and right the fade out. Handles are only on the selected clip, and only where they are drawn: a clip too narrow for them only moves |
 | Drag the handle at the top centre of the selected clip | Clip gain: up is louder, 0.25 dB a pixel, 0.05 with Shift, from −96 to +24 dB. The status line shows the value |
 | Escape during a drag | The drag has no effect |
 | Delete, Backspace | Delete the selected clip |
 | Ctrl+D, Cmd+D | A copy of the selected clip straight after it |
 | S, Ctrl+E, Cmd+E | Split the selected clip at the playhead |
 | **Add track**, Ctrl+T, Cmd+T | A new track at the end |
-| **Import audio…**, Ctrl+I, Cmd+I | The system's file dialog; the files go on the selected clip's track, or the first, at the playhead, one after another |
-| Drop files from the file browser on a track | The same, where they were dropped, on the grid. The lane they would land on is lit while they are dragged |
+| **Import audio…**, Ctrl+I, Cmd+I | The system's file dialog; the files go on the selected clip's track, or the first, at the playhead, one after another. With no tracks, on a new one |
+| Drop files from the file browser on a track | The same, where they were dropped, on the grid. The lane they would land on is lit while they are dragged. Below the last track, they go on a new track named after the first file: one more undo step |
+| Ctrl+Z, Ctrl+Y, Cmd+Z, Cmd+Shift+Z | Undo and redo. The clip an undo or redo brought back or changed is selected |
 
 The clip's waveform is drawn with its gain and its fades, so a change shows as it is made. Selection and handles are rectangles in the frame's `over` list, drawn after the clips. A press while the last drag's edit is still being made does nothing, since its preview, not the session, is what is drawn.
 

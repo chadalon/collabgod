@@ -26,9 +26,11 @@ import { type Camera, rowToY, tickToX, xToTick, yToRow } from './timeline/camera
 import {
   type ClipBox,
   clipBox,
+  clipsEditedBy,
   cursorFor,
   describeGesture,
   duplicateChange,
+  fadeHandlesMeet,
   type Gesture,
   gestureChange,
   handles,
@@ -80,11 +82,13 @@ export const DRAG_THRESHOLD = 3;
 const SELECTED: Mark['colour'] = [1, 1, 1, 0.95];
 const HANDLE: Mark['colour'] = [1, 1, 1, 0.9];
 const HANDLE_EDGE: Mark['colour'] = [0.05, 0.06, 0.08, 0.9];
-const DROP_LANE: Mark['colour'] = [0.4, 0.6, 1, 0.12];
+const DROP_LANE: Mark['colour'] = [0.4, 0.6, 1, 0.25];
 const DROP_LINE: Mark['colour'] = [0.5, 0.7, 1, 0.9];
 
 interface Drag {
-  readonly gesture: Gesture;
+  gesture: Gesture;
+  /** Pressed where the fade handles meet: the way it is first dragged says which fade it moves. */
+  readonly eitherFade: boolean;
   readonly downX: number;
   readonly downY: number;
   started: boolean;
@@ -164,7 +168,10 @@ export class ClipEditor {
         : hit.part === 'gain'
           ? { kind: 'gain', clip, downY: y }
           : { kind: hit.part, clip };
-    this.drag = { gesture, downX: x, downY: y, started: false, preview: undefined, change: undefined };
+    const eitherFade =
+      (hit.part === 'fadeIn' || hit.part === 'fadeOut') &&
+      fadeHandlesMeet(clipBox(clip, view.trackOrder.indexOf(clip.trackId), camera));
+    this.drag = { gesture, eitherFade, downX: x, downY: y, started: false, preview: undefined, change: undefined };
     return true;
   }
 
@@ -174,6 +181,8 @@ export class ClipEditor {
     if (!drag.started) {
       if (Math.hypot(x - drag.downX, y - drag.downY) < DRAG_THRESHOLD) return;
       drag.started = true;
+      // Leftwards shortens the fade in; rightwards shortens the fade out.
+      if (drag.eitherFade) drag.gesture = { kind: x < drag.downX ? 'fadeIn' : 'fadeOut', clip: drag.gesture.clip };
     }
     drag.change = gestureChange(drag.gesture, this.pointerAt(x, y, mods), {
       view: this.host.view,
@@ -225,6 +234,17 @@ export class ClipEditor {
     }
   }
 
+  /**
+   * An undo or redo made `changes`: the clip it brought back or changed is selected, so the
+   * person sees what it did. One it removed is no longer selected.
+   */
+  followHistory(changes: readonly Change[]): void {
+    const edited = changes.flatMap(clipsEditedBy).filter((id) => this.host.view.clips.has(id));
+    const last = edited.at(-1);
+    if (last !== undefined) this.select(last);
+    else if (this.selectedId !== undefined && !this.host.view.clips.has(this.selectedId)) this.select(undefined);
+  }
+
   // -------------------------------------------------------------------------- keys
 
   deleteSelected(): boolean {
@@ -272,8 +292,9 @@ export class ClipEditor {
     if (at === undefined) return [];
     const camera = this.host.camera();
     const row = yToRow(camera, at.y);
-    if (row < 0 || row >= this.host.view.trackOrder.length) return [];
-    const top = rowToY(camera, row);
+    if (row < 0) return [];
+    // Below the last track, where a new one is made for the files.
+    const top = rowToY(camera, Math.min(row, this.host.view.trackOrder.length));
     const x = tickToX(camera, this.host.snap(xToTick(camera, at.x), false));
     return [
       { x: -1, y: top, width: 1e6, height: camera.trackHeight, colour: DROP_LANE },
