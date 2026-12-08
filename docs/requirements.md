@@ -109,7 +109,7 @@ v1 is a lobby on Windows and macOS, built and tested for two people at once, tha
 | SMP-7 | Near matches, such as the same audio in another format, are offered as suggestions and never applied silently. | Should |
 | SMP-8 | Each person can see what a project has received and sent: which files and plugin states, their sizes, and the total. | Should |
 | SMP-9 | A transfer never fills the disk. The app checks free space before receiving, pauses a transfer that would not fit, and tells the receiver why and the sender that it is waiting. | Must |
-| SMP-10 | An in-app browser shows the chosen sample folders, searches them by name, plays a file before it is added, and adds it to a track by dragging. | Should |
+| SMP-10 | An in-app browser shows the chosen sample folders, searches them by name, plays a file before it is added, and adds it to a track by dragging. | Must |
 | SMP-11 | Each person can see, for every sample in the project, which members play it from their own library, which have received it through the project, and which are still to receive it. A member whose answer is not known is shown as unknown, never as lacking it. | Should |
 
 ## DAW core
