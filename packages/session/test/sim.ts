@@ -2,6 +2,7 @@
 
 import fc from 'fast-check';
 import {
+  type BatchPart,
   type Change,
   fileTimeAt,
   type Operation,
@@ -189,9 +190,14 @@ export const KINDS = [
   'member.remove',
   'tempo.set',
   'timeSignature.set',
+  'batch',
+  'batch',
 ] as const;
 
 export type Kind = (typeof KINDS)[number];
+
+/** What a random batch is made of: anything but a batch or a new member (see `Batch`). */
+const BATCH_PARTS: readonly Kind[] = KINDS.filter((k) => k !== 'batch' && k !== 'member.add');
 
 const pick = <T>(items: readonly T[], n: number): T | undefined => items[n % Math.max(items.length, 1)];
 
@@ -300,6 +306,22 @@ export function randomChange(
       return { type: 'tempo.set', tempo: 60 + (c % 120) + (d % 4) * 0.25 };
     case 'timeSignature.set':
       return { type: 'timeSignature.set', timeSignature: { numerator: 1 + (c % 12), denominator: 2 ** (d % 4) * 2 } };
+    case 'batch': {
+      // Each part is made against a copy with the parts before it applied, so a batch can add
+      // a track and put a clip on it, as a drop below the last track does. Now and then a part
+      // that has no effect there is kept, so the whole batch must have none.
+      const scratch = Session.fromSnapshot(view.snapshot());
+      const parts: BatchPart[] = [];
+      const count = 1 + (c % 4);
+      for (let i = 0; i < count; i += 1) {
+        const roll = [b, c, d, e, a].map((v, j) => (v * (i + 3) + j * 101 + i * 7919) % 10_000) as unknown as Dice;
+        const part = randomChange(scratch, roll, freshId, BATCH_PARTS) as BatchPart | undefined;
+        if (part === undefined) continue;
+        const applied = scratch.apply({ id: `scratch:${i}`, author: 'm0', change: part }).applied;
+        if (applied || (e + i) % 7 === 0) parts.push(part);
+      }
+      return parts.length === 0 ? undefined : { type: 'batch', changes: parts };
+    }
     default:
       return undefined;
   }

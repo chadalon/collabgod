@@ -612,3 +612,56 @@ describe('undo history belongs to the member, not the connection', () => {
     expect(sim.client(0).view.clips.get('k1')).toMatchObject({ trackId: 't2', start: 960, gain: 0, fadeIn: 120 });
   });
 });
+
+describe('undoing a batch', () => {
+  it('undoes and redoes a new track with its clip as one step', () => {
+    const { me, edit: make, undo, redo } = alone();
+    const empty = canonical(me.view);
+    make({
+      type: 'batch',
+      changes: [
+        { type: 'track.add', track: { id: 't', name: 'Drums', position: 'i' } },
+        {
+          type: 'clip.add',
+          clip: {
+            id: 'c',
+            trackId: 't',
+            start: 0,
+            length: 960,
+            offset: 0,
+            gain: 0,
+            fadeIn: 0,
+            fadeOut: 0,
+            sample: { fileHash: 'a'.repeat(64), name: 'kick.wav' },
+          },
+        },
+      ],
+    });
+    const full = canonical(me.view);
+    applied(undo());
+    expect(canonical(me.view)).toBe(empty);
+    applied(redo());
+    expect(canonical(me.view)).toBe(full);
+  });
+
+  it('skips a batch the other person has since changed part of, whole, and undoes my older edit still in effect', () => {
+    const sim = new Sim(2);
+    const rename = edit(sim, A, { type: 'track.rename', trackId: 't2', name: 'Sub' });
+    const batch = edit(sim, A, {
+      type: 'batch',
+      changes: [
+        { type: 'clip.gain', clipId: 'k1', gain: 3 },
+        { type: 'clip.move', clipId: 'k2', trackId: 't1', start: 4800 },
+      ],
+    });
+    sim.drain();
+    edit(sim, B, { type: 'clip.move', clipId: 'k2', trackId: 't1', start: 960 });
+    sim.drain();
+    expect(sim.undo(A)).toMatchObject({ applied: true, reverses: rename, skipped: [batch] });
+    expectSame(sim);
+    // Neither part of the batch was undone: the gain stays, as well as their move.
+    expect(sim.client(B).view.clips.get('k1')?.gain).toBe(3);
+    expect(sim.client(B).view.clips.get('k2')?.start).toBe(960);
+    expect(sim.client(B).view.tracks.get('t2')?.name).toBe('Bass');
+  });
+});

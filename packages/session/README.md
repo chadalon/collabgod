@@ -105,12 +105,15 @@ Undo is per member (SYN-5, ADR-0004). `undo()` sends the inverse of this member'
 | Members | `member.add`, `member.rename`, `member.recolour`, `member.remove` | `member.patch`, `member.unadd` |
 | Tracks | `track.add`, `track.remove`, `track.rename`, `track.move` | `track.patch`, and `track.add` and `track.remove` with their guards |
 | Clips | `clip.add`, `clip.remove`, `clip.move`, `clip.trim`, `clip.split`, `clip.gain`, `clip.fade` | `clip.patch`, `clip.unsplit`, `clip.resplit`, and `clip.add` and `clip.remove` with their guards |
+| Several at once | `batch` | `batch` of the inverses |
+
+A **`batch`** holds 1 to `MAX_BATCH_CHANGES` other changes and applies them in order as one operation: all of them, or none, with the reason the first failing part gave (ADR-0025). It cannot hold another batch, `member.add` or `member.unadd`. Its inverse is a batch of the parts' inverses in reverse order, so it is one undo step, and that undo, like any, applies only while every part still does: if someone changed anything the batch did, undo skips the whole batch.
 
 A split's `at` counts from the clip's start and a trim's edges are points in the audio, so both cut the same audio if someone moved the clip in the meantime. Moving a clip moves its audio with it; trimming it never does.
 
 ## Not here yet
 
-- A limit on how long the undo history grows, and grouping several operations into one undo step. The project file saves the history as it is (`@collabgod/project`).
+- A limit on how long the undo history grows. The project file saves the history as it is (`@collabgod/project`).
 - Making a member's secret (#161) and checking it (#36). The model only holds the verifier.
 - Resending unconfirmed operations after a reconnect (Phase 2, LOB-6). Operation ids already make a resent operation recognisable.
 - A feed of what changed. The engine projection (#29, ADR-0023) and the timeline (#31) work from the whole session after each change instead; the projection took about 6 ms at 5,000 clips. See ADR-0014.

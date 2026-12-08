@@ -27,6 +27,8 @@ export const MAX_ID_LENGTH = 256;
 export const MAX_TRACK_NAME_LENGTH = 256;
 export const MAX_MEMBER_NAME_LENGTH = 64;
 export const MAX_SAMPLE_NAME_LENGTH = 255;
+/** The most changes one batch holds: an import of this many files at once is one undo step. */
+export const MAX_BATCH_CHANGES = 10_000;
 
 /** Seconds that `ticks` last at `tempo` quarter notes per minute. */
 export function ticksToSeconds(ticks: number, tempo: number): number {
