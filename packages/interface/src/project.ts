@@ -29,7 +29,9 @@ import {
   saveProject,
 } from '@collabgod/project';
 import {
+  type BatchPart,
   type Change,
+  MAX_BATCH_CHANGES,
   type MemberId,
   MAX_SAMPLE_NAME_LENGTH,
   type Operation,
@@ -45,7 +47,7 @@ import {
   type TrackId,
   trackPositionAt,
 } from '@collabgod/session';
-import { describeRejection } from './editing';
+import { asOneChange, describeRejection, trackNameFor } from './editing';
 
 /** This install as a new member of a project, as the app made it. */
 export interface NewMemberInfo {
@@ -186,6 +188,16 @@ export function sampleName(name: string): string {
   const bare = (name.split(/[\\/]/).pop() ?? '').trim();
   const kept = bare === '' ? 'audio' : bare;
   return kept.length > MAX_SAMPLE_NAME_LENGTH ? kept.slice(0, MAX_SAMPLE_NAME_LENGTH) : kept;
+}
+
+/**
+ * Why an undo or redo that applied passed over `count` newer steps: someone else changed what
+ * they did since, so they are not taken back, in part or at all (ADR-0004, ADR-0025).
+ */
+export function skippedNotice(kind: 'undo' | 'redo', count: number): string {
+  const steps = kind === 'undo' ? ['edit', 'edits', 'undone'] : ['undo', 'undos', 'redone'];
+  const which = count === 1 ? `Your last ${steps[0]} was` : `Your last ${count} ${steps[1]} were`;
+  return `${which} not ${steps[2]}: someone else changed ${count === 1 ? 'it' : 'them'} since. An earlier one was ${steps[2]} instead.`;
 }
 
 /** Where a new clip goes: a track, and a tick on it. */
@@ -388,9 +400,9 @@ export class ProjectController {
   /**
    * Adds audio files as clips on a track, one after another from `at`. Each file is read and
    * hashed by the app first, and recorded in this install's sample location table; its clip
-   * names it by its hashes and its name, never its path (ADR-0008). Each clip is one
-   * operation, and so is the new track, when `at` has none. Files that cannot be added are
-   * listed to the person together. Returns how many clips were added.
+   * names it by its hashes and its name, never its path (ADR-0008). The clips, and the new
+   * track when `at` has none, are one operation and one undo step (ADR-0025). Files that
+   * cannot be added are listed to the person together. Returns how many clips were added.
    *
    * Only recording and the operations wait their turn with the other commands: hashing a long
    * file, and the list of files not added, never hold up an edit, an undo or a save.
@@ -429,6 +441,7 @@ export class ProjectController {
         if (result.skipped.length > 0) this.onNotice('Nothing to undo: the edits left were changed by someone else.');
         return false;
       }
+      if (result.skipped.length > 0) this.onNotice(skippedNotice('undo', result.skipped.length));
       this.confirm(result.send);
       this.edits += 1;
       await this.changed();
@@ -442,6 +455,7 @@ export class ProjectController {
       if (this.member === null) return false;
       const result = this.replica.redo();
       if (!result.applied) return false;
+      if (result.skipped.length > 0) this.onNotice(skippedNotice('redo', result.skipped.length));
       this.confirm(result.send);
       this.edits += 1;
       await this.changed();
@@ -482,32 +496,29 @@ export class ProjectController {
     this.onNotice(text);
   }
 
-  /** Records samples just read, and adds them as clips from `at`; any it cannot add go on `failed`. */
+  /**
+   * Records samples just read, and adds them as clips from `at`, with the new track if `at` has
+   * none, as one operation: one undo step, all or nothing (ADR-0025). If it has no effect, every
+   * file goes on `failed`.
+   */
   private async addSamples(read: readonly AnalysedSample[], at: Placement, failed: string[]): Promise<number> {
     await this.recordSamples(read);
+    const changes: BatchPart[] = [];
     let trackId = at.trackId;
     if (trackId === undefined) {
       trackId = newId('track');
-      const first = sampleName(read[0]?.name ?? '');
-      const name = first.includes('.') ? first.slice(0, first.lastIndexOf('.')) : first;
-      const made = await this.editNow({
+      const name = trackNameFor(sampleName(read[0]?.name ?? ''));
+      changes.push({
         type: 'track.add',
         track: { id: trackId, name, position: trackPositionAt(this.view, this.view.trackOrder.length) },
       });
-      if (!made) {
-        for (const sample of read) failed.push(`${sampleName(sample.name)}: no track could be made for it`);
-        return 0;
-      }
     }
+    // One batch holds so many changes; files past that are not added, and listed.
+    const room = MAX_BATCH_CHANGES - changes.length;
+    for (const sample of read.slice(room)) failed.push(`${sampleName(sample.name)}: too many files at once`);
+    const adding = read.slice(0, room);
     let start = Math.max(0, Math.round(at.start));
-    let added = 0;
-    let stopped = false;
-    for (const sample of read) {
-      if (stopped) {
-        // An earlier clip had no effect (the notice says why), so these would have none either.
-        failed.push(`${sampleName(sample.name)}: not added, since the file before it could not be`);
-        continue;
-      }
+    for (const sample of adding) {
       const seconds = sample.sampleRate > 0 ? sample.frames / sample.sampleRate : 0;
       const length = Math.max(1, Math.round(secondsToTicks(seconds, this.view.timeline.tempo)));
       const ref: SampleRef = {
@@ -515,29 +526,18 @@ export class ProjectController {
         ...(sample.audioHash === '' ? {} : { audioHash: sample.audioHash }),
         name: sampleName(sample.name),
       };
-      const ok = await this.editNow({
+      changes.push({
         type: 'clip.add',
-        clip: {
-          id: newId('clip'),
-          trackId,
-          start,
-          length,
-          offset: 0,
-          gain: 0,
-          fadeIn: 0,
-          fadeOut: 0,
-          sample: ref,
-        },
+        clip: { id: newId('clip'), trackId, start, length, offset: 0, gain: 0, fadeIn: 0, fadeOut: 0, sample: ref },
       });
-      if (!ok) {
-        failed.push(`${sampleName(sample.name)}: its clip had no effect`);
-        stopped = true;
-        continue;
-      }
-      added += 1;
       start += length;
     }
-    return added;
+    const change = asOneChange(changes);
+    if (change === undefined) return 0;
+    if (await this.editNow(change)) return adding.length;
+    // The notice says why.
+    for (const sample of adding) failed.push(`${sampleName(sample.name)}: not added, since the import had no effect`);
+    return 0;
   }
 
   /** Records files just read in this install's sample location table, and finds their samples here. */

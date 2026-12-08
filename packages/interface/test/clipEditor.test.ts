@@ -3,7 +3,15 @@
 // The clip editor (#32): a press selects, a drag shows a preview while it moves and makes
 // one operation when it ends, Escape makes none, and the keys edit the selected clip.
 
-import { type Change, type Clip, type ClipId, canonical, Session, type SessionView } from '@collabgod/session';
+import {
+  type Change,
+  type Clip,
+  type ClipId,
+  canonical,
+  Session,
+  type SessionView,
+  type TrackId,
+} from '@collabgod/session';
 import { describe, expect, it } from 'vitest';
 import { ClipEditor, type ClipEditorHost } from '../src/clipEditor';
 import { describeRejection } from '../src/editing';
@@ -49,6 +57,7 @@ function setup() {
     playhead: () => playhead,
     fileSeconds: () => undefined,
     newClipId: (): ClipId => `new${++ids}`,
+    newTrackId: (): TrackId => `track${++ids}`,
     submit: (change) => {
       submitted.push(change);
       const result = apply(change);
@@ -109,6 +118,40 @@ describe('the clip editor', () => {
     expect(editor.preview).toBeUndefined();
     expect(shown.at(-1)).toBeUndefined();
     expect(editor.status).toBeUndefined();
+  });
+
+  it('makes a new track for a clip dragged below the last one, in the same operation', async () => {
+    const { editor, session, submitted, clip } = setup();
+    editor.down(1200, 36, none);
+    editor.move(1500, 230, none);
+    expect(editor.status).toBe('Moving to a new track');
+    // The preview has the new track, with the clip on it.
+    expect(editor.preview?.trackOrder).toEqual(['t1', 't2', 'track1']);
+    expect(editor.preview?.clips.get('a')?.trackId).toBe('track1');
+    editor.up(1500, 230, none);
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]).toMatchObject({
+      type: 'batch',
+      changes: [
+        { type: 'track.add', track: { id: 'track1', name: clip('a')?.sample.name.replace(/\.[^.]*$/, '') } },
+        { type: 'clip.move', clipId: 'a', trackId: 'track1', start: 12_480 },
+      ],
+    });
+    expect(session.trackOrder).toEqual(['t1', 't2', 'track1']);
+    expect(clip('a')?.trackId).toBe('track1');
+    await settle();
+
+    // Copied there with Alt, the copy goes on another new track and the clip stays.
+    editor.down(1500, 180, { shift: false, alt: true });
+    editor.move(1500, 300, none);
+    expect(editor.status).toBe('Copying to a new track');
+    editor.up(1500, 300, none);
+    expect(submitted[1]).toMatchObject({
+      type: 'batch',
+      changes: [{ type: 'track.add' }, { type: 'clip.add', clip: { id: 'new2', trackId: 'track3' } }],
+    });
+    expect(session.trackOrder).toHaveLength(4);
+    expect(clip('a')?.trackId).toBe('track1');
   });
 
   it('copies with Alt, and selects the copy', async () => {
@@ -214,6 +257,7 @@ describe('the clip editor', () => {
       playhead: () => 0,
       fileSeconds: () => undefined,
       newClipId: () => 'n',
+      newTrackId: () => 't',
       submit: (change) => {
         submitted.push(change);
         return new Promise((resolve) => (finish = resolve));
@@ -251,6 +295,7 @@ describe('the clip editor', () => {
       playhead: () => 0,
       fileSeconds: () => undefined,
       newClipId: () => 'n',
+      newTrackId: () => 't',
       submit: () => Promise.reject(new Error('the app is not answering')),
       showPreview: () => undefined,
       notice: (text) => void notices.push(text),

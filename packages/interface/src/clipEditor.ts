@@ -21,7 +21,7 @@
 //   Ctrl/Cmd+D                 a copy straight after it
 //   S, or Ctrl/Cmd+E           split it at the playhead
 
-import type { Change, Clip, ClipId, SessionView } from '@collabgod/session';
+import type { Change, Clip, ClipId, SessionView, TrackId } from '@collabgod/session';
 import { type Camera, rowToY, tickToX, xToTick, yToRow } from './timeline/camera';
 import {
   type ClipBox,
@@ -52,6 +52,8 @@ export interface ClipEditorHost {
   readonly fileSeconds: (clip: Clip) => number | undefined;
   /** A new clip id. */
   readonly newClipId: () => ClipId;
+  /** A new track id, for a clip moved below the last track. */
+  readonly newTrackId: () => TrackId;
   /** Makes one operation, one undo step. Resolves false if it had no effect. */
   readonly submit: (change: Change) => Promise<boolean>;
   /** Shows a preview in place of the session, or the session again with undefined. */
@@ -164,6 +166,7 @@ export class ClipEditor {
             clip,
             grab: xToTick(camera, x) - clip.start,
             ...(mods.alt ? { copyId: this.host.newClipId() } : {}),
+            newTrackId: this.host.newTrackId(),
           }
         : hit.part === 'gain'
           ? { kind: 'gain', clip, downY: y }

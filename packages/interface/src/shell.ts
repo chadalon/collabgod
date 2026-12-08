@@ -162,6 +162,7 @@ export class Shell {
       playhead: () => timeline?.playhead ?? 0,
       fileSeconds: (clip) => project.sampleSeconds(clip.sample),
       newClipId: () => newId('clip'),
+      newTrackId: () => newId('track'),
       submit: (change) => project.edit(change),
       showPreview: () => this.showProject(false),
       notice: (text) => this.notice(text),

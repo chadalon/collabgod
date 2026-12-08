@@ -663,9 +663,12 @@ describe('adding audio (#32)', () => {
     expect(canonical(project.view)).not.toContain('/music');
     const calls = app.calls.filter((c) => c.startsWith('analyseSample'));
     expect(calls).toEqual(['analyseSample /music/kick.wav', 'analyseSample /music/loop.mp3']);
-    // One edit, one undo step, each.
-    expect(project.history.undo).toHaveLength(3);
+    // Both clips are one batch: one edit, one undo step (ADR-0025).
+    expect(project.history.undo).toHaveLength(2);
     expect(found.sort()).toEqual([hex(1), hex(2)]);
+    expect(await project.undo()).toBe(true);
+    expect(project.view.clips.size).toBe(0);
+    expect(project.view.trackOrder).toEqual([trackId]);
   });
 
   it("records each file's path, size, time and hashes in this install's sample location table", async () => {
@@ -724,13 +727,14 @@ describe('adding audio (#32)', () => {
     expect(await project.edit({ type: 'track.remove', trackId })).toBe(true);
     for (const done of waiting) done();
     expect(await importing).toBe(0);
-    expect(notices).toEqual(['The new clip had no effect: the track it was going to is no longer there.']);
+    expect(notices).toEqual(['The new clips had no effect: the track it was going to is no longer there.']);
     expect(person.told).toEqual([
-      'These files were not added:\nkick.wav: its clip had no effect\nsnare.wav: not added, since the file before it could not be',
+      'These files were not added:\nkick.wav: not added, since the import had no effect\nsnare.wav: not added, since the import had no effect',
     ]);
+    expect(project.view.clips.size).toBe(0);
   });
 
-  it('makes a track for files put where there is none, named after the first file, as its own undo step', async () => {
+  it('makes a track for files put where there is none, named after the first file, in the same undo step', async () => {
     const { app, project } = setup();
     await project.start();
     app.audio.set('/music/kick.wav', audioFile('/music/kick.wav', 1));
@@ -742,7 +746,14 @@ describe('adding audio (#32)', () => {
     const trackId = project.view.trackOrder[0] ?? '';
     expect(project.view.tracks.get(trackId)?.name).toBe('kick');
     expect([...project.view.clips.values()].every((c) => c.trackId === trackId)).toBe(true);
-    expect(project.history.undo).toHaveLength(3);
+    // The track and both clips are one batch: one undo takes them all away, and one redo brings them back.
+    expect(project.history.undo).toHaveLength(1);
+    expect(await project.undo()).toBe(true);
+    expect(project.view.trackOrder).toHaveLength(0);
+    expect(project.view.clips.size).toBe(0);
+    expect(await project.redo()).toBe(true);
+    expect(project.view.trackOrder).toEqual([trackId]);
+    expect(project.view.clips.size).toBe(2);
     // Nothing read, no track.
     expect(await project.importFiles(['/music/notes.txt'], { trackId: undefined, start: 0 })).toBe(0);
     expect(project.view.trackOrder).toHaveLength(1);
@@ -757,6 +768,62 @@ describe('adding audio (#32)', () => {
     await project.redo();
     // Undo makes the session's exact inverse of the edit, and redo the inverse of that.
     expect(told).toEqual(['track.patch', 'track.patch']);
+  });
+
+  it('undoes a batch someone else has changed none of, and says why it passed over one they changed', async () => {
+    // A file saved by member `other`, whose last edit, two clips added as one batch, member
+    // `bob` changed afterwards by moving one of them.
+    const other = new Replica({ author: 'other', nextOpId: opIdSource('other:r:'), session: Session.empty('p-undo') });
+    const order = new Sequencer();
+    const edit = (change: Parameters<Replica['submit']>[0]): void => {
+      const result = other.submit(change);
+      if (!result.applied) throw new Error(result.reason);
+      for (const op of result.send) other.receive(order.next(op));
+    };
+    const verifier = { scheme: 'sha256', value: hex(7) } as const;
+    edit({ type: 'member.add', member: { id: 'other', name: 'Alex', colour: MEMBER_COLOURS[0]!, verifier } });
+    edit({ type: 'track.add', track: { id: 't1', name: 'Drums', position: 'i' } });
+    edit({ type: 'track.rename', trackId: 't1', name: 'Kit' });
+    const clip = (id: string, start: number) => ({
+      id,
+      sample: { fileHash: hex(1), name: 'kick.wav' },
+      trackId: 't1',
+      start,
+      length: 960,
+      offset: 0,
+      gain: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+    });
+    edit({
+      type: 'batch',
+      changes: [
+        { type: 'clip.add', clip: clip('c1', 0) },
+        { type: 'clip.add', clip: clip('c2', 960) },
+      ],
+    });
+    other.receive(
+      order.next({
+        id: 'bob:r:1',
+        author: 'bob',
+        change: { type: 'clip.move', clipId: 'c2', trackId: 't1', start: 9600 },
+      }),
+    );
+    const { app, project } = setup();
+    app.files.set('/p.collabgod', saveProject(projectOf(other)));
+    app.table.set('p-undo', ['other']);
+    app.pick.push('/p.collabgod');
+    expect(await project.open()).toBe(true);
+    const notices: string[] = [];
+    project.onNotice = (text) => notices.push(text);
+
+    // The batch is not undone in part: both clips stay, and the rename before it is undone instead.
+    expect(await project.undo()).toBe(true);
+    expect(notices).toEqual([
+      'Your last edit was not undone: someone else changed it since. An earlier one was undone instead.',
+    ]);
+    expect([...project.view.clips.keys()].sort()).toEqual(['c1', 'c2']);
+    expect(project.view.tracks.get('t1')?.name).toBe('Drums');
   });
 
   it('imports what the dialog picks', async () => {

@@ -6,7 +6,9 @@
 import { type Change, type Clip, canonical, fileTimeAt, Session } from '@collabgod/session';
 import { describe, expect, it } from 'vitest';
 import {
+  asOneChange,
   clipBox,
+  clipsEditedBy,
   describeRejection,
   duplicateChange,
   type Gesture,
@@ -16,6 +18,7 @@ import {
   partAt,
   Preview,
   splitChange,
+  trackNameFor,
 } from '../src/editing';
 import type { Camera } from '../src/timeline/camera';
 import { sample } from './engineHelpers';
@@ -323,6 +326,42 @@ describe('telling the person', () => {
       /track it was going to is no longer there/,
     );
     expect(describeRejection({ type: 'clip.gain', clipId: 'a', gain: 1 }, 'no-change')).toBeUndefined();
+  });
+
+  it('names a batch after what it is mostly about', () => {
+    const clip = clipA(session());
+    const track = { type: 'track.add', track: { id: 't9', name: 'kick', position: 'z' } } as const;
+    const moved = { type: 'clip.move', clipId: 'a', trackId: 't9', start: 0 } as const;
+    expect(describeRejection({ type: 'batch', changes: [track, moved] }, 'target-missing')).toBe(
+      'The move had no effect: the clip is no longer there.',
+    );
+    const imported: Change = {
+      type: 'batch',
+      changes: [
+        { type: 'clip.add', clip: { ...clip, id: 'n1' } },
+        { type: 'clip.add', clip: { ...clip, id: 'n2' } },
+      ],
+    };
+    expect(describeRejection(imported, 'track-missing')).toBe(
+      'The new clips had no effect: the track it was going to is no longer there.',
+    );
+    expect(describeRejection({ type: 'batch', changes: [] }, 'invalid')).toBe(
+      'The edit had no effect: it was not a valid edit.',
+    );
+    // An undo of a batch selects the clips it brought back.
+    expect(clipsEditedBy(imported)).toEqual(['n1', 'n2']);
+    expect(clipsEditedBy({ type: 'batch', changes: [{ type: 'clip.remove', clipId: 'n1' }, moved] })).toEqual(['a']);
+  });
+
+  it('makes one change as itself and several as a batch, and names a track after a file', () => {
+    const moved = { type: 'clip.move', clipId: 'a', trackId: 't1', start: 0 } as const;
+    expect(asOneChange([])).toBeUndefined();
+    expect(asOneChange([moved])).toBe(moved);
+    expect(asOneChange([moved, moved])).toEqual({ type: 'batch', changes: [moved, moved] });
+    expect(trackNameFor('kick.wav')).toBe('kick');
+    expect(trackNameFor('loop.take 2.flac')).toBe('loop.take 2');
+    expect(trackNameFor('.hidden')).toBe('.hidden');
+    expect(trackNameFor('noext')).toBe('noext');
   });
 });
 

@@ -7,9 +7,11 @@
 // Every gesture is one operation (`gestureChange`), made once, when the pointer is let go: one
 // undo step. While it moves, the timeline and the engine show a preview, a copy of the session
 // with that operation applied (`Preview`), never the session itself, so nothing is sent or saved
-// until the gesture ends (engine-projection finding 6).
+// until the gesture ends (engine-projection finding 6). A gesture that makes several changes,
+// such as moving a clip onto a new track, makes them as one `batch` (ADR-0025).
 
 import {
+  type BatchPart,
   type Change,
   type Clip,
   type ClipId,
@@ -21,8 +23,11 @@ import {
   type RejectReason,
   Session,
   type SessionView,
+  type SingleChange,
   secondsToTicks,
+  type TrackId,
   ticksToSeconds,
+  trackPositionAt,
 } from '@collabgod/session';
 import { type Camera, rowToY, tickToX } from './timeline/camera';
 
@@ -163,13 +168,17 @@ export function cursorFor(part: ClipPart | undefined): string {
 
 /** A drag that has begun on a clip, with the clip as it was when it began. */
 export type Gesture =
-  /** Moves the clip; with `copyId`, a copy of it goes there instead (Alt held as it began). */
+  /**
+   * Moves the clip; with `copyId`, a copy of it goes there instead (Alt held as it began).
+   * Below the last track, a new track with the id `newTrackId` is made for it, in the same batch.
+   */
   | {
       readonly kind: 'move';
       readonly clip: Clip;
       /** Ticks from the clip's start to where it was grabbed. */
       readonly grab: number;
       readonly copyId?: ClipId;
+      readonly newTrackId?: TrackId;
     }
   | { readonly kind: 'left' | 'right' | 'fadeIn' | 'fadeOut'; readonly clip: Clip }
   /** Clip gain, by dragging up and down from `downY`. */
@@ -181,7 +190,7 @@ export type GestureKind = Gesture['kind'];
 export interface PointerAt {
   /** The tick under it, not snapped. */
   readonly tick: number;
-  /** The track row under it, kept to the tracks there are. */
+  /** The track row under it: may be above the first track or below the last. */
   readonly row: number;
   /** CSS pixels down the arrangement. */
   readonly y: number;
@@ -212,13 +221,24 @@ export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureC
 
   switch (gesture.kind) {
     case 'move': {
-      const trackId = context.view.trackOrder[clamp(at.row, 0, context.view.trackOrder.length - 1)];
-      if (trackId === undefined) return undefined;
+      const { view } = context;
       const start = Math.max(0, snap(at.tick - gesture.grab));
-      if (gesture.copyId !== undefined)
-        return { type: 'clip.add', clip: { ...newClipOf(clip, gesture.copyId), trackId, start } };
-      if (start === clip.start && trackId === clip.trackId) return undefined;
-      return { type: 'clip.move', clipId: clip.id, trackId, start };
+      const to = (trackId: TrackId): BatchPart =>
+        gesture.copyId === undefined
+          ? { type: 'clip.move', clipId: clip.id, trackId, start }
+          : { type: 'clip.add', clip: { ...newClipOf(clip, gesture.copyId), trackId, start } };
+      if (at.row >= view.trackOrder.length && gesture.newTrackId !== undefined) {
+        const id = gesture.newTrackId;
+        const position = trackPositionAt(view, view.trackOrder.length);
+        return {
+          type: 'batch',
+          changes: [{ type: 'track.add', track: { id, name: trackNameFor(clip.sample.name), position } }, to(id)],
+        };
+      }
+      const trackId = view.trackOrder[clamp(at.row, 0, view.trackOrder.length - 1)];
+      if (trackId === undefined) return undefined;
+      if (gesture.copyId === undefined && start === clip.start && trackId === clip.trackId) return undefined;
+      return to(trackId);
     }
     case 'left': {
       // Not before the start of the file or of the timeline, and leaving at least a tick.
@@ -264,6 +284,18 @@ export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureC
   }
 }
 
+/** A new track's name for a sample: its file name without the extension. */
+export function trackNameFor(sampleName: string): string {
+  const dot = sampleName.lastIndexOf('.');
+  return dot > 0 ? sampleName.slice(0, dot) : sampleName;
+}
+
+/** One change as itself, several as one batch (ADR-0025): either way one operation and one undo step. */
+export function asOneChange(changes: readonly BatchPart[]): Change | undefined {
+  if (changes.length <= 1) return changes[0];
+  return { type: 'batch', changes };
+}
+
 /** A clip's values as a new clip with another id: what a duplicate adds. Only the fields `clip.add` takes. */
 export function newClipOf(clip: Clip, id: ClipId): NewClip {
   return {
@@ -300,6 +332,8 @@ export function splitChange(clip: Clip, tick: number, newId: () => ClipId): Chan
  */
 export function clipsEditedBy(change: Change): ClipId[] {
   switch (change.type) {
+    case 'batch':
+      return change.changes.flatMap(clipsEditedBy);
     case 'clip.add':
       return [change.clip.id];
     case 'clip.remove':
@@ -322,8 +356,10 @@ export function clipsEditedBy(change: Change): ClipId[] {
 export function describeGesture(gesture: Gesture, change: Change | undefined, tempo: number): string {
   const seconds = (ticks: number): string => `${ticksToSeconds(ticks, tempo).toFixed(2)} s`;
   switch (gesture.kind) {
-    case 'move':
-      return gesture.copyId === undefined ? 'Moving' : 'Copying';
+    case 'move': {
+      const verb = gesture.copyId === undefined ? 'Moving' : 'Copying';
+      return change?.type === 'batch' ? `${verb} to a new track` : verb;
+    }
     case 'left':
       return 'Trimming the start';
     case 'right':
@@ -350,7 +386,7 @@ export function describeRejection(change: Change, reason: RejectReason): string 
     case 'no-change':
       return undefined;
     case 'target-missing':
-      return `The ${what} had no effect: the ${change.type.startsWith('track.') ? 'track' : 'clip'} is no longer there.`;
+      return `The ${what} had no effect: the ${mainChangeOf(change)?.type.startsWith('track.') === true ? 'track' : 'clip'} is no longer there.`;
     case 'track-missing':
       return `The ${what} had no effect: the track it was going to is no longer there.`;
     case 'out-of-range':
@@ -364,7 +400,17 @@ export function describeRejection(change: Change, reason: RejectReason): string 
   }
 }
 
+/** What a batch is mostly about: its last part, which the parts before it make room for. */
+function mainChangeOf(change: Change): SingleChange | undefined {
+  return change.type === 'batch' ? change.changes.at(-1) : change;
+}
+
 function actionOf(change: Change): string {
+  if (change.type === 'batch') {
+    const main = mainChangeOf(change);
+    if (change.changes.filter((part) => part.type === 'clip.add').length > 1) return 'new clips';
+    return main === undefined ? 'edit' : actionOf(main);
+  }
   switch (change.type) {
     case 'clip.add':
       return 'new clip';
