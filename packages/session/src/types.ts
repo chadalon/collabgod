@@ -165,6 +165,13 @@ export interface ClipValues {
   /** Fade lengths in ticks. They may add up to more than the clip; see `effectiveFades`. */
   readonly fadeIn: number;
   readonly fadeOut: number;
+  /**
+   * The shape of each fade, from -1 to +1: 0 is a straight line, above 0 bows it up (louder
+   * sooner on a fade in, held longer on a fade out), below 0 bows it down. `fadeGain` says
+   * exactly what each value sounds like (#198).
+   */
+  readonly fadeInCurve: number;
+  readonly fadeOutCurve: number;
 }
 
 export type ClipField = keyof ClipValues;
@@ -205,6 +212,9 @@ export interface Restore<F extends string> extends Created {
   readonly by: Authors<F>;
 }
 
+/** What a split writes to the clip that keeps the left part: it ends where the cut is, with no fade out. */
+export type SplitField = 'length' | 'fadeOut' | 'fadeOutCurve';
+
 /**
  * The two halves of a split, as its inverses carry them. `clip.unsplit` takes
  * the right part away and `clip.resplit` puts it back; each is the other's
@@ -215,14 +225,14 @@ export interface SplitParts {
   readonly clipId: ClipId;
   /** The right part, exactly. */
   readonly right: Clip;
-  /** The left part's length and fade-out to write. */
-  readonly left: { readonly length: number; readonly fadeOut: number };
-  /** Applies only while the left part's length and fade-out were last written by these operations. */
-  readonly expect: Revisions<'length' | 'fadeOut'>;
+  /** The left part's length, fade out and fade out curve to write. */
+  readonly left: { readonly length: number; readonly fadeOut: number; readonly fadeOutCurve: number };
+  /** Applies only while those fields of the left part were last written by these operations. */
+  readonly expect: Revisions<SplitField>;
   /** The revisions they get back. */
-  readonly restore: Revisions<'length' | 'fadeOut'>;
+  readonly restore: Revisions<SplitField>;
   /** The authors they get back. */
-  readonly restoreBy: Authors<'length' | 'fadeOut'>;
+  readonly restoreBy: Authors<SplitField>;
 }
 
 /**
@@ -333,6 +343,7 @@ export type SingleChange =
   /**
    * Cut a clip in two, `at` ticks from its start. The clip keeps the left part
    * and its fade-in; the right part becomes `newClipId` and takes the fade-out.
+   * Each fade keeps its curve; the two new edges have no fade, and a linear curve.
    * `at` counts from the clip's start, so a split still cuts the same audio if
    * someone moved the clip in the meantime.
    */
@@ -342,7 +353,19 @@ export type SingleChange =
   /** The inverse of an unsplit: put the right part back exactly and shorten the left part again. */
   | ({ readonly type: 'clip.resplit' } & SplitParts)
   | { readonly type: 'clip.gain'; readonly clipId: ClipId; readonly gain: number }
-  | { readonly type: 'clip.fade'; readonly clipId: ClipId; readonly fadeIn: number; readonly fadeOut: number }
+  /**
+   * Set a clip's fade lengths, and a fade's curve where one is given. A curve not given stays
+   * as it is. Only the fields whose value changes are written, so a fade's length and someone
+   * else's change to its curve do not overwrite each other.
+   */
+  | {
+      readonly type: 'clip.fade';
+      readonly clipId: ClipId;
+      readonly fadeIn: number;
+      readonly fadeOut: number;
+      readonly fadeInCurve?: number;
+      readonly fadeOutCurve?: number;
+    }
   | ({ readonly type: 'clip.patch'; readonly clipId: ClipId } & FieldPatch<ClipValues>);
 
 export type ChangeType = Change['type'];

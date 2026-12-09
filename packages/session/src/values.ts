@@ -27,6 +27,15 @@ export const MAX_ID_LENGTH = 256;
 export const MAX_TRACK_NAME_LENGTH = 256;
 export const MAX_MEMBER_NAME_LENGTH = 64;
 export const MAX_SAMPLE_NAME_LENGTH = 255;
+/** A fade's curve, from bowed down to bowed up; 0 is a straight line (#198). */
+export const MIN_FADE_CURVE = -1;
+export const MAX_FADE_CURVE = 1;
+/**
+ * How many times a curve of 1 halves a fade's exponent, and a curve of -1 doubles it: from
+ * gain = t^8 to t^(1/8). See `fadeExponent`.
+ */
+export const FADE_CURVE_OCTAVES = 3;
+
 /** The most changes one batch holds: an import of this many files at once is one undo step. */
 export const MAX_BATCH_CHANGES = 10_000;
 
@@ -64,6 +73,29 @@ export function effectiveFades(clip: Pick<ClipValues, 'length' | 'fadeIn' | 'fad
   return { fadeIn, fadeOut: clip.length - fadeIn };
 }
 
+/**
+ * The exponent of a fade whose curve is `curve`: 2^(-3 × curve), so 1 for a straight line,
+ * 1/8 at +1 and 8 at -1. The page, the engine's reference and the app all use this formula,
+ * and the examples in `app/test/projection/08-fade-curves.json` hold all three to it.
+ */
+export function fadeExponent(curve: number): number {
+  return 2 ** (-FADE_CURVE_OCTAVES * curve);
+}
+
+/**
+ * The level of a fade with curve `curve` at `t`, from 0 (silent) to 1 (full level):
+ * t^fadeExponent(curve). For a fade in, `t` is how far into the fade the time is, from 0 at
+ * its start to 1 at its end; for a fade out, how far from its end, from 1 at its start to 0
+ * at the clip's end. So a fade out is a fade in played backwards, and a curve bows both the
+ * same way. Any part of a fade is the same curve, scaled: what the engine relies on when an
+ * edit lands in the middle of one.
+ */
+export function fadeGain(curve: number, t: number): number {
+  if (!(t > 0)) return 0;
+  if (t >= 1) return 1;
+  return t ** fadeExponent(curve);
+}
+
 // ---------------------------------------------------------------------------
 // Checks
 // ---------------------------------------------------------------------------
@@ -94,6 +126,9 @@ export const isOffset = (value: unknown): value is number =>
 
 export const isGain = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= MIN_CLIP_GAIN_DB && value <= MAX_CLIP_GAIN_DB;
+
+export const isFadeCurve = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= MIN_FADE_CURVE && value <= MAX_FADE_CURVE;
 
 export const isTempo = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= MIN_TEMPO && value <= MAX_TEMPO;
@@ -162,4 +197,6 @@ export const CLIP_FIELD_CHECKS: { readonly [K in keyof ClipValues]: (value: unkn
   gain: isGain,
   fadeIn: isTick,
   fadeOut: isTick,
+  fadeInCurve: isFadeCurve,
+  fadeOutCurve: isFadeCurve,
 };

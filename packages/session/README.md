@@ -11,7 +11,7 @@ From the repository root (the package is part of the root npm workspace):
 ```sh
 npm ci
 npm run typecheck -w @collabgod/session
-npm test -w @collabgod/session               # about 130 tests in about 15 seconds, the timing test included
+npm test -w @collabgod/session               # about 140 tests in about 15 seconds, the timing test included
 FC_SCALE=40 npm test -w @collabgod/session   # the property tests with 40 times as many random cases
 ```
 
@@ -82,6 +82,7 @@ The interface draws `me.view`. Nothing else may change the session: `view` is re
 - **Members are marked as removed, never deleted** (ADR-0006). Nothing here assumes two members.
 - **A member carries a verifier**, fixed for life: what checks their secret, never the secret (ADR-0006). The one scheme so far is `sha256`, the SHA-256 of a secret of at least 128 random bits that the member's install keeps. `member.add` refuses a member without one, or a verifier with any other field in it; other fields on the member are dropped.
 - **Fades are stored as set** and may add up to more than a trimmed clip. `effectiveFades` gives what should sound; the interface and the engine both use it.
+- **Each fade has a curve** (#198): `fadeInCurve` and `fadeOutCurve`, from −1 to +1, where 0 is a straight line, above 0 bows it up (louder sooner on a fade in, held longer on a fade out) and below 0 bows it down. `fadeGain(curve, t)` is the one formula for what a curve sounds like, t^(2^(−3 × curve)), from t^8 at −1 to t^(1/8) at +1; the page draws it and the engine plays it (ADR-0026). `clip.fade` takes both lengths and, where given, either curve; a curve not given stays as it is, and only the fields whose value changes are written, so a length and someone else's curve do not overwrite each other. A split gives each part the curve of the fade it keeps; the cut has no fade and a straight line.
 
 ## Undo
 

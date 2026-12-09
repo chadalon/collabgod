@@ -41,6 +41,8 @@ import {
   type Restore,
   type Revisions,
   type SampleRef,
+  type SplitField,
+  type SplitParts,
   type Timeline,
   type TimelineField,
   type TimelineValues,
@@ -56,6 +58,7 @@ import {
   DEFAULT_TIME_SIGNATURE,
   has,
   isColour,
+  isFadeCurve,
   isGain,
   isId,
   isLength,
@@ -79,8 +82,19 @@ import {
 const TIMELINE_FIELDS: readonly TimelineField[] = ['tempo', 'timeSignature'];
 const MEMBER_FIELDS: readonly MemberField[] = ['name', 'colour', 'removed'];
 const TRACK_FIELDS: readonly TrackField[] = ['name', 'position'];
-const CLIP_FIELDS: readonly ClipField[] = ['trackId', 'start', 'length', 'offset', 'gain', 'fadeIn', 'fadeOut'];
-const SPLIT_FIELDS = ['length', 'fadeOut'] as const;
+const CLIP_FIELDS: readonly ClipField[] = [
+  'trackId',
+  'start',
+  'length',
+  'offset',
+  'gain',
+  'fadeIn',
+  'fadeOut',
+  'fadeInCurve',
+  'fadeOutCurve',
+];
+const SPLIT_FIELDS: readonly SplitField[] = ['length', 'fadeOut', 'fadeOutCurve'];
+const FADE_CURVE_FIELDS = ['fadeInCurve', 'fadeOutCurve'] as const;
 
 /** Seconds. A trim that lands this close to the start of the file is at the start of the file. */
 const OFFSET_ROUNDING = 1e-9;
@@ -216,6 +230,8 @@ function makeClip(id: ClipId, sample: SampleRef, values: ClipValues, { rev, by, 
     gain: values.gain,
     fadeIn: values.fadeIn,
     fadeOut: values.fadeOut,
+    fadeInCurve: values.fadeInCurve,
+    fadeOutCurve: values.fadeOutCurve,
     createdBy,
     rev: revisions(CLIP_FIELDS, (field) => rev[field]),
     by: revisions(CLIP_FIELDS, (field) => by[field]),
@@ -234,6 +250,13 @@ const restoreOf = <F extends string>(object: Restore<F>): Restore<F> => ({
   rev: object.rev,
   by: object.by,
   createdBy: object.createdBy,
+});
+
+/** What a split writes to the left part, as the clip holds it now. */
+const splitValues = (clip: Clip): SplitParts['left'] => ({
+  length: clip.length,
+  fadeOut: clip.fadeOut,
+  fadeOutCurve: clip.fadeOutCurve,
 });
 
 /** A clip without its revisions and authors, as `clip.add` carries it. */
@@ -366,7 +389,13 @@ function readPatch<F extends string>(change: Plain, fields: readonly F[], checks
 function readSplitParts(change: Plain): (Plain & { right: Clip; left: Plain }) | undefined {
   const { clipId, right, left, expect, restore } = change;
   if (!isId(clipId) || !isClip(right) || right.id === clipId) return undefined;
-  if (!isObject(left) || !onlyKeys(left, SPLIT_FIELDS) || !isLength(left['length']) || !isTick(left['fadeOut'])) {
+  if (
+    !isObject(left) ||
+    !onlyKeys(left, SPLIT_FIELDS) ||
+    !isLength(left['length']) ||
+    !isTick(left['fadeOut']) ||
+    !isFadeCurve(left['fadeOutCurve'])
+  ) {
     return undefined;
   }
   if (
@@ -667,7 +696,15 @@ export class Session implements SessionView {
       case 'clip.fade': {
         const { fadeIn, fadeOut } = change;
         if (!isTick(fadeIn) || !isTick(fadeOut)) return no('invalid');
-        return this.editClip(change['clipId'], { fadeIn, fadeOut }, stamp);
+        // A curve not given stays as it is.
+        const target: { -readonly [K in ClipField]?: ClipValues[K] } = { fadeIn, fadeOut };
+        for (const curve of FADE_CURVE_FIELDS) {
+          if (!has(change, curve)) continue;
+          const value = change[curve];
+          if (!isFadeCurve(value)) return no('invalid');
+          target[curve] = value;
+        }
+        return this.editClip(change['clipId'], target, stamp);
       }
       case 'clip.split':
         return this.splitClip(change, stamp);
@@ -1022,20 +1059,24 @@ export class Session implements SessionView {
       gain: left.gain,
       fadeIn: 0,
       fadeOut: left.fadeOut,
+      // Each part keeps the curve of the fade it keeps; the cut has no fade, and a straight line.
+      fadeInCurve: 0,
+      fadeOutCurve: left.fadeOutCurve,
     };
     if (!isFields(CLIP_FIELD_CHECKS, CLIP_FIELDS, { ...rightValues })) return no('out-of-range');
     const right = makeClip(newClipId, left.sample, rightValues, fresh(CLIP_FIELDS, stamp));
-    const written = writeFields(CLIP_FIELDS, left, SPLIT_FIELDS, { length: at, fadeOut: 0 }, stampedBy(stamp));
+    const cut = { length: at, fadeOut: 0, fadeOutCurve: 0 };
+    const written = writeFields(CLIP_FIELDS, left, SPLIT_FIELDS, cut, stampedBy(stamp));
     this.putClip(this.rewritten(left, written), left);
     this.putClip(right);
     return ok({
       type: 'clip.unsplit',
       clipId: left.id,
       right,
-      left: { length: left.length, fadeOut: left.fadeOut },
-      expect: { length: stamp.id, fadeOut: stamp.id },
-      restore: { length: left.rev.length, fadeOut: left.rev.fadeOut },
-      restoreBy: { length: left.by.length, fadeOut: left.by.fadeOut },
+      left: splitValues(left),
+      expect: revisions(SPLIT_FIELDS, all(stamp.id)),
+      restore: revisions(SPLIT_FIELDS, (f) => left.rev[f]),
+      restoreBy: revisions(SPLIT_FIELDS, (f) => left.by[f]),
     });
   }
 
@@ -1046,10 +1087,10 @@ export class Session implements SessionView {
     const { right } = parts;
     const left = this.clipMap.get(parts['clipId'] as ClipId);
     if (left === undefined) return no('target-missing');
-    const expect = parts['expect'] as Revisions<'length' | 'fadeOut'>;
-    const restore = parts['restore'] as Revisions<'length' | 'fadeOut'>;
-    const restoreBy = parts['restoreBy'] as Authors<'length' | 'fadeOut'>;
-    const values = parts.left as { length: number; fadeOut: number };
+    const expect = parts['expect'] as Revisions<SplitField>;
+    const restore = parts['restore'] as Revisions<SplitField>;
+    const restoreBy = parts['restoreBy'] as Authors<SplitField>;
+    const values = parts.left as SplitParts['left'];
 
     const current = this.clipMap.get(right.id);
     if (rightPresent) {
@@ -1057,7 +1098,7 @@ export class Session implements SessionView {
     } else if (current !== undefined) {
       return no('id-exists');
     }
-    if (left.rev.length !== expect.length || left.rev.fadeOut !== expect.fadeOut) return no('guard-failed');
+    if (!SPLIT_FIELDS.every((f) => left.rev[f] === expect[f])) return no('guard-failed');
     if (rightPresent && !sameClip(current as Clip, right)) return no('guard-failed');
     if (!rightPresent && !this.trackMap.has(right.trackId)) return no('track-missing');
 
@@ -1076,10 +1117,10 @@ export class Session implements SessionView {
       type: rightPresent ? 'clip.resplit' : 'clip.unsplit',
       clipId: left.id,
       right: rightNow,
-      left: { length: left.length, fadeOut: left.fadeOut },
-      expect: { length: restore.length, fadeOut: restore.fadeOut },
-      restore: { length: left.rev.length, fadeOut: left.rev.fadeOut },
-      restoreBy: { length: left.by.length, fadeOut: left.by.fadeOut },
+      left: splitValues(left),
+      expect: revisions(SPLIT_FIELDS, (f) => restore[f]),
+      restore: revisions(SPLIT_FIELDS, (f) => left.rev[f]),
+      restoreBy: revisions(SPLIT_FIELDS, (f) => left.by[f]),
     });
   }
 

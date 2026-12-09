@@ -638,6 +638,8 @@ describe('undoing a batch', () => {
             gain: 0,
             fadeIn: 0,
             fadeOut: 0,
+            fadeInCurve: 0,
+            fadeOutCurve: 0,
             sample: { fileHash: 'a'.repeat(64), name: 'kick.wav' },
           },
         },
