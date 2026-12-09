@@ -9,8 +9,11 @@ import {
   asOneChange,
   clipBox,
   clipsEditedBy,
+  describeCurve,
+  describeGesture,
   describeRejection,
   duplicateChange,
+  fadeCurveAfter,
   type Gesture,
   type GestureContext,
   gestureChange,
@@ -18,6 +21,7 @@ import {
   partAt,
   Preview,
   splitChange,
+  straightenFade,
   trackNameFor,
 } from '../src/editing';
 import type { Camera } from '../src/timeline/camera';
@@ -49,6 +53,8 @@ function session(): Session {
       gain: 0,
       fadeIn: 0,
       fadeOut: 0,
+      fadeInCurve: 0,
+      fadeOutCurve: 0,
       sample: sample(1),
     },
   });
@@ -68,7 +74,14 @@ const context = (s: Session, extra: Partial<GestureContext> = {}): GestureContex
   ...extra,
 });
 
-const at = (tick: number, row = 0, y = 36, fine = false) => ({ tick, row, y, fine });
+/** The pointer at `tick`, on the camera's pixels. */
+const at = (tick: number, row = 0, y = 36, fine = false) => ({ tick, row, x: tick / camera.ticksPerPx, y, fine });
+
+/** A fade gesture as a press on its handle begins it, at `y` 36. */
+const fade = (kind: 'fadeIn' | 'fadeOut', clip: Clip): Gesture => {
+  const box = clipBox(clip, 0, camera);
+  return { kind, clip, downX: box.x + (kind === 'fadeIn' ? box.fadeInX : box.fadeOutX), downY: 36 };
+};
 
 describe('what is under the pointer', () => {
   it('finds handles at the top of the selected clip, edges at the sides, and the body between', () => {
@@ -148,6 +161,7 @@ describe('gestures', () => {
 
   it('copies a clip with Alt, as a new clip with every value but where it is', () => {
     const s = session();
+    apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 960, fadeOut: 0, fadeInCurve: 0.5, fadeOutCurve: -1 });
     const change = gestureChange({ kind: 'move', clip: clipA(s), grab: 0, copyId: 'copy' }, at(9600, 1), context(s));
     expect(change).toEqual({
       type: 'clip.add',
@@ -158,8 +172,10 @@ describe('gestures', () => {
         length: 9600,
         offset: 1,
         gain: 0,
-        fadeIn: 0,
+        fadeIn: 960,
         fadeOut: 0,
+        fadeInCurve: 0.5,
+        fadeOutCurve: -1,
         sample: sample(1),
       },
     });
@@ -217,7 +233,7 @@ describe('gestures', () => {
     apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 4800, fadeOut: 0 });
     const clip = clipA(s);
     // The fade out dragged all the way to the clip's start stops where the fade in ends.
-    expect(gestureChange({ kind: 'fadeOut', clip }, at(0), context(s))).toEqual({
+    expect(gestureChange(fade('fadeOut', clip), at(0), context(s))).toEqual({
       type: 'clip.fade',
       clipId: 'a',
       fadeIn: 4800,
@@ -226,7 +242,7 @@ describe('gestures', () => {
     // Fades stored overlapping, as they could be before: the other is kept as it is heard.
     apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 4800, fadeOut: 9600 });
     const overlapping = clipA(s);
-    expect(gestureChange({ kind: 'fadeIn', clip: overlapping }, at(9600 + 960), context(s))).toEqual({
+    expect(gestureChange(fade('fadeIn', overlapping), at(9600 + 960), context(s))).toEqual({
       type: 'clip.fade',
       clipId: 'a',
       fadeIn: 960,
@@ -238,24 +254,123 @@ describe('gestures', () => {
     const s = session();
     apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 0, fadeOut: 480 });
     const clip = clipA(s);
-    expect(gestureChange({ kind: 'fadeIn', clip }, at(10_500), context(s))).toEqual({
+    expect(gestureChange(fade('fadeIn', clip), at(10_500), context(s))).toEqual({
       type: 'clip.fade',
       clipId: 'a',
       fadeIn: 960,
       fadeOut: 480,
     });
     // Up to where the fade out begins, never past it.
-    expect(gestureChange({ kind: 'fadeIn', clip }, at(90_000), context(s))).toMatchObject({
+    expect(gestureChange(fade('fadeIn', clip), at(90_000), context(s))).toMatchObject({
       fadeIn: 9120,
       fadeOut: 480,
     });
-    expect(gestureChange({ kind: 'fadeIn', clip }, at(0), context(s))).toBeUndefined();
-    expect(gestureChange({ kind: 'fadeOut', clip }, at(17_300), context(s))).toEqual({
+    expect(gestureChange(fade('fadeIn', clip), at(0), context(s))).toBeUndefined();
+    expect(gestureChange(fade('fadeOut', clip), at(17_300), context(s))).toEqual({
       type: 'clip.fade',
       clipId: 'a',
       fadeIn: 0,
       fadeOut: 1920,
     });
+  });
+
+  it('bends a fade by dragging its handle up and down, finely with Shift, from -1 to 1 (#198)', () => {
+    const s = session();
+    apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 1920, fadeOut: 960 });
+    const clip = clipA(s);
+    const fadeIn = fade('fadeIn', clip);
+    const handle = clip.start + clip.fadeIn;
+    // Straight up 24 pixels: 4 of slack, then 20 at 0.01 a pixel. The length stays, though not on the grid's nearest line.
+    expect(gestureChange(fadeIn, at(handle, 0, 12), context(s))).toEqual({
+      type: 'clip.fade',
+      clipId: 'a',
+      fadeIn: 1920,
+      fadeOut: 960,
+      fadeInCurve: 0.2,
+    });
+    // Down bows it the other way; Shift is five times finer.
+    expect(gestureChange(fadeIn, at(handle, 0, 60), context(s))).toMatchObject({ fadeInCurve: -0.2 });
+    expect(gestureChange(fadeIn, at(handle, 0, 12, true), context(s))).toMatchObject({ fadeInCurve: 0.04 });
+    // Never past either end.
+    expect(gestureChange(fadeIn, at(handle, 0, -10_000), context(s))).toMatchObject({ fadeInCurve: 1 });
+    expect(gestureChange(fadeIn, at(handle, 0, 10_000), context(s))).toMatchObject({ fadeInCurve: -1 });
+    // Within the slack either way, nothing changes; a hand's wobble sideways leaves the length.
+    expect(gestureChange(fadeIn, at(handle, 0, 33), context(s))).toBeUndefined();
+    expect(gestureChange(fadeIn, at(handle + 30, 0, 12), context(s))).toEqual({
+      type: 'clip.fade',
+      clipId: 'a',
+      fadeIn: 1920,
+      fadeOut: 960,
+      fadeInCurve: 0.2,
+    });
+    // Sideways and up at once: length and curve, one operation. The other fade's curve is not in it.
+    const both = gestureChange(fadeIn, at(clip.start + 2880, 0, 12), context(s));
+    expect(both).toEqual({ type: 'clip.fade', clipId: 'a', fadeIn: 2880, fadeOut: 960, fadeInCurve: 0.2 });
+    // The fade out bends the same way: up is bowed up.
+    const fadeOut = fade('fadeOut', clip);
+    expect(gestureChange(fadeOut, at(clip.start + clip.length - 960, 0, 0), context(s))).toEqual({
+      type: 'clip.fade',
+      clipId: 'a',
+      fadeIn: 1920,
+      fadeOut: 960,
+      fadeOutCurve: 0.32,
+    });
+    apply(s, both as Change);
+    expect(clipA(s)).toMatchObject({ fadeIn: 2880, fadeInCurve: 0.2, fadeOutCurve: 0 });
+  });
+
+  it('steps a curve in hundredths from where it was, and never writes -0', () => {
+    expect(fadeCurveAfter(0.33, 0, false)).toBe(0.33);
+    expect(fadeCurveAfter(0.333, 3, false)).toBe(0.333);
+    expect(fadeCurveAfter(0.333, 5, false)).toBe(0.34);
+    expect(fadeCurveAfter(0.07, 7, false)).toBe(0.1);
+    expect(Object.is(fadeCurveAfter(0.03, -7, false), 0)).toBe(true);
+    expect(Object.is(fadeCurveAfter(-0.001, 5, true), 0)).toBe(true);
+    for (let up = -300; up <= 300; up += 7) {
+      const curve = fadeCurveAfter(0, up, false);
+      expect(curve).toBeGreaterThanOrEqual(-1);
+      expect(curve).toBeLessThanOrEqual(1);
+      expect(Math.round(curve * 100) / 100).toBe(curve);
+    }
+  });
+
+  it('shows the fade, its length and its curve, on the status line', () => {
+    const s = session();
+    apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 960, fadeOut: 960, fadeOutCurve: -0.5 });
+    const clip = clipA(s);
+    const tempo = s.timeline.tempo;
+    const fadeIn = fade('fadeIn', clip);
+    expect(describeGesture(fadeIn, gestureChange(fadeIn, at(clip.start + 960, 0, 0), context(s)), tempo)).toBe(
+      'Fade in 0.50 s, curve +0.32 (bowed up)',
+    );
+    const fadeOut = fade('fadeOut', clip);
+    expect(describeGesture(fadeOut, undefined, tempo)).toBe('Fade out 0.50 s, curve -0.50 (bowed down)');
+    expect(describeCurve(0)).toBe('curve 0 (straight)');
+  });
+
+  it('straightens a fade on a double click, or both where the handles meet, and nothing straight already', () => {
+    const s = session();
+    apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 960, fadeOut: 960, fadeInCurve: 0.5, fadeOutCurve: -1 });
+    const clip = clipA(s);
+    expect(straightenFade(clip, 'fadeIn')).toEqual({
+      type: 'clip.fade',
+      clipId: 'a',
+      fadeIn: 960,
+      fadeOut: 960,
+      fadeInCurve: 0,
+    });
+    expect(straightenFade(clip, 'fadeOut')).toEqual({
+      type: 'clip.fade',
+      clipId: 'a',
+      fadeIn: 960,
+      fadeOut: 960,
+      fadeOutCurve: 0,
+    });
+    const both = straightenFade(clip, 'both');
+    expect(both).toMatchObject({ fadeInCurve: 0, fadeOutCurve: 0 });
+    apply(s, both as Change);
+    expect(clipA(s)).toMatchObject({ fadeIn: 960, fadeOut: 960, fadeInCurve: 0, fadeOutCurve: 0 });
+    expect(straightenFade(clipA(s), 'both')).toBeUndefined();
   });
 
   it('changes gain by dragging up and down, finely with Shift, within the limits', () => {
@@ -278,8 +393,9 @@ describe('gestures', () => {
       gestureChange({ kind: 'move', clip, grab: 0, copyId: 'c' }, at(30_000, 1), context(base)),
       gestureChange({ kind: 'left', clip }, at(12_000), context(base)),
       gestureChange({ kind: 'right', clip }, at(12_000), context(base)),
-      gestureChange({ kind: 'fadeIn', clip }, at(12_000), context(base)),
-      gestureChange({ kind: 'fadeOut', clip }, at(12_000), context(base)),
+      gestureChange(fade('fadeIn', clip), at(12_000), context(base)),
+      gestureChange(fade('fadeOut', clip), at(12_000), context(base)),
+      gestureChange(fade('fadeIn', clip), at(12_000, 0, -100), context(base)),
       gestureChange({ kind: 'gain', clip, downY: 0 }, at(0, 0, -9), context(base)),
       duplicateChange(clip, 'd'),
       splitChange(clip, 12_000, () => 'e'),
@@ -310,8 +426,8 @@ describe('keys', () => {
     const context: GestureContext = { view: s, snap: (tick) => Math.round(tick / 960) * 960 };
     const row = s.trackOrder.indexOf(clip.trackId);
     // 40 ticks along, which the grid brings back to the clip's own start.
-    expect(gestureChange(copy, { tick: clip.start + 40, row, y: 0, fine: false }, context)).toBeUndefined();
-    expect(gestureChange(copy, { tick: clip.start + 960, row, y: 0, fine: false }, context)).toMatchObject({
+    expect(gestureChange(copy, { tick: clip.start + 40, row, x: 0, y: 0, fine: false }, context)).toBeUndefined();
+    expect(gestureChange(copy, { tick: clip.start + 960, row, x: 0, y: 0, fine: false }, context)).toMatchObject({
       type: 'clip.add',
       clip: { id: 'n', start: clip.start + 960 },
     });

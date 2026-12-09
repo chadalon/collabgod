@@ -64,6 +64,8 @@ void main() {
  *            level-0 peak, levels
  *   a_shape  linear gain, fade-in and fade-out in ticks (as `effectiveFades` gives them),
  *            1 if it has a name strip
+ *   a_curve  the fade in's and the fade out's exponents (`fadeExponent` in @collabgod/session):
+ *            each fade's level is t^exponent, as the engine plays it (#198)
  * u_camera is the left edge as a tick in two parts (high and low, so a long session
  * keeps its precision), ticks per CSS pixel, and the vertical scroll. The waveform is
  * read as `peakAt` in `timeline/peaks.ts` reads it, at most three peaks a pixel.
@@ -77,6 +79,7 @@ layout(location = 1) in vec4 a_place;
 layout(location = 2) in vec4 a_look;
 layout(location = 3) in vec4 a_peaks;
 layout(location = 4) in vec4 a_shape;
+layout(location = 5) in vec4 a_curve;
 uniform vec2 u_view;
 uniform vec4 u_area;
 uniform vec4 u_camera;
@@ -87,6 +90,7 @@ flat out vec4 v_place;
 flat out vec4 v_look;
 flat out vec4 v_peaks;
 flat out vec4 v_shape;
+flat out vec4 v_curve;
 void main() {
   float x0 = ((a_place.x - u_camera.x) - u_camera.y) / u_camera.z;
   float w = max(a_place.z / u_camera.z, 1.0);
@@ -102,6 +106,7 @@ void main() {
   v_look = a_look;
   v_peaks = a_peaks;
   v_shape = a_shape;
+  v_curve = a_curve;
   vec2 p = u_area.xy + vec2(x0, y0) + local;
   gl_Position = vec4(p.x / u_view.x * 2.0 - 1.0, 1.0 - p.y / u_view.y * 2.0, 0.0, 1.0);
 }
@@ -120,9 +125,15 @@ flat in vec4 v_place;
 flat in vec4 v_look;
 flat in vec4 v_peaks;
 flat in vec4 v_shape;
+flat in vec4 v_curve;
 out vec4 o_colour;
 
 const int ATLAS_WIDTH = ${PEAK_ATLAS_WIDTH};
+
+// A fade's level t of the way from silent to full, along its curve: fadeGain in @collabgod/session.
+float fadeGain(float t, float exponent) {
+  return t > 0.0 ? pow(min(t, 1.0), exponent) : 0.0;
+}
 
 vec2 peakTexel(int index) {
   return texelFetch(u_peaks, ivec2(index % ATLAS_WIDTH, index / ATLAS_WIDTH), 0).rg;
@@ -195,8 +206,8 @@ void main() {
     if (range.x <= range.y) {
       // Gain and fades shape what is drawn, as they shape what plays.
       float envelope = v_shape.x;
-      if (v_shape.y > 0.0) envelope *= clamp(localTick / v_shape.y, 0.0, 1.0);
-      if (v_shape.z > 0.0) envelope *= clamp((v_place.z - localTick) / v_shape.z, 0.0, 1.0);
+      if (v_shape.y > 0.0) envelope *= fadeGain(localTick / v_shape.y, v_curve.x);
+      if (v_shape.z > 0.0) envelope *= fadeGain((v_place.z - localTick) / v_shape.z, v_curve.y);
       range = clamp(range * envelope, -1.0, 1.0);
       float centreY = bodyTop + bodyHeight * 0.5;
       float halfHeight = max(bodyHeight * 0.5 - 1.0, 0.5);
@@ -209,11 +220,12 @@ void main() {
     colour = base * 0.5;
   }
 
-  // Fades, as the shaded part above the line each one draws.
+  // Fades, as the shaded part above the curve each one draws.
   if (p.y >= header) {
     float level = 1.0 - (p.y - bodyTop) / bodyHeight;
-    if (v_shape.y > 0.0 && localTick < v_shape.y && level > localTick / v_shape.y) colour *= 0.55;
-    if (v_shape.z > 0.0 && localTick > v_place.z - v_shape.z && level > (v_place.z - localTick) / v_shape.z) colour *= 0.55;
+    if (v_shape.y > 0.0 && localTick < v_shape.y && level > fadeGain(localTick / v_shape.y, v_curve.x)) colour *= 0.55;
+    if (v_shape.z > 0.0 && localTick > v_place.z - v_shape.z
+        && level > fadeGain((v_place.z - localTick) / v_shape.z, v_curve.y)) colour *= 0.55;
   }
 
   // A one-pixel edge, lighter along the top.

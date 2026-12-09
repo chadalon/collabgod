@@ -133,6 +133,8 @@ describe('the shell', () => {
       gain: 0,
       fadeIn: 0,
       fadeOut: 0,
+      fadeInCurve: 0,
+      fadeOutCurve: 0,
       sample: { fileHash: hex(1), name: 'kick.wav' },
     };
     expect(await shell.project.edit({ type: 'clip.add', clip })).toBe(true);
@@ -204,6 +206,8 @@ describe('the shell', () => {
       gain: 0,
       fadeIn: 0,
       fadeOut: 0,
+      fadeInCurve: 0,
+      fadeOutCurve: 0,
       sample: { fileHash: hex(1), name: 'kick.wav' },
     };
     expect(await shell.project.edit({ type: 'clip.add', clip })).toBe(true);
