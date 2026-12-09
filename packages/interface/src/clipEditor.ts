@@ -93,6 +93,14 @@ interface Drag {
   readonly eitherFade: boolean;
   readonly downX: number;
   readonly downY: number;
+  /** Where the pointer was last, so a change of modifier keys alone can update the drag. */
+  lastX: number;
+  lastY: number;
+  /**
+   * The copy's id, made the first time Alt is down during a move and kept for the rest of the
+   * drag, so switching between copy and move never shows the engine a new clip.
+   */
+  copyId: ClipId | undefined;
   started: boolean;
   preview: Preview | undefined;
   change: Change | undefined;
@@ -167,13 +175,13 @@ export class ClipEditor {
     const clip = view.clips.get(hit.clipId);
     if (clip === undefined) return false;
     this.select(clip.id);
+    const copyId = hit.part === 'body' && mods.alt ? this.host.newClipId() : undefined;
     const gesture: Gesture =
       hit.part === 'body'
         ? {
             kind: 'move',
             clip,
             grab: xToTick(camera, x) - clip.start,
-            ...(mods.alt ? { copyId: this.host.newClipId() } : {}),
             newTrackId: this.host.newTrackId(),
           }
         : hit.part === 'gain'
@@ -182,13 +190,29 @@ export class ClipEditor {
     const eitherFade =
       (hit.part === 'fadeIn' || hit.part === 'fadeOut') &&
       fadeHandlesMeet(clipBox(clip, view.trackOrder.indexOf(clip.trackId), camera));
-    this.drag = { gesture, eitherFade, downX: x, downY: y, started: false, preview: undefined, change: undefined };
+    this.drag = {
+      gesture,
+      eitherFade,
+      downX: x,
+      downY: y,
+      lastX: x,
+      lastY: y,
+      copyId,
+      started: false,
+      preview: undefined,
+      change: undefined,
+    };
+    this.copyIf(this.drag, mods.alt);
     return true;
   }
 
   move(x: number, y: number, mods: Modifiers): void {
     const drag = this.drag;
     if (drag === undefined) return;
+    drag.lastX = x;
+    drag.lastY = y;
+    // Alt decides copy or move for as long as the drag lasts, not only as it begins.
+    this.copyIf(drag, mods.alt);
     if (!drag.started) {
       if (Math.hypot(x - drag.downX, y - drag.downY) < DRAG_THRESHOLD) return;
       drag.started = true;
@@ -201,6 +225,17 @@ export class ClipEditor {
       ...this.fileSecondsOf(drag.gesture.clip),
     });
     this.showDrag(drag);
+  }
+
+  /**
+   * Alt or Shift went down or up with the pointer still: a drag under way follows them at once,
+   * as if the pointer had moved there. True if there was a drag to update.
+   */
+  modifiersChanged(mods: Modifiers): boolean {
+    const drag = this.drag;
+    if (drag === undefined) return false;
+    this.move(drag.lastX, drag.lastY, mods);
+    return true;
   }
 
   /** The button was let go: the gesture's operation is made, once. */
@@ -329,6 +364,19 @@ export class ClipEditor {
   }
 
   // -------------------------------------------------------------------------- the rest
+
+  /** Makes a move drag a copy while `alt` is down, and a move again when it is not. */
+  private copyIf(drag: Drag, alt: boolean): void {
+    const gesture = drag.gesture;
+    if (gesture.kind !== 'move' || alt === (gesture.copyId !== undefined)) return;
+    if (alt) {
+      drag.copyId ??= this.host.newClipId();
+      drag.gesture = { ...gesture, copyId: drag.copyId };
+    } else {
+      const { copyId: _, ...move } = gesture;
+      drag.gesture = move;
+    }
+  }
 
   /** What is on screen: the preview while there is one. */
   private shown(): SessionView {

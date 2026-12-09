@@ -181,5 +181,33 @@ describe('the shell', () => {
     await vi.waitFor(() => expect(shell.project.view.tracks.get('t1')?.name).toBe('Drums'));
     expect(press('Delete')).toBe(true);
     await vi.waitFor(() => expect(shell.project.view.clips.has('c1')).toBe(false));
+
+    // Alt (Option) going down or up reaches a drag with the pointer still, and is taken from the
+    // web view; with no drag, it is left alone.
+    const keyup = listeners.get('keyup');
+    if (keyup === undefined) throw new Error('the shell listens for no key going up');
+    const changed = vi.spyOn(shell.editor, 'modifiersChanged');
+    const alt = (listener: (e: unknown) => void, down: boolean): boolean => {
+      let prevented = false;
+      listener({
+        key: 'Alt',
+        ctrlKey: false,
+        metaKey: false,
+        altKey: down,
+        shiftKey: false,
+        target: null,
+        preventDefault: () => (prevented = true),
+      });
+      return prevented;
+    };
+    expect(alt(keyup, false)).toBe(false);
+    changed.mockReturnValue(true);
+    expect(alt(keydown, true)).toBe(true);
+    expect(alt(keyup, false)).toBe(true);
+    expect(changed.mock.calls).toEqual([
+      [{ shift: false, alt: false }],
+      [{ shift: false, alt: true }],
+      [{ shift: false, alt: false }],
+    ]);
   });
 });

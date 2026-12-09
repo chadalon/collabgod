@@ -20,6 +20,7 @@ import { sample } from './engineHelpers';
 
 const camera: Camera = { originTick: 0, ticksPerPx: 10, scrollY: 0, trackHeight: 72 };
 const none = { shift: false, alt: false };
+const alt = { shift: false, alt: true };
 
 /** A project of two tracks and clip `a` from tick 9600 to 19200 on the first, edited as the controller does. */
 function setup() {
@@ -142,10 +143,10 @@ describe('the clip editor', () => {
     await settle();
 
     // Copied there with Alt, the copy goes on another new track and the clip stays.
-    editor.down(1500, 180, { shift: false, alt: true });
-    editor.move(1500, 300, none);
+    editor.down(1500, 180, alt);
+    editor.move(1500, 300, alt);
     expect(editor.status).toBe('Copying to a new track');
-    editor.up(1500, 300, none);
+    editor.up(1500, 300, alt);
     expect(submitted[1]).toMatchObject({
       type: 'batch',
       changes: [{ type: 'track.add' }, { type: 'clip.add', clip: { id: 'new2', trackId: 'track3' } }],
@@ -156,15 +157,84 @@ describe('the clip editor', () => {
 
   it('copies with Alt, and selects the copy', async () => {
     const { editor, submitted, clip } = setup();
-    editor.down(1200, 36, { shift: false, alt: true });
-    editor.move(1600, 36, none);
-    editor.up(1600, 36, none);
+    editor.down(1200, 36, alt);
+    editor.move(1600, 36, alt);
+    editor.up(1600, 36, alt);
     expect(submitted).toEqual([
       expect.objectContaining({ type: 'clip.add', clip: expect.objectContaining({ id: 'new1', start: 13_440 }) }),
     ]);
     expect(clip('a')?.start).toBe(9600);
     await settle();
     expect(editor.selected?.id).toBe('new1');
+  });
+
+  it('lets Alt decide copy or move for as long as the drag lasts, with one copy id throughout', async () => {
+    const { editor, submitted, shown, clip, session } = setup();
+    // Begun with Alt: a copy, the clip itself where it was.
+    editor.down(1200, 36, alt);
+    editor.move(1600, 36, alt);
+    expect(editor.status).toBe('Copying');
+    expect(editor.preview?.clips.get('new1')?.start).toBe(13_440);
+    expect(editor.preview?.clips.get('a')?.start).toBe(9600);
+    // Alt let go: a move. The copy goes from the preview and the clip itself moves.
+    editor.move(1650, 36, none);
+    expect(editor.status).toBe('Moving');
+    expect(editor.preview?.clips.has('new1')).toBe(false);
+    expect(editor.preview?.clips.get('a')?.start).toBe(14_400);
+    // Alt again: a copy again, with the same id.
+    editor.move(1700, 36, alt);
+    expect(editor.status).toBe('Copying');
+    expect(editor.preview?.clips.get('new1')?.start).toBe(14_400);
+    expect(editor.preview?.clips.get('a')?.start).toBe(9600);
+    // Let go as a move: one operation, a move, and the clip stays selected.
+    editor.up(1700, 36, none);
+    expect(submitted).toEqual([{ type: 'clip.move', clipId: 'a', trackId: 't1', start: 14_400 }]);
+    expect(session.clips.has('new1')).toBe(false);
+    await settle();
+    expect(editor.selected?.id).toBe('a');
+    // Every preview shown was the drag's own; none showed a clip with another new id.
+    expect(
+      shown.every((view) => view === undefined || [...view.clips.keys()].every((id) => ['a', 'new1'].includes(id))),
+    ).toBe(true);
+
+    // Begun without Alt and let go with it: a copy, which is then selected.
+    editor.down(1700, 36, none);
+    editor.move(1800, 36, none);
+    expect(editor.status).toBe('Moving');
+    editor.move(1900, 36, alt);
+    expect(editor.status).toBe('Copying');
+    editor.up(1900, 36, alt);
+    // The ids come from one counter: the new track's id the press reserves is 'track3'.
+    expect(submitted[1]).toMatchObject({ type: 'clip.add', clip: { id: 'new4', start: 16_320 } });
+    expect(clip('a')?.start).toBe(14_400);
+    await settle();
+    expect(editor.selected?.id).toBe('new4');
+  });
+
+  it('switches between copy and move when only Alt changes, with the pointer still, and below the last track too', async () => {
+    const { editor, submitted, session } = setup();
+    editor.down(1200, 36, none);
+    editor.move(1500, 230, none);
+    expect(editor.status).toBe('Moving to a new track');
+    expect(editor.modifiersChanged(alt)).toBe(true);
+    expect(editor.status).toBe('Copying to a new track');
+    expect(editor.preview?.clips.get('a')?.trackId).toBe('t1');
+    expect(editor.modifiersChanged(none)).toBe(true);
+    expect(editor.status).toBe('Moving to a new track');
+    expect(editor.preview?.clips.get('a')?.trackId).toBe('track1');
+    expect(editor.modifiersChanged(alt)).toBe(true);
+    editor.up(1500, 230, alt);
+    expect(submitted[0]).toMatchObject({
+      type: 'batch',
+      changes: [
+        { type: 'track.add', track: { id: 'track1' } },
+        { type: 'clip.add', clip: { id: 'new2', trackId: 'track1' } },
+      ],
+    });
+    expect(session.clips.get('a')?.trackId).toBe('t1');
+    await settle();
+    // With no drag, a change of keys is not the editor's.
+    expect(editor.modifiersChanged(alt)).toBe(false);
   });
 
   it('trims, fades and changes gain through its handles, one operation each', async () => {

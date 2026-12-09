@@ -251,6 +251,7 @@ export class Shell {
 
     requestAnimationFrame((t) => this.tick(t));
     window.addEventListener('keydown', (e) => this.key(e));
+    window.addEventListener('keyup', (e) => this.modifierKey(e));
 
     // The engine may still hold what an earlier page sent (a reload in development):
     // read it back and send what makes it match this page's session. From here on it
@@ -592,7 +593,21 @@ export class Shell {
     void this.audioPanel?.toggle();
   }
 
+  /**
+   * Alt (Option on a Mac) or Shift went down or up: a clip drag under way follows it at once,
+   * without waiting for the pointer to move. Alt switches between copy and move; Shift between
+   * the grid and free placement. True if a drag took it. The key is taken, so a lone Alt on
+   * Windows does not move the focus to the window's menu.
+   */
+  private modifierKey(e: KeyboardEvent): boolean {
+    if (e.key !== 'Alt' && e.key !== 'Shift') return false;
+    if (!this.editor.modifiersChanged({ shift: e.shiftKey, alt: e.altKey })) return false;
+    e.preventDefault();
+    return true;
+  }
+
   private key(e: KeyboardEvent): void {
+    if (this.modifierKey(e)) return;
     // Keys without a modifier belong to a control that has focus, such as a device list
     // the person is typing into.
     const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target);

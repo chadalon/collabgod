@@ -169,7 +169,8 @@ export function cursorFor(part: ClipPart | undefined): string {
 /** A drag that has begun on a clip, with the clip as it was when it began. */
 export type Gesture =
   /**
-   * Moves the clip; with `copyId`, a copy of it goes there instead (Alt held as it began).
+   * Moves the clip; with `copyId`, a copy of it goes there instead (while Alt is held: the clip
+   * editor switches between the two during the drag, keeping one copy id).
    * Below the last track, a new track with the id `newTrackId` is made for it, in the same batch.
    */
   | {
