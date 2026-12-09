@@ -14,6 +14,20 @@ This project is run in short iterations with a small backlog that is kept honest
 6. **CI must pass.** A maintainer reads every pull request before merging it. Agents and outside contributors never merge.
 7. **Squash merge.** The squash title follows [Conventional Commits](https://www.conventionalcommits.org): `feat(sync): order edits through the relay`.
 
+## Review flow
+
+A pull request usually goes through these steps before it merges:
+
+1. An agent or a person writes it.
+2. The maintainer gives feedback, and it is addressed.
+3. An agent reviews it, and the findings are fixed or answered.
+4. The maintainer tests it by hand on the real machines, when it changes anything heard, seen or done there.
+5. An agent reviews it once more, then the maintainer merges it.
+
+This is how the work usually goes, not a rule. The maintainer skips or repeats a step when that fits: a documentation change has nothing to test by hand, and a small fix may need one review. Nothing checks the flow, no label records the step a pull request is at, and CI does not depend on it. The only gates are the ones under [Workflow](#workflow): CI passes, and a maintainer merges.
+
+When several pull requests are open, the `pr-status` skill (`.claude/skills/pr-status/SKILL.md`) reads them and says where each stands and in what order they should move. It only reads, and its answer is advice.
+
 ## Issue types
 
 | Label | Meaning |
