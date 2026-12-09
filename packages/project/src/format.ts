@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 /**
- * The project file, version 1, and how a project is written to it.
+ * The project file, version 2, and how a project is written to it.
  *
  * The file is the contract between versions of the app (DAW-6), so its shape is
  * written out here field by field and documented in `docs/project-format.md`.
@@ -25,7 +25,7 @@ import type {
 export const PROJECT_FORMAT = 'collabgod.project';
 
 /** The format version this code writes. Older versions are migrated on load (`migrate.ts`). */
-export const PROJECT_VERSION = 1;
+export const PROJECT_VERSION = 2;
 
 /** The file name extension the app gives projects. */
 export const PROJECT_EXTENSION = '.collabgod';
@@ -89,6 +89,8 @@ const clipFields = <T>(values: {
   readonly gain: T;
   readonly fadeIn: T;
   readonly fadeOut: T;
+  readonly fadeInCurve: T;
+  readonly fadeOutCurve: T;
 }) => ({
   trackId: values.trackId,
   start: values.start,
@@ -97,6 +99,8 @@ const clipFields = <T>(values: {
   gain: values.gain,
   fadeIn: values.fadeIn,
   fadeOut: values.fadeOut,
+  fadeInCurve: values.fadeInCurve,
+  fadeOutCurve: values.fadeOutCurve,
 });
 
 const clipOf = (clip: Clip) => ({
@@ -126,7 +130,7 @@ function list(items: readonly unknown[], indent: string): string {
 }
 
 /**
- * The project as the text of a version 1 file: UTF-8 JSON, one object per line,
+ * The project as the text of a current (version 2) file: UTF-8 JSON, one object per line,
  * ending in a newline. The same project always gives the same text.
  *
  * Pass a confirmed snapshot (`Replica.confirmedSnapshot`), not the view with

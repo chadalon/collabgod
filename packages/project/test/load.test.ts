@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { describe, expect, it } from 'vitest';
-import { type LoadErrorKind, loadProject, type Migration, PROJECT_VERSION, saveProject } from '../src';
-import { hash, loaded, smallProject, stateOf } from './helpers';
+import { type LoadErrorKind, loadProject, MIGRATIONS, type Migration, PROJECT_VERSION, saveProject } from '../src';
+import { asVersion1, hash, loaded, smallProject, stateOf } from './helpers';
 
 const text = saveProject(smallProject());
 const file = (): Record<string, unknown> => JSON.parse(text);
@@ -129,6 +129,16 @@ describe('loading', () => {
       /clip/,
     );
     refused(
+      with_((data) => (data['clips'][0].fadeInCurve = 1.5)),
+      'damaged',
+      /clip/,
+    );
+    refused(
+      with_((data) => delete data['clips'][0].fadeOutCurve),
+      'damaged',
+      /clip 0 has no fadeOutCurve/,
+    );
+    refused(
       with_((data) => data['clips'].push(data['clips'][0])),
       'damaged',
       /twice/,
@@ -186,9 +196,17 @@ describe('migrating', () => {
    * A made-up version 0, before revisions had authors: `by` and `createdBy` did
    * not exist, and the timeline sat in two top-level fields. Its migration fills
    * in an author nobody can be blamed for, which a real migration would document.
+   * After it come the real migrations, from version 1 on.
    */
   function versionZero(): Record<string, unknown> {
-    const { timeline, members, tracks, clips, history: _history, ...rest } = file() as Record<string, any>;
+    const {
+      timeline,
+      members,
+      tracks,
+      clips,
+      history: _history,
+      ...rest
+    } = JSON.parse(asVersion1(text)) as Record<string, any>;
     const strip = ({ by: _by, createdBy: _createdBy, ...object }: Record<string, unknown>) => object;
     return {
       ...rest,
@@ -221,7 +239,7 @@ describe('migrating', () => {
   };
 
   it('brings an older file up to the current version on load, and says it did', () => {
-    const result = loadProject(write(versionZero()), { migrations: [zeroToOne] });
+    const result = loadProject(write(versionZero()), { migrations: [zeroToOne, ...MIGRATIONS] });
     expect(result).toMatchObject({ ok: true, migratedFrom: 0 });
     const project = loaded(result);
     expect(project.session.clips.map((clip) => clip.id)).toEqual(['k1', 'k2', 'k3']);
@@ -238,7 +256,7 @@ describe('migrating', () => {
     };
     const { tempo, ...older } = versionZero();
     const result = loadProject(write({ ...older, version: -1, beats: tempo }), {
-      migrations: [zeroToOne, minusOneToZero],
+      migrations: [zeroToOne, minusOneToZero, ...MIGRATIONS],
     });
     expect(result).toMatchObject({ ok: true, migratedFrom: -1 });
   });
@@ -252,14 +270,14 @@ describe('migrating', () => {
     };
     const skips: Migration = { from: 0, migrate: (data) => ({ ...data, version: 2 }) };
     for (const migration of [throws, skips]) {
-      const result = loadProject(write(versionZero()), { migrations: [migration] });
+      const result = loadProject(write(versionZero()), { migrations: [migration, ...MIGRATIONS] });
       expect(result).toMatchObject({ ok: false, error: { kind: 'damaged', version: 0 } });
     }
   });
 
   it('checks a migrated file exactly as a current one', () => {
     const careless: Migration = { from: 0, migrate: (data) => ({ ...data, version: 1 }) };
-    const result = loadProject(write(versionZero()), { migrations: [careless] });
+    const result = loadProject(write(versionZero()), { migrations: [careless, ...MIGRATIONS] });
     expect(result).toMatchObject({ ok: false, error: { kind: 'damaged' } });
   });
 });

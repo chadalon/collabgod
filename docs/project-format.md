@@ -1,11 +1,11 @@
 # The project file
 
-- **Format version:** 1
+- **Format version:** 2
 - **Issue:** [#25](https://github.com/chadalon/collabgod/issues/25) (DAW-6, LOB-7, SYN-9)
 - **Code:** [`packages/project`](../packages/project), which writes and reads it, and [`app/src/ProjectFile.cpp`](../app/src/ProjectFile.cpp), which puts it on disk
 - **Decisions:** [ADR-0017](adr/0017-project-file-v1.md), and ADR-0006, ADR-0008 and ADR-0014 before it
 
-A project file is the contract between versions of the app: a project saved today must open in every later version. This page says exactly what a version 1 file holds. If the code and this page disagree, one of them has a bug.
+A project file is the contract between versions of the app: a project saved today must open in every later version. This page says exactly what a version 2 file holds; [the history](#history) says what each earlier version lacked. If the code and this page disagree, one of them has a bug.
 
 ## In short
 
@@ -19,14 +19,14 @@ A project file is the contract between versions of the app: a project saved toda
 
 ## An example
 
-[`packages/project/test/files/v1-small.collabgod`](../packages/project/test/files/v1-small.collabgod) is a whole version 1 file: one member, two tracks, three clips, one of them trimmed, and an undo history. Shortened:
+[`packages/project/test/files/v2-curves.collabgod`](../packages/project/test/files/v2-curves.collabgod) is a whole version 2 file: one member, a track, three clips with curved fades, one of them cut from another, and an undo history. [`v1-small.collabgod`](../packages/project/test/files/v1-small.collabgod) beside it is a version 1 file, kept to show that one still opens. A version 2 file, shortened:
 
 ```json
 {
   "format": "collabgod.project",
-  "version": 1,
+  "version": 2,
   "projectId": "p-0123456789abcdef0123456789abcdef",
-  "seq": 11,
+  "seq": 9,
   "timeline": {"tempo":92.5,"timeSignature":{"numerator":7,"denominator":8},"rev":{"tempo":"chad:run1:2","timeSignature":"chad:run1:3"},"by":{"tempo":"chad","timeSignature":"chad"}},
   "members": [
     {"id":"chad","name":"Chad","colour":"#ff8800","removed":false,"verifier":{"scheme":"sha256","value":"…64 hex digits…"},"createdBy":"chad","rev":{…},"by":{…}}
@@ -35,12 +35,12 @@ A project file is the contract between versions of the app: a project saved toda
     {"id":"t1","name":"Drums","position":"i","createdBy":"chad","rev":{"name":"chad:run1:4","position":"chad:run1:4"},"by":{"name":"chad","position":"chad"}}
   ],
   "clips": [
-    {"id":"k3","sample":{"fileHash":"…","audioHash":"…","name":"sub.aif"},"trackId":"t2","start":370,"length":3470,"offset":0.25,"gain":0,"fadeIn":0,"fadeOut":0,"createdBy":"chad","rev":{…},"by":{…}}
+    {"id":"k1","sample":{"fileHash":"…","name":"kick.wav"},"trackId":"t1","start":0,"length":1920,"offset":0,"gain":0,"fadeIn":240,"fadeOut":480,"fadeInCurve":0.5,"fadeOutCurve":-0.25,"createdBy":"chad","rev":{…},"by":{…}}
   ],
   "history": {
     "member": "chad",
     "undo": [
-      {"opId":"chad:run1:9","inverse":{"type":"clip.patch","clipId":"k3","set":{…},"expect":{…},"restore":{…},"restoreBy":{…}}}
+      {"opId":"chad:run1:6","inverse":{"type":"clip.patch","clipId":"k2","set":{"fadeOut":0,"fadeOutCurve":0},"expect":{…},"restore":{…},"restoreBy":{…}}}
     ],
     "redo": []
   }
@@ -58,7 +58,7 @@ Every object holds exactly the fields listed. A file with a field missing, a fie
 | Field | Holds |
 | --- | --- |
 | `format` | Always `"collabgod.project"`. Anything else is not a project file. |
-| `version` | The format version, a whole number. This page describes `1`. |
+| `version` | The format version, a whole number. This page describes `2`. |
 | `projectId` | Which project this is. See below. |
 | `seq` | How many operations of the shared order the state includes, zero or more. Working alone, the next edit is `seq + 1`. |
 | `timeline` | The project's one tempo and time signature (DAW-5). |
@@ -109,7 +109,7 @@ A member is a person in the project, not a connection (ADR-0006). Members are ma
 | `createdBy` | The member who added this member |
 | `rev`, `by` | For `name`, `colour` and `removed` |
 
-`verifier` is an object with two fields. Version 1 knows one scheme:
+`verifier` is an object with two fields. The format knows one scheme so far:
 
 | `scheme` | `value` |
 | --- | --- |
@@ -141,6 +141,7 @@ Time is in **ticks**, 960 to a quarter note, read against the project's tempo an
 | `offset` | Where in its file its audio starts, in seconds, zero or more |
 | `gain` | Clip gain in decibels, −96 to +24 |
 | `fadeIn`, `fadeOut` | Fade lengths in whole ticks. They may add up to more than `length`; what sounds is `effectiveFades` in `packages/session` |
+| `fadeInCurve`, `fadeOutCurve` | Each fade's curve, −1 to +1, not necessarily whole: 0 is a straight line, above 0 bows it up, below 0 down. What each value sounds like is `fadeGain` in `packages/session`, the level t^(2^(−3 × curve)) at t from 0 (silent) to 1 (full level) through the fade ([ADR-0026](adr/0026-fade-curves.md)). Version 2 on |
 | `createdBy` | The member who added it. For the right half of a split, the member who split it |
 | `rev`, `by` | For every field above except `id` and `sample` |
 
@@ -175,7 +176,7 @@ The undo and redo history of the member who saved the file (SYN-5), so undo stil
 | `undo` | Oldest first: the next undo tries the last entry |
 | `redo` | Oldest first, likewise |
 
-Each entry is `{"opId": …, "inverse": …}`: the operation it reverses and the guarded change that reverses it, exactly as `packages/session` made it. An inverse may be a `batch` of several changes (ADR-0025). An inverse is checked like any other operation when undo applies it, so a stale or damaged one is skipped, never applied wrongly. Only edits the relay had confirmed are saved.
+Each entry is `{"opId": …, "inverse": …}`: the operation it reverses and the guarded change that reverses it, exactly as `packages/session` made it, so a clip inside one has every field a clip in `clips` has. An inverse may be a `batch` of several changes (ADR-0025). An inverse is checked like any other operation when undo applies it, so a stale or damaged one is skipped, never applied wrongly. Only edits the relay had confirmed are saved.
 
 ## What is not in the file
 
@@ -261,3 +262,8 @@ When the app opens a file it had to migrate (`loadProject` says so in `migratedF
 | Version | Date | Change |
 | --- | --- | --- |
 | 1 | 2026-11-26 | The first version (#25) |
+| 2 | 2026-12-09 | A curve for each fade, `fadeInCurve` and `fadeOutCurve` (#198). See below |
+
+### From version 1 to 2
+
+Version 1 fades were all straight lines. The migration (`fadeCurves` in `packages/project/src/migrate.ts`) gives every clip `fadeInCurve` and `fadeOutCurve` of 0, and an empty revision and author for each, as for a field no operation has written: no operation set them. It does the same to every clip inside the undo and redo history (a clip an undo would put back or compare against), and gives a split's inverses the left part's fade out curve, 0 with empty revisions, since a version 2 split writes it. So every entry of the history still applies exactly where it did. `packages/project`'s tests open the version 1 example, and open random version 1 projects and check that every undo, redo and edit after does what it does on the same project saved as version 2.
