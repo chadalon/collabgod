@@ -97,6 +97,21 @@
         gap: 4px;
         margin-right: 8px;
       }
+      /* What an edit could not do (#32), for a few seconds, until the design system (#33) restyles it. */
+      #notice {
+        position: fixed;
+        left: 50%;
+        bottom: 24px;
+        transform: translateX(-50%);
+        max-width: min(560px, calc(100% - 48px));
+        margin: 0;
+        padding: 8px 14px;
+        background: rgb(46 38 20 / 95%);
+        border: 1px solid rgb(120 96 40);
+        border-radius: 6px;
+        color: rgb(250 226 170);
+        pointer-events: none;
+      }
       /* The project's questions (#161), until the design system (#33) restyles them. */
       #prompt {
         max-width: 420px;
@@ -248,10 +263,23 @@
           Save as New Project…
         </button>
       </div>
+      <div class="group" role="group" aria-label="Edit">
+        <button type="button" data-project="addTrack" title="A new track at the end (Ctrl+T or Cmd+T)">
+          Add track
+        </button>
+        <button
+          type="button"
+          data-project="importAudio"
+          title="Add audio files to the selected track, or the first, at the playhead (Ctrl+I or Cmd+I). Files can be dropped on a track too"
+        >
+          Import audio…
+        </button>
+      </div>
       <button id="snap-button" type="button" aria-pressed="true" title="Snap to the grid on screen">Snap</button>
       <button id="audio-button" type="button" title="Audio settings (Ctrl+, or Cmd+,)">Audio</button>
     </div>
     <section id="audio" hidden></section>
+    <p id="notice" role="status" hidden></p>
     <dialog id="prompt"></dialog>
     <script type="module" src="app.js"></script>
   </body>

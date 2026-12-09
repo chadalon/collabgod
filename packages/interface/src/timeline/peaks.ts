@@ -85,8 +85,38 @@ export function buildPeaks(
     data[p * 2 + 1] = quantiseHigh(high);
   }
 
+  fillUpperLevels(data, counts);
+  return { sampleRate, frames, framesPerPeak, counts, data };
+}
+
+/**
+ * The pyramid over level-0 peaks someone else worked out: the app, which decodes a sample's
+ * file and sends its finest peaks (`samplePeaks`, #32), quantised as `buildPeaks` does.
+ */
+export function pyramidFromLevel0(
+  level0: Uint8Array,
+  sampleRate: number,
+  frames: number,
+  framesPerPeak: number,
+): PeakPyramid {
+  if (!(sampleRate > 0) || !Number.isFinite(sampleRate)) throw new Error('the sample rate must be above zero');
+  if (!Number.isInteger(framesPerPeak) || framesPerPeak < 1) throw new Error('framesPerPeak must be a whole number');
+  if (!Number.isInteger(frames) || frames < 0) throw new Error('frames must be a whole number');
+  const counts = levelCounts(frames, framesPerPeak);
+  const first = counts[0] ?? 1;
+  if (level0.length !== first * 2) {
+    throw new Error(`level 0 holds ${level0.length / 2} peaks, not the ${first} that ${frames} frames make`);
+  }
+  const data = new Uint8Array(counts.reduce((a, b) => a + b, 0) * 2);
+  data.set(level0);
+  fillUpperLevels(data, counts);
+  return { sampleRate, frames, framesPerPeak, counts, data };
+}
+
+/** Builds each level above 0 from the one below it, in place. */
+function fillUpperLevels(data: Uint8Array, counts: readonly number[]): void {
   let below = 0;
-  let at = level0;
+  let at = counts[0] ?? 1;
   for (let level = 1; level < counts.length; level++) {
     const count = counts[level] ?? 1;
     const belowCount = counts[level - 1] ?? 1;
@@ -99,8 +129,6 @@ export function buildPeaks(
     below = at;
     at += count;
   }
-
-  return { sampleRate, frames, framesPerPeak, counts, data };
 }
 
 /** Where level `level` starts in `data`, in peaks. */

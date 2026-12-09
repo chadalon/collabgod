@@ -1,4 +1,4 @@
-# ADR-0024: The transport is personal, sent as engine commands, and reported in every frame
+# ADR-0026: The transport is personal, sent as engine commands, and reported in every frame
 
 - **Status:** Proposed
 - **Date:** 2026-12-05

@@ -1,6 +1,6 @@
-# Requirements (v0.11)
+# Requirements (v0.12)
 
-Seventy-seven requirements across ten areas. Issues refer to these IDs.
+Eighty requirements across ten areas. Issues refer to these IDs.
 
 Priority:
 
@@ -25,6 +25,8 @@ v1 is a lobby on Windows and macOS, built and tested for two people at once, tha
 **Hardware and controllers** (raised 2026-11-19, #125 to #131). A pad controller or keyboard should work the moment it is plugged in, the way it does in FL Studio or Ableton, and never interrupt playback. v1 aims for controllers that play the armed track with no setup and MIDI learn for any control (HW-1 to HW-3). Ready-made profiles for known controllers, a pad-driven step sequencer and pad lights that follow the lobby are later (HW-4 to HW-6). Mappings belong to the person, not the project: moving a mapped knob makes an ordinary edit, which syncs as any other edit does.
 
 **Several people on one plugin** (decided 2026-11-20, #13). It should feel like two people at one synth. Each sees which plugin the other has up and what they are touching (LOB-10), and nobody is locked out of anything: if one loads a preset while the other turns a knob, the preset loads and the person turning keeps that knob (PLG-10). Another member's preset load should sound no worse to you than it did to them (NFR-4). In the #13 spike, Serum 2 fell silent for about 4 s on the copy that received a preset, though not on the copy where it was chosen, so this is not met yet.
+
+**Sample browser and who has a sample** (raised 2026-12-05, #188 to #190). A person's library should be one glance away inside the app, not only in the system's file browser. In a lobby the library is also half of the picture: a sample another member already has plays for them at once, and one they lack has to transfer first, so the app should show which it will be. A DAW is not a DAW without a browser for its samples, so v1 has one over the chosen sample folders, with search and preview (SMP-10), and aims to show who has each sample in the project (SMP-11). Whether members tell each other what else their libraries hold, so that this can be seen before a sample is added, is not decided (#190). NFR-8 is the limit that holds whichever way that goes.
 
 **Lobby size and identity** (decided 2026-11-12, issue #94, ADR-0006 and ADR-0007). Nothing in the protocol, the session format or the model assumes two people. The relay limits how many are connected at once, and v1 sets that to two and is tested with two. A person is a member of the project, saved in the project, and stays the same person across connections. There are no accounts in v1: identity belongs to one install of the app. Requirements below that say "both" or "the other person" describe two people, the tested case.
 
@@ -107,6 +109,8 @@ v1 is a lobby on Windows and macOS, built and tested for two people at once, tha
 | SMP-7 | Near matches, such as the same audio in another format, are offered as suggestions and never applied silently. | Should |
 | SMP-8 | Each person can see what a project has received and sent: which files and plugin states, their sizes, and the total. | Should |
 | SMP-9 | A transfer never fills the disk. The app checks free space before receiving, pauses a transfer that would not fit, and tells the receiver why and the sender that it is waiting. | Must |
+| SMP-10 | An in-app browser shows the chosen sample folders, searches them by name, plays a file before it is added, and adds it to a track by dragging. | Must |
+| SMP-11 | Each person can see, for every sample in the project, which members play it from their own library, which have received it through the project, and which are still to receive it. A member whose answer is not known is shown as unknown, never as lacking it. | Should |
 
 ## DAW core
 
@@ -142,6 +146,7 @@ v1 is a lobby on Windows and macOS, built and tested for two people at once, tha
 | NFR-5 | Indexing a 100,000-file library never blocks the app, and later scans only read changed files. | Should |
 | NFR-6 | Plugin files never leave a machine. Sample files go only to members of the lobby. | Must |
 | NFR-7 | All lobby traffic is encrypted in transit. | Must |
+| NFR-8 | What a member's sample library holds, beyond the samples in the project, is shared only if that member agrees to it, only with members of the lobby, and never as paths, folder names or file names. | Must |
 
 ## Engineering practice
 

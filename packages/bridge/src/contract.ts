@@ -19,7 +19,7 @@
 
 import { type Infer, type ObjectSchema, t } from './schema';
 
-export const contractVersion = 5;
+export const contractVersion = 6;
 
 /**
  * Behind the page, in the web view and the window, so nothing flashes white before the
@@ -539,6 +539,80 @@ export const CloseRequest = t.object(
   'The person closed the window, or quit, with unsaved changes. The page asks them, and calls quit if it should go ahead',
 );
 
+// ---------------------------------------------------------------------------- samples
+//
+// Audio files a person adds to the project (#32). The app reads them: the page cannot. A path
+// goes from the page to the app on this machine and back, never into the session or over the
+// network; the session gets the hashes and the file's name (ADR-0008, AGENTS.md).
+
+export const SamplePath = t.object('SamplePath', { path: t.string('An audio file on this machine') });
+
+export const SampleInfo = t.object(
+  'SampleInfo',
+  {
+    path: t.string('The file, as this machine spells it'),
+    name: t.string('Its name without the folder, for the clip'),
+    fileHash: t.string("SHA-256 of the file's bytes, 64 lowercase hex digits: the sample's identity (ADR-0008)"),
+    audioHash: t.string(
+      'SHA-256 of its PCM audio in the canonical layout, for PCM WAV, AIFF and AIFF-C; empty for any other format',
+    ),
+    size: t.integer('Bytes, as read'),
+    modifiedMs: t.number('Modification time, in milliseconds since 1970, as read'),
+    format: t.string('What the engine reads it as, such as "WAV file"'),
+    sampleRate: t.number(),
+    channels: t.integer(),
+    frames: t.integer('Its length in frames'),
+  },
+  'An audio file, read once: its identity and what the engine will play. Refused, with the reason, if the engine cannot read it as audio or it changed while it was read',
+);
+
+export const PeaksRequest = t.object('PeaksRequest', {
+  path: t.string("The sample's file on this machine"),
+  framesPerPeak: t.integer('Frames per peak, 1 or more'),
+});
+
+export const SamplePeaks = t.object(
+  'SamplePeaks',
+  {
+    sampleRate: t.number(),
+    frames: t.integer("The audio's length in frames"),
+    framesPerPeak: t.integer(),
+    peaks: t.string(
+      'Base64 of two bytes per peak, the lowest then the highest sample of its frames over every channel, 0 for -1 and 255 for +1, the low rounded down and the high up: the level 0 of a peak pyramid (packages/interface/src/timeline/peaks.ts)',
+    ),
+  },
+  "A sample's waveform at its finest, decoded off the message thread. The page's peak worker builds the levels above",
+);
+
+export const AudioFilesDialog = t.object('AudioFilesDialog', {
+  title: t.string("The dialog's title"),
+});
+
+export const AudioFiles = t.object('AudioFiles', {
+  paths: t.array(t.string(), 'The files picked, as this machine spells them; none if the person cancelled'),
+});
+
+export const DroppedFiles = t.object(
+  'DroppedFiles',
+  {
+    files: t.array(
+      t.string(),
+      'Empty from the page. WebView2 fills in the path of each File the page posts with the call (postMessageWithAdditionalObjects, cmake/JucePatches.cmake)',
+    ),
+  },
+  'Files dropped on the page in WebView2, which gives the page File objects but not their paths',
+);
+
+export const FilesDropped = t.object(
+  'FilesDropped',
+  {
+    paths: t.array(t.string(), 'The files, as this machine spells them'),
+    x: t.number("Where they were dropped, in CSS pixels from the page's left edge"),
+    y: t.number("In CSS pixels from the page's top edge"),
+  },
+  'Files dropped on the window in WKWebView, which the app takes before the page sees them (app/src/WebViewDrop_mac.mm)',
+);
+
 // ---------------------------------------------------------------------------- messages
 
 /** What a function takes or returns: an object, or nothing. */
@@ -877,6 +951,56 @@ export const functions = {
     result: null,
     example: { params: { title: 'Song - CollabGod', unsaved: true }, result: undefined },
   }),
+  analyseSample: fn({
+    doc: 'Reads an audio file off the message thread: hashes it and reads its format, so it can become a clip. Fails, with the reason, if it is not audio the engine can play',
+    answersLater: true,
+    params: SamplePath,
+    result: SampleInfo,
+    example: {
+      params: { path: '/Users/chad/Samples/kick.wav' },
+      result: {
+        path: '/Users/chad/Samples/kick.wav',
+        name: 'kick.wav',
+        fileHash: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+        audioHash: '60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752',
+        size: 88244,
+        modifiedMs: 1764201600000,
+        format: 'WAV file',
+        sampleRate: 44100,
+        channels: 1,
+        frames: 44100,
+      },
+    },
+  }),
+  samplePeaks: fn({
+    doc: "Decodes a sample's file off the message thread and answers with its finest peaks",
+    answersLater: true,
+    params: PeaksRequest,
+    result: SamplePeaks,
+    example: {
+      params: { path: '/Users/chad/Samples/kick.wav', framesPerPeak: 256 },
+      result: { sampleRate: 44100, frames: 512, framesPerPeak: 256, peaks: 'AP9AwA==' },
+    },
+  }),
+  chooseAudioFiles: fn({
+    doc: 'Shows the system file dialog for audio files to import, and answers when the person has picked some or cancelled',
+    answersLater: true,
+    params: AudioFilesDialog,
+    result: AudioFiles,
+    example: {
+      params: { title: 'Import audio' },
+      result: { paths: ['/Users/chad/Samples/kick.wav', '/Users/chad/Samples/snare.aif'] },
+    },
+  }),
+  droppedFiles: fn({
+    doc: 'Answers with the paths WebView2 found for the File objects posted with the call. Only WebView2 fills them in; elsewhere the answer is empty',
+    params: DroppedFiles,
+    result: AudioFiles,
+    example: {
+      params: { files: ['C:\\Samples\\kick.wav'] },
+      result: { paths: ['C:\\Samples\\kick.wav'] },
+    },
+  }),
   quit: fn({
     doc: 'Quits the app, or with ask, does what the close button does',
     params: QuitRequest,
@@ -913,6 +1037,11 @@ export const events = {
     doc: 'The window was closed with unsaved changes. Nothing has closed: the page asks the person, then calls quit',
     payload: CloseRequest,
     example: {},
+  }),
+  filesDropped: event({
+    doc: 'Files were dropped on the window. Sent by WKWebView only; in WebView2 the page asks with droppedFiles',
+    payload: FilesDropped,
+    example: { paths: ['/Users/chad/Samples/kick.wav'], x: 412, y: 96 },
   }),
 } as const;
 

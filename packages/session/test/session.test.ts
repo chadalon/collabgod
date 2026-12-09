@@ -712,3 +712,76 @@ describe('snapshots', () => {
     expect(() => Session.fromSnapshot({ ...snapshot, clips: [k1, k1] })).toThrow(/twice/);
   });
 });
+
+describe('a batch', () => {
+  it('makes several changes one operation: a new track with a clip on it, undone in one step', () => {
+    const session = seeded();
+    const before = canonical(session);
+    const change: Change = {
+      type: 'batch',
+      changes: [
+        { type: 'track.add', track: { id: 't3', name: 'Keys', position: 'm' } },
+        { type: 'clip.add', clip: newClip('c9', 't3', 0, 960) },
+      ],
+    };
+    const inverse = must(session, change, 'm1', 'op:b');
+    expect(session.trackOrder).toContain('t3');
+    expect(clip(session, 'c9')).toMatchObject({ trackId: 't3', rev: expect.objectContaining({ start: 'op:b' }) });
+    // The inverse takes them back in reverse order: the clip, then the track.
+    expect(inverse).toMatchObject({ type: 'batch', changes: [{ type: 'clip.remove' }, { type: 'track.remove' }] });
+    must(session, inverse);
+    expect(canonical(session)).toBe(before);
+  });
+
+  it('has no effect at all when one of its changes has none, and says why', () => {
+    const session = seeded();
+    unchanged(session, () => {
+      const result = session.apply(
+        op({
+          type: 'batch',
+          changes: [
+            { type: 'track.add', track: { id: 't3', name: 'Keys', position: 'm' } },
+            { type: 'clip.gain', clipId: 'k1', gain: 3 },
+            { type: 'clip.move', clipId: 'gone', trackId: 't3', start: 0 },
+          ],
+        }),
+      );
+      expect(reason(result)).toBe('target-missing');
+    });
+  });
+
+  it('is undone whole or not at all: an undo after someone else changed one part changes nothing', () => {
+    const session = seeded();
+    const inverse = must(session, {
+      type: 'batch',
+      changes: [
+        { type: 'clip.gain', clipId: 'k1', gain: 3 },
+        { type: 'clip.move', clipId: 'k3', trackId: 't1', start: 9600 },
+      ],
+    });
+    must(session, { type: 'clip.gain', clipId: 'k3', gain: -2 }, 'm2');
+    must(session, { type: 'clip.move', clipId: 'k3', trackId: 't2', start: 0 }, 'm2');
+    unchanged(session, () => expect(reason(session.apply(op(inverse)))).toBe('guard-failed'));
+  });
+
+  it('refuses one that is empty, holds a batch, adds a member or is not a list', () => {
+    const session = seeded();
+    const gain: Change = { type: 'clip.gain', clipId: 'k1', gain: 3 };
+    const refused = [
+      { type: 'batch', changes: [] },
+      { type: 'batch', changes: [gain, { type: 'batch', changes: [gain] }] },
+      {
+        type: 'batch',
+        changes: [
+          gain,
+          { type: 'member.add', member: { id: 'm9', name: 'X', colour: '#123456', verifier: verifier(1) } },
+        ],
+      },
+      { type: 'batch', changes: gain },
+      { type: 'batch', changes: [gain, 'clip.gain'] },
+    ];
+    unchanged(session, () => {
+      for (const change of refused) expect(reason(session.apply(op(change as unknown as Change)))).toBe('invalid');
+    });
+  });
+});

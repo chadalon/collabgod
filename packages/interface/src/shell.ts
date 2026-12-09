@@ -6,12 +6,13 @@
 import { BridgeClient, CommandQueue, type EventName, type JuceBackend } from '@collabgod/bridge';
 import { AudioPanel, type AudioStatus } from './audio';
 import { isTempo, isTimeSignature } from '@collabgod/session';
+import { ClipEditor } from './clipEditor';
 import { type Diagnostics, formatDiagnostics, type HostInfo, ProbeTracker } from './diagnostics';
-import { noSamples } from './engine/document';
+import { attachDrop, findWebView2, webView2Paths } from './drop';
 import { EngineProjector, holdsEngineCommands } from './engine/projector';
 import { type FrameDelivery, FrameFeed } from './feed';
 import type { ShaderGl } from './glsl';
-import { bridgeProjectApp, ProjectController, type ProjectPrompts } from './project';
+import { bridgeProjectApp, newId, type Placement, ProjectController, type ProjectPrompts } from './project';
 import { runSelfCheck } from './selfcheck';
 import { RateMeter, RollingTimings } from './stats';
 import { Surface } from './surface';
@@ -26,7 +27,7 @@ import {
 } from './timeline/benchmark';
 import { checkTimelineDrawing } from './timeline/check';
 import { GeneratedSamples } from './timeline/generated';
-import { generatedSource, noLocalSamples } from './timeline/peakCache';
+import { appSource, generatedSource } from './timeline/peakCache';
 import { type PeakComputer, startPeakComputer } from './timeline/peakWorker';
 import { Timeline } from './timeline/timeline';
 import { formatPosition, idleTransport, PlayheadClock, Transport } from './transport';
@@ -40,6 +41,8 @@ export interface ShellOptions {
   readonly prompts?: ProjectPrompts;
   /** The transport bar's controls; without them the transport is driven by keys and the ruler only. */
   readonly transportBar?: TransportBar;
+  /** Where to show, for a few seconds, what an edit could not do (#32). */
+  readonly notice?: HTMLElement | null;
 }
 
 /** The transport bar (#30): plain HTML until the design system (#33) restyles it. */
@@ -56,6 +59,9 @@ export interface TransportBar {
 /** The transport commands the bar and the keyboard give. */
 export type TransportCommand = 'play' | 'loop' | 'metronome';
 
+/** How long a notice stays on screen. */
+export const NOTICE_MS = 6000;
+
 /** How often the engine is read back and checked against the session (engine-projection finding 2). */
 export const ENGINE_CHECK_MS = 5000;
 
@@ -67,7 +73,8 @@ const declineAll: ProjectPrompts = {
 };
 
 /** The project commands the toolbar and the keyboard give. */
-export type ProjectCommand = 'new' | 'open' | 'save' | 'saveAs' | 'saveAsNew' | 'undo' | 'redo';
+export type ProjectCommand =
+  'new' | 'open' | 'save' | 'saveAs' | 'saveAsNew' | 'undo' | 'redo' | 'addTrack' | 'importAudio';
 
 export class Shell {
   private readonly client: BridgeClient;
@@ -107,6 +114,10 @@ export class Shell {
   readonly project: ProjectController;
   private closeRequests = 0;
   private selfChecking = false;
+  /** Selecting and editing clips on the timeline (#32). */
+  readonly editor: ClipEditor;
+  private readonly noticeElement: HTMLElement | undefined;
+  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     backend: JuceBackend,
@@ -116,9 +127,23 @@ export class Shell {
     options: ShellOptions = {},
   ) {
     this.client = new BridgeClient(backend);
+    this.noticeElement = options.notice ?? undefined;
     this.peakComputer = startPeakComputer(options.peakWorkerSource, (text) => this.report('warning', text));
-    // No source finds a real clip's file until #32; the benchmark's made-up samples are built here.
-    const peaks = generatedSource(this.samples, this.peakComputer, noLocalSamples);
+    // A clip's sample is found through the open project's sample locations, and the app reads
+    // its finest peaks; the benchmark's made-up samples are built here.
+    const peaks = generatedSource(
+      this.samples,
+      this.peakComputer,
+      appSource(
+        (sample) => this.project.samplePath(sample),
+        async (path, framesPerPeak) => {
+          const read = await this.client.call('samplePeaks', { path, framesPerPeak });
+          if (read.sampleRate > 0) this.project.noteSampleLength(path, read.frames / read.sampleRate);
+          return read;
+        },
+        this.peakComputer,
+      ),
+    );
     if (surface.gl === null) {
       this.timeline = undefined;
       this.report('error', 'This web view has no WebGL2, so the timeline cannot be drawn (webview-ui finding 3)');
@@ -147,6 +172,34 @@ export class Shell {
       { report: (level, text) => this.report(level, text) },
     );
     this.project.onChange = () => this.showProject();
+    this.project.onNotice = (text) => this.notice(text);
+    this.project.onSamplesFound = (hashes) => {
+      // Drawn as missing until now: their waveforms can be read, and the engine can play them.
+      for (const hash of hashes) this.timeline?.peaks.forget(hash);
+      this.projector.sessionChanged();
+    };
+
+    const timeline = this.timeline;
+    const project = this.project;
+    this.editor = new ClipEditor({
+      get view() {
+        return project.view;
+      },
+      camera: () => timeline?.currentCamera ?? { originTick: 0, ticksPerPx: 1, scrollY: 0, trackHeight: 72 },
+      snap: (tick, free) => timeline?.snapTick(tick, timeline.snap && !free) ?? Math.round(tick),
+      playhead: () => timeline?.playhead ?? 0,
+      fileSeconds: (clip) => project.sampleSeconds(clip.sample),
+      newClipId: () => newId('clip'),
+      newTrackId: () => newId('track'),
+      submit: (change) => project.edit(change),
+      showPreview: () => this.showProject(false),
+      notice: (text) => this.notice(text),
+      // The timeline draws every frame.
+      redraw: () => undefined,
+    });
+    timeline?.setInput(this.editor);
+    this.project.onHistory = (changes) => this.editor.followHistory(changes);
+    this.listenForDrops(surface.canvas);
 
     this.client.on(
       'closeRequested',
@@ -165,10 +218,9 @@ export class Shell {
         else this.report('error', `Commands refused: ${message(e)}`);
       },
     });
-    // The open project finds where its samples are on this machine (`sampleResolutions`,
-    // #161), but the engine is not given them until #32 makes clips playable: every clip is
-    // left out of the engine and listed as missing, and the timeline draws it as a
-    // placeholder (#31).
+    // The open project finds where its samples are on this machine (#161, #32); a clip whose
+    // sample is not here is left out of the engine and listed as missing, and the timeline
+    // draws it as a placeholder (#31).
     this.projector = new EngineProjector(
       {
         push: (command) => this.queue.pushCommand(command),
@@ -176,7 +228,7 @@ export class Shell {
         flush: () => this.queue.flush(),
         readback: () => this.client.call('engineReadback'),
       },
-      noSamples,
+      (sample) => this.project.samplePath(sample),
       (level, text) => this.report(level, text),
     );
     this.queue.addProducer(() => this.projector.produce());
@@ -235,8 +287,9 @@ export class Shell {
 
     requestAnimationFrame((t) => this.tick(t));
     window.addEventListener('keydown', (e) => this.key(e));
-    // A focused button presses itself on Space's key up; Space is play and stop instead.
     window.addEventListener('keyup', (e) => {
+      if (this.modifierKey(e)) return;
+      // A focused button presses itself on Space's key up; Space is play and stop instead.
       if (isSpace(e) && !takesSpace(e.target)) e.preventDefault();
     });
 
@@ -314,8 +367,80 @@ export class Shell {
       saveAsNew: () => p.saveAsNewProject(),
       undo: () => p.undo(),
       redo: () => p.redo(),
+      addTrack: () => p.addTrack(),
+      importAudio: () => p.importAudio(this.importPlace()),
     }[which];
     run().catch((e: unknown) => this.report('error', `${which}: ${message(e)}`));
+  }
+
+  /** Where imported audio goes: the selected clip's track, or the first, or a new one, at the playhead. */
+  private importPlace(): Placement {
+    const trackId = this.editor.selected?.trackId ?? this.project.view.trackOrder[0];
+    return { trackId, start: Math.round(this.timeline?.playhead ?? 0) };
+  }
+
+  /** Files dropped on the timeline (#32, ADR-0024): from the page in WebView2, from the app in WKWebView. */
+  private listenForDrops(canvas: HTMLCanvasElement): void {
+    // A file dropped anywhere else on the page must not replace the page with the file.
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => e.preventDefault());
+    this.client.on(
+      'filesDropped',
+      (dropped) => {
+        this.eventsSeen.add('filesDropped');
+        // The self-check's own, which has no place on the timeline.
+        if (this.selfChecking) return;
+        const box = canvas.getBoundingClientRect();
+        this.editor.setDropHint(undefined);
+        this.dropFiles(dropped.paths, dropped.x - box.left, dropped.y - box.top);
+      },
+      (e) => this.report('error', e.message),
+    );
+    // Without a timeline there is nowhere to drop.
+    if (this.timeline === undefined) return;
+    const webview = findWebView2(window);
+    const hint = (at: { x: number; y: number } | undefined): void => {
+      const point = at === undefined || this.timeline === undefined ? undefined : this.timeline.pointAt(at.x, at.y);
+      this.editor.setDropHint(
+        point?.inside === true && !this.benchmarkOnScreen ? { x: point.x, y: point.y } : undefined,
+      );
+    };
+    attachDrop(
+      canvas,
+      { hover: hint, dropped: (paths, x, y) => this.dropFiles(paths, x, y), notice: (text) => this.notice(text) },
+      webview === undefined ? undefined : (files) => webView2Paths(this.client, webview, files),
+    );
+  }
+
+  /** Adds dropped files as clips where they were dropped, at `x`, `y` in the canvas. */
+  private dropFiles(paths: readonly string[], x: number, y: number): void {
+    if (this.benchmarkOnScreen) {
+      this.notice('Press Esc to go back to the project, then drop the files on a track.');
+      return;
+    }
+    const point = this.timeline?.pointAt(x, y);
+    // In the arrangement but on no track: below the last one, where a new track goes.
+    if (point === undefined || !point.inside) {
+      this.notice('Drop audio on a track, or below the last one for a new track.');
+      return;
+    }
+    const start = this.timeline?.snapTick(point.tick) ?? Math.round(point.tick);
+    this.project
+      .importFiles(paths, { trackId: point.trackId, start })
+      .catch((e: unknown) => this.report('error', `Adding dropped files: ${message(e)}`));
+  }
+
+  /** Tells the person something briefly, such as an edit that had no effect. */
+  notice(text: string): void {
+    this.report('info', `Notice: ${text}`);
+    const element = this.noticeElement;
+    if (element === undefined) return;
+    element.textContent = text;
+    element.hidden = false;
+    if (this.noticeTimer !== undefined) clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => {
+      element.hidden = true;
+    }, NOTICE_MS);
   }
 
   /** The window was closed with unsaved changes: ask, and quit if the person says so. */
@@ -332,8 +457,10 @@ export class Shell {
    * the same one changed. The engine plays it and the timeline shows it, unless the
    * benchmark's session is on screen; then both get it when the benchmark ends.
    */
-  private showProject(): void {
-    const view = this.project.view;
+  private showProject(projectChanged = true): void {
+    // A drag under way is shown, and heard, on the project as it is now.
+    if (projectChanged) this.editor.projectChanged();
+    const view = this.editor.preview ?? this.project.view;
     if (this.benchmarkOnScreen) return;
     // Another project starts stopped at the start; the same one keeps its place in the music.
     if (this.projector.session !== view && this.engineFollows) this.transport.reset(view.timeline);
@@ -344,7 +471,7 @@ export class Shell {
     }
     if (!this.engineFollows) return;
     if (this.projector.session === view) this.projector.sessionChanged();
-    else this.projector.setSession(view);
+    else this.projector.setSession(view, this.projector.session?.projectId === view.projectId);
   }
 
   private receive(frame: Parameters<FrameFeed['receive']>[0]): void {
@@ -448,6 +575,8 @@ export class Shell {
   private status(): string {
     if (this.benchmark !== undefined) return `Benchmark: ${this.benchmark.run.phaseName}`;
     if (this.benchmarkOnScreen) return 'Benchmark session · Esc goes back';
+    const editing = this.editor.status;
+    if (editing !== undefined) return editing;
     return this.host === undefined ? 'Connecting…' : `${this.host.webView} · frames ${this.feed.frameDelivery}`;
   }
 
@@ -487,6 +616,9 @@ export class Shell {
     if (timeline === undefined) return Promise.reject(new Error('the timeline is not drawn'));
     if (this.benchmark !== undefined) return Promise.reject(new Error('a benchmark is already running'));
     this.benchmarkOnScreen = true;
+    // The benchmark's clips are not the project's: nothing on screen can be edited meanwhile.
+    this.editor.cancel();
+    timeline.setInput(undefined);
     timeline.setSession(benchmarkSession(this.samples));
     const run = new BenchmarkRun(
       {
@@ -534,6 +666,7 @@ export class Shell {
   private endBenchmarkSession(): void {
     if (!this.benchmarkOnScreen || this.benchmark !== undefined) return;
     this.benchmarkOnScreen = false;
+    this.timeline?.setInput(this.editor);
     // The project may have been opened, or replaced, while the benchmark was on screen.
     this.showProject();
   }
@@ -571,13 +704,31 @@ export class Shell {
     void this.audioPanel?.toggle();
   }
 
+  /**
+   * Alt (Option on a Mac) or Shift went down or up: a clip drag under way follows it at once,
+   * without waiting for the pointer to move. Alt switches between copy and move; Shift between
+   * the grid and free placement. True if a drag took it. The key is taken, so a lone Alt on
+   * Windows does not move the focus to the window's menu.
+   */
+  private modifierKey(e: KeyboardEvent): boolean {
+    if (e.key !== 'Alt' && e.key !== 'Shift') return false;
+    if (!this.editor.modifiersChanged({ shift: e.shiftKey, alt: e.altKey })) return false;
+    e.preventDefault();
+    return true;
+  }
+
   private key(e: KeyboardEvent): void {
+    if (this.modifierKey(e)) return;
     // Keys without a modifier belong to a control that has focus, such as a device list
     // the person is typing into.
     const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target);
     const commandKey = (e.ctrlKey || e.metaKey) && !e.altKey;
     const project = commandKey ? projectKey(e.key.toLowerCase(), e.shiftKey) : undefined;
-    if (project !== undefined && !(typing(e.target) && (project === 'undo' || project === 'redo'))) {
+    const history = project === 'undo' || project === 'redo';
+    if (history && this.editor.busy) {
+      // An undo or redo during a drag would change what the drag is changing.
+      e.preventDefault();
+    } else if (project !== undefined && !(typing(e.target) && history)) {
       e.preventDefault();
       this.command(project);
     } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === ',') {
@@ -603,8 +754,36 @@ export class Shell {
       if (!e.repeat) this.transportCommand('play');
     } else if (bare && e.key.toLowerCase() === 'l') {
       this.transportCommand('loop');
-    } else if (bare && e.key === 'Escape' && this.benchmark === undefined) {
-      this.endBenchmarkSession();
+    } else if (bare && e.key === 'Escape') {
+      if (this.editor.cancel()) return;
+      if (this.benchmarkOnScreen) {
+        if (this.benchmark === undefined) this.endBenchmarkSession();
+      } else this.editor.select(undefined);
+    } else if (!this.benchmarkOnScreen && !typing(e.target)) {
+      if (this.editor.busy ? isClipKey(e) : this.clipKey(e)) e.preventDefault();
+    }
+  }
+
+  /**
+   * The keys that edit the selected clip or add to the project (#32). True if the key was one
+   * of them. During a drag they do nothing (`isClipKey`).
+   */
+  private clipKey(e: KeyboardEvent): boolean {
+    switch (clipKeyOf(e)) {
+      case 'addTrack':
+        this.command('addTrack');
+        return true;
+      case 'importAudio':
+        this.command('importAudio');
+        return true;
+      case 'delete':
+        return this.editor.deleteSelected();
+      case 'duplicate':
+        return this.editor.duplicateSelected();
+      case 'split':
+        return this.editor.splitSelected();
+      case undefined:
+        return false;
     }
   }
 
@@ -614,6 +793,23 @@ export class Shell {
     void this.client.call('log', { level, message: text }).catch(() => undefined);
   }
 }
+
+type ClipKey = 'addTrack' | 'importAudio' | 'delete' | 'duplicate' | 'split';
+
+/** Which clip key `e` is, if any: Ctrl/Cmd+T, Ctrl/Cmd+I, Delete or Backspace, Ctrl/Cmd+D, S or Ctrl/Cmd+E. */
+function clipKeyOf(e: KeyboardEvent): ClipKey | undefined {
+  const key = e.key.toLowerCase();
+  const command = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+  const bare = !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (command && key === 't') return 'addTrack';
+  if (command && key === 'i') return 'importAudio';
+  if (bare && (e.key === 'Delete' || e.key === 'Backspace')) return 'delete';
+  if (command && key === 'd') return 'duplicate';
+  if ((bare && !e.shiftKey && key === 's') || (command && key === 'e')) return 'split';
+  return undefined;
+}
+
+const isClipKey = (e: KeyboardEvent): boolean => clipKeyOf(e) !== undefined;
 
 /** Ctrl or Cmd with N, O, S, Shift+S, Z and Shift+Z (or Y). */
 function projectKey(key: string, shift: boolean): ProjectCommand | undefined {
@@ -625,7 +821,7 @@ function projectKey(key: string, shift: boolean): ProjectCommand | undefined {
   return undefined;
 }
 
-/** Whether a key goes to a control that takes text or choices: a field, a list, or editable text. */
+/** Space with no Ctrl, Cmd or Alt. */
 function isSpace(e: KeyboardEvent): boolean {
   return e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey;
 }
@@ -647,6 +843,7 @@ export function typesSpace(element: {
   return ['text', 'search', 'email', 'url', 'password', 'tel', ''].includes((element.type ?? 'text').toLowerCase());
 }
 
+/** Whether a key goes to a control that takes text or choices: a field, a list, or editable text. */
 function typing(target: EventTarget | null): boolean {
   if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);

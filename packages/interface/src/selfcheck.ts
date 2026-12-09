@@ -409,6 +409,102 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
     for (const t of told) check(false, `projects: ${t}`);
   });
 
+  // Audio files (#32). `--bridge-check` gives the app an import dialog that picks a tone it
+  // wrote to its temporary folder. The tone is read and hashed by the app, its peaks read and
+  // built in the worker, its path asked for as a drop asks for it, and imported into a project
+  // as a clip that names it by hash, never by path. Then the engine is given that project,
+  // and must find the tone's file and play it: the clip is not listed as unplayable.
+  await step('samples', async () => {
+    const picked = await call('chooseAudioFiles', { title: 'Import audio' });
+    const path = picked.paths[0];
+    check(picked.paths.length === 1 && path !== undefined, 'chooseAudioFiles: the check dialog picked no file');
+    if (path === undefined) return;
+
+    const info = await call('analyseSample', { path });
+    check(
+      /^[0-9a-f]{64}$/.test(info.fileHash) && /^[0-9a-f]{64}$/.test(info.audioHash),
+      `analyseSample: no file and audio hash (${info.fileHash}, ${info.audioHash})`,
+    );
+    check(
+      info.frames === 88_200 && info.sampleRate === 44_100 && info.channels === 1,
+      `analyseSample: the tone is 2 s of mono 44.1 kHz, read as ${info.frames} frames at ${info.sampleRate} Hz`,
+    );
+
+    // On its own, so the rest is checked even when the worker fails, which its own step reports.
+    await step('samples', async () => {
+      const level0 = await call('samplePeaks', { path, framesPerPeak: 256 });
+      const pyramid = await withTimeout(
+        deps.peakComputer.compute({
+          kind: 'level0',
+          base64: level0.peaks,
+          sampleRate: level0.sampleRate,
+          frames: level0.frames,
+          framesPerPeak: level0.framesPerPeak,
+        }),
+        timeout,
+        'no peaks',
+      );
+      check(pyramid.frames === info.frames, `samplePeaks: peaks of ${pyramid.frames} frames, not ${info.frames}`);
+    });
+
+    const seen = deps.eventsSeen.has('filesDropped');
+    const dropped = await call('droppedFiles', { files: [path, 'not a full path'] });
+    check(
+      dropped.paths.length === 1 && dropped.paths[0] === path,
+      `droppedFiles: answered ${JSON.stringify(dropped.paths)}, not only the full path`,
+    );
+    if (!seen) await deps.waitFor(() => deps.eventsSeen.has('filesDropped'), timeout);
+
+    const told: string[] = [];
+    const prompts: ProjectPrompts = {
+      unsavedChanges: () => Promise.resolve('discard'),
+      cannotOpen: (message) => (told.push(message), Promise.resolve(false)),
+      tell: (message) => (told.push(message), Promise.resolve()),
+    };
+    const project = new ProjectController(bridgeProjectApp(call), prompts, {
+      report: (level, text) => (level === 'info' ? undefined : told.push(text)),
+    });
+    project.onNotice = (text) => told.push(text);
+    await project.start();
+    const trackId = await project.addTrack('Self-check');
+    check(trackId !== undefined, 'samples: a track was not added');
+    if (trackId === undefined) return;
+    check((await project.importFiles([path], { trackId, start: 0 })) === 1, 'samples: the tone was not imported');
+    const clip = [...project.view.clips.values()][0];
+    check(
+      clip?.sample.fileHash === info.fileHash && clip.sample.audioHash === info.audioHash,
+      'samples: the clip does not name the tone by its hashes',
+    );
+    check(!canonical(project.view).includes(path), "samples: the tone's path is in the session");
+    const table = await call('readAppData', { name: 'sampleLocations' });
+    check(table.exists && table.text.includes(info.fileHash), 'samples: the tone is not in the sample location table');
+    for (const t of told) check(false, `samples: ${t}`);
+
+    const { projector } = deps;
+    const sessionBefore = projector.session;
+    const resolverBefore = projector.resolver;
+    try {
+      projector.setResolver((sample) => project.samplePath(sample));
+      projector.setSession(project.view);
+      const result = await withTimeout(projector.check(), timeout, 'samples: no readback');
+      check(result.drift === undefined, `samples: the engine drifted: ${result.drift ?? ''}`);
+      const readback = fromReadback(await call('engineReadback'));
+      const held = readback.document.tracks.flatMap((track) => track.clips);
+      check(
+        held.length === 1 && held[0]?.file === path,
+        `samples: the engine does not hold the tone's clip (${JSON.stringify(held)})`,
+      );
+      check(
+        readback.unplayable.length === 0,
+        `samples: the engine cannot play the tone (${readback.unplayable.join()})`,
+      );
+    } finally {
+      projector.setResolver(resolverBefore);
+      projector.setSession(sessionBefore);
+      await projector.check();
+    }
+  });
+
   // Closing with unsaved changes asks the page first (#161). The app quits only when the page
   // calls quit without asking, which this does not do.
   await step('closing', async () => {

@@ -15,6 +15,7 @@ namespace collabgod
     class EngineProjection;
     class EngineTransport;
     class ProjectHost;
+    class SampleHost;
     struct AudioStatus;
 
     struct HostSettings
@@ -61,6 +62,10 @@ namespace collabgod
         bridge::Membership findMembership (const bridge::MembershipQuery&) override;
         void newMember (const bridge::NewMemberRequest&, bridge::Reply<bridge::NewMember>) override;
         void shareMembership (const bridge::MembershipShare&, bridge::Reply<void>) override;
+        void analyseSample (const bridge::SamplePath&, bridge::Reply<bridge::SampleInfo>) override;
+        void samplePeaks (const bridge::PeaksRequest&, bridge::Reply<bridge::SamplePeaks>) override;
+        void chooseAudioFiles (const bridge::AudioFilesDialog&, bridge::Reply<bridge::AudioFiles>) override;
+        bridge::AudioFiles droppedFiles (const bridge::DroppedFiles&) override;
         void setProjectState (const bridge::ProjectState&) override;
         void quit (const bridge::QuitRequest&) override;
         void probe (const bridge::ProbeCommand&) override;
@@ -97,6 +102,9 @@ namespace collabgod
             nullptr: without it (some contract tests) every project function is refused. It must
             outlive this host, or be set back to nullptr first. */
         void setProjects (ProjectHost*);
+        /** Where audio files are read, or nullptr: without it (some contract tests) every sample function
+            is refused. It must outlive this host, or be set back to nullptr first. */
+        void setSamples (SampleHost* s) { samples = s; }
 
         /** Called when the page's project changes title or saved state. */
         std::function<void (const bridge::ProjectState&)> onProjectState;
@@ -107,6 +115,10 @@ namespace collabgod
 
         /** Called to send closeRequested to the page. */
         std::function<void()> onCloseRequested;
+
+        /** Called to send filesDropped to the page. In the bridge self-check, droppedFiles sends it too,
+            with the same paths, so the page's side of a drop in WKWebView is exercised everywhere. */
+        std::function<void (const bridge::FilesDropped&)> onFilesDropped;
 
         /** Whether closing must ask the page first: it is loaded and says its project has unsaved changes. */
         bool mustAskBeforeClosing() const { return pageReady && projectState.unsaved; }
@@ -165,6 +177,7 @@ namespace collabgod
         EngineProjection* projection = nullptr;
         EngineTransport* transport = nullptr;
         ProjectHost* projects = nullptr;
+        SampleHost* samples = nullptr;
         bridge::ProjectState projectState;
 
         JUCE_DECLARE_NON_COPYABLE (BridgeHost)

@@ -199,12 +199,22 @@ export interface FrameInput {
   readonly loop?: { readonly start: number; readonly end: number; readonly on: boolean } | undefined;
   /** A short line in the corner above the track headers. */
   readonly status: string;
+  /** Rectangles over the clips, under the playhead, in CSS pixels inside the arrangement: the selection (#32). */
+  readonly marks?: readonly FrameMark[];
+}
+
+export interface FrameMark {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly colour: Rgba;
 }
 
 export interface FrameLayout {
   /** Lanes and grid, under the clips; drawn inside the arrangement. */
   readonly under: FloatList;
-  /** The playhead's line, over the clips; inside the arrangement. */
+  /** The selection and the playhead's line, over the clips; inside the arrangement. */
   readonly over: FloatList;
   /** The ruler, the track headers and the corner. */
   readonly chrome: FloatList;
@@ -279,6 +289,9 @@ export function layoutFrame(
     const y = snap(area.y + rowToY(camera, row + 1)) - px;
     rect(under, area.x, y, area.width, px, colours.laneLine);
   }
+
+  // The selection, over the clips.
+  for (const m of input.marks ?? []) rect(over, area.x + m.x, area.y + m.y, m.width, m.height, m.colour);
 
   // The playhead, over the clips.
   const playheadX = snap(area.x + tickToX(camera, input.playheadTick));

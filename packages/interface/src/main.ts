@@ -62,6 +62,7 @@ if (juce === undefined) {
       denominator: byId('denominator') as HTMLSelectElement,
       position: byId('position'),
     },
+    notice: document.getElementById('notice'),
   });
   document.getElementById('audio-button')?.addEventListener('click', () => shell.toggleAudio());
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-project]'))

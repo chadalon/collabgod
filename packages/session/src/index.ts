@@ -14,6 +14,7 @@ export {
   isTempo,
   isTimeSignature,
   isTrackName,
+  MAX_BATCH_CHANGES,
   MAX_CLIP_GAIN_DB,
   MAX_ID_LENGTH,
   MAX_MEMBER_NAME_LENGTH,

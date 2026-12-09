@@ -4,7 +4,8 @@
 // playhead, drawn on the GPU, with pan, zoom and snapping to the grid.
 //
 // It draws a `SessionView` and never changes it: every change to a session is an
-// operation, made elsewhere (#32). The session model has no feed of what changed yet
+// operation, made by the clip editor (#32, `ArrangementInput`), which the main button's
+// presses in the arrangement go to. The session model has no feed of what changed yet
 // (ADR-0014), so whoever applies operations calls `sessionChanged`, and the clips are
 // laid out again before the next frame; pan and zoom alone lay out nothing.
 //
@@ -19,6 +20,7 @@
 //                                is locked while it drags, or held at the screen's edge goes on
 //   drag in the loop band        an end resizes the loop, the middle moves it, elsewhere
 //                                draws a new one
+//   main button in the arrangement   to the clip editor, if one is set (`setInput`)
 // The playhead and the loop land on the grid unless Shift is held (`ruler.ts`).
 // Snapping is on unless turned off (`setSnap`).
 
@@ -33,6 +35,7 @@ import {
   pan,
   rowToY,
   tickToX,
+  xToTick,
   zoomTime,
   zoomTracks,
 } from './camera';
@@ -46,6 +49,7 @@ import {
   type FrameLayout,
   layoutClips,
   layoutFrame,
+  type FrameMark,
   type Size,
 } from './layout';
 import { OverflowGuard } from './overflow';
@@ -68,6 +72,32 @@ export interface LoopMarks {
   readonly start: number;
   readonly end: number;
   readonly on: boolean;
+}
+
+/** What the main button does in the arrangement: x and y are CSS pixels inside it. */
+export interface ArrangementInput {
+  /** True if it takes the pointer until it is let go. */
+  down(x: number, y: number, mods: { shift: boolean; alt: boolean }): boolean;
+  move(x: number, y: number, mods: { shift: boolean; alt: boolean }): void;
+  up(x: number, y: number, mods: { shift: boolean; alt: boolean }): void;
+  /** The pointer was lost; true if that ended something. */
+  cancel(): boolean;
+  cursorAt(x: number, y: number): string;
+  /** What to draw over the clips this frame. */
+  marks(): readonly FrameMark[];
+}
+
+/** A point in the canvas, as the arrangement sees it. */
+export interface ArrangementPoint {
+  /** CSS pixels inside the arrangement. */
+  readonly x: number;
+  readonly y: number;
+  /** Whether it is in the arrangement, not on the ruler or the track headers. */
+  readonly inside: boolean;
+  /** The tick under it, not snapped. */
+  readonly tick: number;
+  /** The track there, if there is one. */
+  readonly trackId: string | undefined;
 }
 
 export interface TimelineStats {
@@ -103,6 +133,7 @@ export class Timeline implements Painter {
   private lastDrawMs = 0;
   private drag:
     | { pointerId: number; kind: 'pan'; x: number; y: number }
+    | { pointerId: number; kind: 'input'; x: number; y: number }
     | {
         pointerId: number;
         kind: 'ruler';
@@ -115,6 +146,7 @@ export class Timeline implements Painter {
         pushedAt: number;
       }
     | undefined;
+  private input: ArrangementInput | undefined;
   private canvas: HTMLCanvasElement | undefined;
   /** Said once: the web view refused to lock the pointer for a ruler drag. */
   private lockRefusalReported = false;
@@ -182,6 +214,28 @@ export class Timeline implements Painter {
   /** `tick` on the grid on screen, or to a whole tick with snapping off: what a drag lands on. */
   snapTick(tick: number, force?: boolean): number {
     return snapTick(tick, this.view.timeline.timeSignature, this.cameraNow().ticksPerPx, force ?? this.snapping);
+  }
+
+  /** Where `offsetX`, `offsetY` in the canvas is in the arrangement. */
+  pointAt(offsetX: number, offsetY: number): ArrangementPoint {
+    const area = arrangementArea(this.size);
+    const camera = this.cameraNow();
+    const x = offsetX - area.x;
+    const y = offsetY - area.y;
+    const inside = x >= 0 && y >= 0 && x <= area.width && y <= area.height;
+    const row = Math.floor((y + camera.scrollY) / camera.trackHeight);
+    return {
+      x,
+      y,
+      inside,
+      tick: Math.max(0, xToTick(camera, x)),
+      trackId: inside ? this.view.trackOrder[row] : undefined,
+    };
+  }
+
+  /** Where the main button's presses in the arrangement go. */
+  setInput(input: ArrangementInput | undefined): void {
+    this.input = input;
   }
 
   /** Where the view is now. */
@@ -287,6 +341,7 @@ export class Timeline implements Painter {
         playheadTick: this.playheadTick,
         loop: this.loop,
         status: this.status,
+        marks: this.input?.marks() ?? [],
       },
       (text, font) => this.atlas.get(text, font),
       this.frame,
@@ -377,7 +432,7 @@ export class Timeline implements Painter {
 
   // -------------------------------------------------------------------------- input
 
-  /** Listens to the canvas for pan, zoom, playhead placement and the loop. */
+  /** Listens to the canvas for pan, zoom, playhead placement, the loop and the clip editor. */
   attach(canvas: HTMLCanvasElement): void {
     this.canvas = canvas;
     canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
@@ -422,22 +477,29 @@ export class Timeline implements Painter {
     if (e.button === 1) {
       e.preventDefault();
       this.drag = { pointerId: e.pointerId, kind: 'pan', x: e.offsetX, y: e.offsetY };
-    } else if (e.button === 0) {
+    } else if (e.button !== 0) {
+      return;
+    } else {
       const at = { x: e.offsetX, y: e.offsetY };
       const gesture = RulerGesture.begin(this.rulerContext(), this.rulerPointer(at, e.shiftKey));
-      if (gesture === undefined) return;
-      this.drag = {
-        pointerId: e.pointerId,
-        kind: 'ruler',
-        gesture,
-        pointer: new DragPointer(at),
-        shift: e.shiftKey,
-        edge: { x: 0, y: 0 },
-        lockAsked: false,
-        pushedAt: performance.now(),
-      };
-    } else {
-      return;
+      if (gesture !== undefined) {
+        this.drag = {
+          pointerId: e.pointerId,
+          kind: 'ruler',
+          gesture,
+          pointer: new DragPointer(at),
+          shift: e.shiftKey,
+          edge: { x: 0, y: 0 },
+          lockAsked: false,
+          pushedAt: performance.now(),
+        };
+      } else if (this.input !== undefined && this.pointAt(e.offsetX, e.offsetY).inside) {
+        const point = this.pointAt(e.offsetX, e.offsetY);
+        if (!this.input.down(point.x, point.y, mods(e))) return;
+        this.drag = { pointerId: e.pointerId, kind: 'input', x: e.offsetX, y: e.offsetY };
+      } else {
+        return;
+      }
     }
     canvas.setPointerCapture(e.pointerId);
   }
@@ -445,10 +507,16 @@ export class Timeline implements Painter {
   private pointerMove(e: PointerEvent, canvas: HTMLCanvasElement): void {
     const drag = this.drag;
     if (drag === undefined) {
-      canvas.style.cursor = RulerGesture.hover(this.rulerContext(), this.rulerPointer({ x: e.offsetX, y: e.offsetY }));
+      this.hover(e);
       return;
     }
     if (drag.pointerId !== e.pointerId) return;
+    if (drag.kind === 'input') {
+      const at = this.pointAt(e.offsetX, e.offsetY);
+      this.input?.move(at.x, at.y, mods(e));
+      this.hover(e);
+      return;
+    }
     if (drag.kind === 'pan') {
       this.camera = pan(this.cameraNow(), e.offsetX - drag.x, e.offsetY - drag.y, this.bounds());
       drag.x = e.offsetX;
@@ -478,8 +546,34 @@ export class Timeline implements Painter {
     if (drag.kind === 'ruler' && !cancelled) {
       const at = drag.pointer.moved(e, locked);
       this.apply(drag.gesture.end(this.rulerPointer(at, e.shiftKey)));
+    } else if (drag.kind === 'input') {
+      if (cancelled) {
+        this.input?.cancel();
+      } else {
+        const at = this.pointAt(e.offsetX, e.offsetY);
+        this.input?.up(at.x, at.y, mods(e));
+      }
     }
     if (locked) document.exitPointerLock();
+    if (!cancelled) this.hover(e);
+  }
+
+  /** The cursor shows what a press would do here: on the ruler, its own; in the arrangement, the clip editor's. */
+  private hover(e: PointerEvent): void {
+    const canvas = this.canvas;
+    if (canvas === undefined) return;
+    const ruler =
+      this.drag === undefined
+        ? RulerGesture.hover(this.rulerContext(), this.rulerPointer({ x: e.offsetX, y: e.offsetY }))
+        : '';
+    const at = this.pointAt(e.offsetX, e.offsetY);
+    const cursor =
+      ruler !== ''
+        ? ruler
+        : this.input !== undefined && (at.inside || this.drag?.kind === 'input')
+          ? this.input.cursorAt(at.x, at.y)
+          : 'default';
+    if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
 
   /** Each frame: a drag held at an edge of the screen goes on that way. */
@@ -521,6 +615,10 @@ export class Timeline implements Painter {
       this.options.onLoop?.(effect.range);
     }
   }
+}
+
+function mods(e: PointerEvent): { shift: boolean; alt: boolean } {
+  return { shift: e.shiftKey, alt: e.altKey };
 }
 
 /** The part of the screen windows can use, in the screen's pixels, as the pointer's `screenX` and `screenY` are. */

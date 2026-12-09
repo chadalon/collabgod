@@ -920,7 +920,9 @@ namespace collabgod
                 { "E5", { R::lock }, "tracktion::engine::AudioScratchBuffer::BufferList::get" },
                 // GCC inlines BufferList::get into the constructor that calls it (#174).
                 { "E5", { R::lock }, "tracktion::engine::AudioScratchBuffer::AudioScratchBuffer" },
-                { "E6", { R::lock, R::wait }, "juce::ReadWriteLock::", "AudioFileCache" },
+                // exitRead also shrinks its list of reader threads after several have read at once,
+                // which allocates a smaller copy and frees the old one.
+                { "E6", { R::lock, R::wait, R::allocate, R::free }, "juce::ReadWriteLock::", "AudioFileCache" },
                 // exitRead's signal, which GCC keeps a function of its own (#174).
                 { "E6", { R::lock }, "juce::WaitableEvent::signal", "juce::ReadWriteLock::exitRead" },
                 { "E7", { R::lock }, "tracktion::engine::WaveNodeRealTime::processSection", nullptr, "__atomic_" },
