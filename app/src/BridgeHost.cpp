@@ -499,7 +499,8 @@ namespace collabgod
         template<typename Command>
         EngineProjection::ClipValues valuesOf (const Command& c)
         {
-            return { c.id, c.trackId, c.start, c.length, c.offset, c.gainDb, c.fadeIn, c.fadeOut };
+            return { c.id,     c.trackId, c.start,   c.length,      c.offset,
+                     c.gainDb, c.fadeIn,  c.fadeOut, c.fadeInCurve, c.fadeOutCurve };
         }
 
         bridge::Timings toBridge (const EngineProjection::Timing& t)
@@ -592,6 +593,8 @@ namespace collabgod
                 c.gainDb = v.gainDb;
                 c.fadeIn = v.fadeIn;
                 c.fadeOut = v.fadeOut;
+                c.fadeInCurve = v.fadeInCurve;
+                c.fadeOutCurve = v.fadeOutCurve;
                 c.sampleHash = clip.sampleHash;
                 c.file = clip.file;
                 c.playable = clip.playable;

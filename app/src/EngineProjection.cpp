@@ -16,6 +16,9 @@ namespace collabgod
     const juce::Identifier EngineProjection::modelIdProperty ("collabgodId");
     const juce::Identifier EngineProjection::sampleHashProperty ("collabgodSampleHash");
     const juce::Identifier EngineProjection::fileProperty ("collabgodFile");
+    // The names cmake/TracktionPatches.cmake's patch to createFadeNodeForClip reads.
+    const juce::Identifier EngineProjection::fadeInPowerProperty ("collabgodFadeInPower");
+    const juce::Identifier EngineProjection::fadeOutPowerProperty ("collabgodFadeOutPower");
 
     namespace
     {
@@ -148,6 +151,9 @@ namespace collabgod
             self->refuse ("clip " + v.id + ": fades must be 0 or more");
         if (v.fadeIn + v.fadeOut > v.length + 1e-9)
             self->refuse ("clip " + v.id + ": fades are longer than the clip");
+        if (! finite (v.fadeInCurve) || ! finite (v.fadeOutCurve) || v.fadeInCurve < -1.0 || v.fadeInCurve > 1.0
+            || v.fadeOutCurve < -1.0 || v.fadeOutCurve > 1.0)
+            self->refuse ("clip " + v.id + ": fade curves must be -1 to 1");
     }
 
     te::AudioTrack* EngineProjection::findTrack (const juce::String& id) const
@@ -389,6 +395,19 @@ namespace collabgod
         clip.setFadeOut (te::TimeDuration());
         clip.setFadeIn (te::TimeDuration::fromSeconds (v.fadeIn));
         clip.setFadeOut (te::TimeDuration::fromSeconds (v.fadeOut));
+        setFadePower (clip, fadeInPowerProperty, v.fadeInCurve);
+        setFadePower (clip, fadeOutPowerProperty, v.fadeOutCurve);
+    }
+
+    void EngineProjection::setFadePower (te::WaveAudioClip& clip, const juce::Identifier& property, double curve)
+    {
+        // Tracktion rebuilds its graph for a change to a property it knows; this one is the
+        // patch's, so the graph is rebuilt here, at the end of the batch (rebuildGraph).
+        const auto power = fadePower (curve);
+        if (juce::exactlyEqual (static_cast<double> (clip.state.getProperty (property, 1.0)), power))
+            return;
+        clip.state.setProperty (property, power, nullptr);
+        clip.edit.restartPlayback();
     }
 
     //==============================================================================
@@ -488,6 +507,9 @@ namespace collabgod
             clip.setFadeOut (te::TimeDuration());
             clip.setFadeIn (te::TimeDuration::fromSeconds (ownFadeIn));
             clip.setFadeOut (te::TimeDuration::fromSeconds (fadeSeconds));
+            // Its fade in keeps its curve; the edit's fade out is a straight line, as the new
+            // copy's fade in is, so the two add up to the same level all the way through.
+            setFadePower (clip, fadeOutPowerProperty, 0.0);
             handoff = cut - fadeSeconds;
             silentFrom = cut;
         }
@@ -508,10 +530,13 @@ namespace collabgod
 
         // The rest starts at `from` and fades in there, never wherever the new graph happens to
         // begin, which came in mid-waveform (found by --edit-check). Its own fades still hold:
-        // inside its fade in, it fades in over what is left of that; inside its fade out, it is
-        // turned down to where its fade out has got to and fades out along the same line. With
-        // almost nothing left, it stays silent until the playhead is past.
+        // inside its fade in, it fades in over what is left of that, along its own curve; inside
+        // its fade out, it is turned down to where its fade out has got to and fades out along
+        // the same curve, which is exact: any part of a fade's curve is the same curve, scaled
+        // (fadeGain). The edit's own fade in is a straight line. With almost nothing left, it
+        // stays silent until the playhead is past.
         ClipValues entering = v;
+        entering.fadeInCurve = 0.0;
         entering.start = from;
         entering.offset = v.offset + (from - v.start);
         const auto left = end - from;
@@ -527,16 +552,19 @@ namespace collabgod
             // In its fade out: in over fadeIn, then out along its own line from `from` to its end.
             entering.fadeIn = std::min (fadeSeconds, left / 2.0);
             entering.fadeOut = left - entering.fadeIn;
-            const auto level = entering.fadeOut / v.fadeOut;
+            const auto level = fadeGain (v.fadeOutCurve, entering.fadeOut / v.fadeOut);
             entering.gainDb = level > 0.0 ? std::max (minGainDb, v.gainDb + 20.0 * std::log10 (level)) : minGainDb;
         }
         else if (left < 2.0 * fadeSeconds)
         {
             entering.fadeIn = entering.fadeOut = left / 2.0;
+            entering.fadeOutCurve = 0.0;
         }
         else
         {
             entering.fadeIn = std::max (fadeSeconds, v.start + v.fadeIn - from);
+            if (entering.fadeIn > fadeSeconds)
+                entering.fadeInCurve = v.fadeInCurve;
             entering.fadeOut = std::min (v.fadeOut, left - entering.fadeIn);
         }
         write (clip, entering);
@@ -731,6 +759,10 @@ namespace collabgod
                     c.values.gainDb = wave->getGainDB();
                     c.values.fadeIn = wave->getFadeIn().inSeconds();
                     c.values.fadeOut = wave->getFadeOut().inSeconds();
+                    c.values.fadeInCurve =
+                        fadeCurveOf (static_cast<double> (wave->state.getProperty (fadeInPowerProperty, 1.0)));
+                    c.values.fadeOutCurve =
+                        fadeCurveOf (static_cast<double> (wave->state.getProperty (fadeOutPowerProperty, 1.0)));
                 }
                 c.values.trackId = trackId;
                 c.sampleHash = clip->state[sampleHashProperty].toString();

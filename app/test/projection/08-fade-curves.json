@@ -1,0 +1,260 @@
+{
+  "description": "Fade curves (#198): a clip with each extreme of each fade (c1 bowed up in, down out; c2 the other way), and one whose curves a clipSet changes. `levels` say how far the fades let each clip through at times on the timeline, by the formula in fadeGain (@collabgod/session): the page's tests hold the reference engine to them, and the app's --projection-test renders these clips through Tracktion and holds what it plays to them",
+  "commands": [
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t1",
+        "after": ""
+      }
+    },
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t2",
+        "after": "t1"
+      }
+    },
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t3",
+        "after": "t2"
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c1",
+        "trackId": "t1",
+        "start": 0.5,
+        "length": 1,
+        "offset": 0,
+        "gainDb": 0,
+        "fadeIn": 0.4,
+        "fadeOut": 0.4,
+        "fadeInCurve": 1,
+        "fadeOutCurve": -1,
+        "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "file": "${samples}/a.wav"
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c2",
+        "trackId": "t2",
+        "start": 2,
+        "length": 1,
+        "offset": 0,
+        "gainDb": 0,
+        "fadeIn": 0.4,
+        "fadeOut": 0.4,
+        "fadeInCurve": -1,
+        "fadeOutCurve": 1,
+        "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "file": "${samples}/b.wav"
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c3",
+        "trackId": "t3",
+        "start": 3.5,
+        "length": 1,
+        "offset": 0,
+        "gainDb": 0,
+        "fadeIn": 0.4,
+        "fadeOut": 0.4,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
+        "sampleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "file": "${samples}/c.wav"
+      }
+    },
+    {
+      "type": "clipSet",
+      "args": {
+        "id": "c3",
+        "trackId": "t3",
+        "start": 3.5,
+        "length": 1,
+        "offset": 0,
+        "gainDb": 0,
+        "fadeIn": 0.4,
+        "fadeOut": 0.4,
+        "fadeInCurve": 0.5,
+        "fadeOutCurve": -0.5
+      }
+    }
+  ],
+  "readback": {
+    "tracks": [
+      {
+        "id": "t1",
+        "clips": [
+          {
+            "id": "c1",
+            "trackId": "t1",
+            "start": 0.5,
+            "length": 1,
+            "offset": 0,
+            "gainDb": 0,
+            "fadeIn": 0.4,
+            "fadeOut": 0.4,
+            "fadeInCurve": 1,
+            "fadeOutCurve": -1,
+            "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "file": "${samples}/a.wav"
+          }
+        ]
+      },
+      {
+        "id": "t2",
+        "clips": [
+          {
+            "id": "c2",
+            "trackId": "t2",
+            "start": 2,
+            "length": 1,
+            "offset": 0,
+            "gainDb": 0,
+            "fadeIn": 0.4,
+            "fadeOut": 0.4,
+            "fadeInCurve": -1,
+            "fadeOutCurve": 1,
+            "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "file": "${samples}/b.wav"
+          }
+        ]
+      },
+      {
+        "id": "t3",
+        "clips": [
+          {
+            "id": "c3",
+            "trackId": "t3",
+            "start": 3.5,
+            "length": 1,
+            "offset": 0,
+            "gainDb": 0,
+            "fadeIn": 0.4,
+            "fadeOut": 0.4,
+            "fadeInCurve": 0.5,
+            "fadeOutCurve": -0.5,
+            "sampleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "file": "${samples}/c.wav"
+          }
+        ]
+      }
+    ]
+  },
+  "levels": [
+    {
+      "clip": "c1",
+      "at": 0.6,
+      "level": 0.8408964152537145
+    },
+    {
+      "clip": "c1",
+      "at": 0.7,
+      "level": 0.9170040432046712
+    },
+    {
+      "clip": "c1",
+      "at": 0.8,
+      "level": 0.9646786299603094
+    },
+    {
+      "clip": "c1",
+      "at": 1.0,
+      "level": 1.0
+    },
+    {
+      "clip": "c1",
+      "at": 1.2,
+      "level": 0.1001129150390625
+    },
+    {
+      "clip": "c1",
+      "at": 1.3,
+      "level": 0.00390625
+    },
+    {
+      "clip": "c1",
+      "at": 1.4,
+      "level": 1.52587890625e-5
+    },
+    {
+      "clip": "c2",
+      "at": 2.1,
+      "level": 1.52587890625e-5
+    },
+    {
+      "clip": "c2",
+      "at": 2.2,
+      "level": 0.00390625
+    },
+    {
+      "clip": "c2",
+      "at": 2.3,
+      "level": 0.1001129150390625
+    },
+    {
+      "clip": "c2",
+      "at": 2.5,
+      "level": 1.0
+    },
+    {
+      "clip": "c2",
+      "at": 2.7,
+      "level": 0.9646786299603094
+    },
+    {
+      "clip": "c2",
+      "at": 2.8,
+      "level": 0.9170040432046712
+    },
+    {
+      "clip": "c2",
+      "at": 2.9,
+      "level": 0.8408964152537145
+    },
+    {
+      "clip": "c3",
+      "at": 3.6,
+      "level": 0.6125473265360659
+    },
+    {
+      "clip": "c3",
+      "at": 3.7,
+      "level": 0.7826540273556802
+    },
+    {
+      "clip": "c3",
+      "at": 3.8,
+      "level": 0.9032905901002177
+    },
+    {
+      "clip": "c3",
+      "at": 4.0,
+      "level": 1.0
+    },
+    {
+      "clip": "c3",
+      "at": 4.2,
+      "level": 0.4432205501195182
+    },
+    {
+      "clip": "c3",
+      "at": 4.3,
+      "level": 0.14078571632817444
+    },
+    {
+      "clip": "c3",
+      "at": 4.4,
+      "level": 0.019820617922037206
+    }
+  ]
+}

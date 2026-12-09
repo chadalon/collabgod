@@ -22,6 +22,8 @@
           "gainDb": 0,
           "fadeIn": 0,
           "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
           "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
           "file": "${samples}/c.wav"
         }
@@ -38,7 +40,9 @@
           "offset": 0.125,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -53,7 +57,9 @@
           "offset": 0.125,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -69,6 +75,8 @@
           "gainDb": 0,
           "fadeIn": 0,
           "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
           "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
           "file": "${samples}/b.wav"
         }
@@ -85,7 +93,9 @@
           "offset": 0.125,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       },
       {
@@ -98,7 +108,9 @@
           "offset": 0.25,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -113,7 +125,9 @@
           "offset": 0.125,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       },
       {
@@ -126,7 +140,9 @@
           "offset": 0.25,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -141,7 +157,9 @@
           "offset": 0.125,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       },
       {
@@ -154,7 +172,9 @@
           "offset": 0.25,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -169,7 +189,9 @@
           "offset": 0.25,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -193,6 +215,8 @@
           "gainDb": 0,
           "fadeIn": 0,
           "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
           "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
           "file": "${samples}/b.wav"
         }
@@ -207,7 +231,9 @@
           "offset": 0.25,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -230,7 +256,9 @@
           "offset": 1.8647321428571428,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -245,7 +273,9 @@
           "offset": 1.8647321428571428,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -261,6 +291,8 @@
           "gainDb": 0,
           "fadeIn": 0,
           "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
           "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
           "file": "${samples}/a.wav"
         }
@@ -286,7 +318,9 @@
           "offset": 0.125,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -302,6 +336,8 @@
           "gainDb": 0,
           "fadeIn": 0,
           "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
           "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
           "file": "${samples}/a.wav"
         }
@@ -318,96 +354,9 @@
           "offset": 0.125,
           "gainDb": 0,
           "fadeIn": 0.24096385542168675,
-          "fadeOut": 0.1769578313253012
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c25",
-          "trackId": "t1",
-          "start": 11.977409638554217,
-          "length": 2.6558734939759034,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
-          "file": "${samples}/b.wav"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t1",
-          "start": 11.977409638554217,
-          "length": 0.7996987951807228,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c27",
-          "trackId": "t20",
-          "start": 14.833584337349398,
-          "length": 1.6114457831325302,
-          "offset": 0,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
-          "file": "${samples}/b.wav"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c28",
-          "trackId": "t20",
-          "start": 13.063253012048193,
-          "length": 1.6731927710843373,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
-          "file": "${samples}/b.wav"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c27",
-          "trackId": "t20",
-          "start": 14.833584337349398,
-          "length": 0.3501506024096386,
-          "offset": 0,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipRemove",
-        "args": {
-          "id": "c28"
+          "fadeOut": 0.1769578313253012,
+          "fadeInCurve": 0.75,
+          "fadeOutCurve": 1
         }
       }
     ],
@@ -421,25 +370,19 @@
           "length": 3.1875,
           "offset": 0.125,
           "gainDb": 0,
-          "fadeIn": 0.05271084337349398,
-          "fadeOut": 0.5730421686746988
+          "fadeIn": 0.37801204819277107,
+          "fadeOut": 0.22590361445783133,
+          "fadeInCurve": -0.5,
+          "fadeOutCurve": 1
         }
       }
     ],
     [
       {
-        "type": "trackAdd",
+        "type": "trackMove",
         "args": {
-          "id": "t32",
-          "after": "t1"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipRemove",
-        "args": {
-          "id": "c13"
+          "id": "t1",
+          "after": ""
         }
       }
     ],
@@ -447,16 +390,267 @@
       {
         "type": "clipAdd",
         "args": {
-          "id": "c34",
-          "trackId": "t32",
-          "start": 2.065512048192771,
-          "length": 1.707078313253012,
+          "id": "c27",
+          "trackId": "t1",
+          "start": 2.319277108433735,
+          "length": 1.0052710843373494,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+          "file": "${samples}/b.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c28",
+          "trackId": "t1",
+          "start": 9.155873493975903,
+          "length": 1.6393072289156627,
           "offset": 0.25,
           "gainDb": 0,
           "fadeIn": 0,
           "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
           "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
           "file": "${samples}/c.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c18",
+          "trackId": "t1",
+          "start": 8.766566265060241,
+          "length": 1,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c30",
+          "trackId": "t1",
+          "start": 13.379518072289157,
+          "length": 0.10316265060240964,
+          "offset": 2.411418889845095,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+          "file": "${samples}/b.wav"
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t1",
+          "start": 12.832831325301205,
+          "length": 0.5466867469879518,
+          "offset": 1.8647321428571428,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipRemove",
+        "args": {
+          "id": "c30"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t1",
+          "start": 13.3140625,
+          "length": 0.5671875,
+          "offset": 1.8647321428571428,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c18",
+          "trackId": "t1",
+          "start": 9.0953125,
+          "length": 1.0375,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c23",
+          "trackId": "t1",
+          "start": 14.80859375,
+          "length": 3.30703125,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0.3921875,
+          "fadeOut": 0.234375,
+          "fadeInCurve": -0.5,
+          "fadeOutCurve": 1
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c27",
+          "trackId": "t1",
+          "start": 2.40625,
+          "length": 1.04296875,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c28",
+          "trackId": "t1",
+          "start": 9.49921875,
+          "length": 1.70078125,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t1",
+          "start": 5.950418994413408,
+          "length": 0.2534916201117318,
+          "offset": 1.8647321428571428,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c18",
+          "trackId": "t1",
+          "start": 4.064944134078212,
+          "length": 0.46368715083798884,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c23",
+          "trackId": "t1",
+          "start": 6.618365921787709,
+          "length": 1.4780027932960893,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0.17527932960893855,
+          "fadeOut": 0.10474860335195531,
+          "fadeInCurve": -0.5,
+          "fadeOutCurve": 1
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c27",
+          "trackId": "t1",
+          "start": 1.0754189944134078,
+          "length": 0.4661312849162011,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c28",
+          "trackId": "t1",
+          "start": 4.245460893854749,
+          "length": 0.7601256983240223,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t20",
+          "start": 3.956354748603352,
+          "length": 0.2534916201117318,
+          "offset": 1.8647321428571428,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -473,1270 +667,16 @@
       {
         "type": "clipSet",
         "args": {
-          "id": "c23",
-          "trackId": "t1",
-          "start": 14.273343373493976,
-          "length": 3.1875,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.3019578313253012,
-          "fadeOut": 0.30120481927710846
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
           "id": "c27",
-          "trackId": "t20",
-          "start": 14.833584337349398,
-          "length": 0.10015060240963855,
-          "offset": 0,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackRemove",
-        "args": {
-          "id": "t20"
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackAdd",
-        "args": {
-          "id": "t44",
-          "after": "t32"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c18",
           "trackId": "t1",
-          "start": 8.766566265060241,
-          "length": 2.5640060240963853,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.24849397590361447,
-          "fadeOut": 0.17771084337349397
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t1",
-          "start": 11.977409638554217,
-          "length": 0.10015060240963855,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 2.667921686746988,
-          "length": 1.1355421686746987,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
-          "file": "${samples}/a.wav"
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackMove",
-        "args": {
-          "id": "t44",
-          "after": "t1"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c34",
-          "trackId": "t36",
-          "start": 10.474397590361447,
-          "length": 1.707078313253012,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c18",
-          "trackId": "t1",
-          "start": 4.409848484848485,
-          "length": 1.2897727272727273,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.125,
-          "fadeOut": 0.0893939393939394
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c23",
-          "trackId": "t1",
-          "start": 7.179924242424242,
-          "length": 1.603409090909091,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.1518939393939394,
-          "fadeOut": 0.15151515151515152
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t1",
-          "start": 6.025,
-          "length": 0.05037878787878788,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 1.3420454545454545,
-          "length": 0.5712121212121212,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c34",
-          "trackId": "t36",
-          "start": 5.268939393939394,
-          "length": 0.8587121212121213,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c53",
-          "trackId": "t1",
-          "start": 8.572727272727272,
-          "length": 0.2106060606060606,
-          "offset": 1.5178030303030303,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0.15151515151515152,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
-          "file": "${samples}/a.wav"
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c23",
-          "trackId": "t1",
-          "start": 7.179924242424242,
-          "length": 1.3928030303030303,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.1518939393939394,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c18",
-          "trackId": "t1",
-          "start": 1.371590909090909,
-          "length": 1.2897727272727273,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.125,
-          "fadeOut": 0.0893939393939394
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackAdd",
-        "args": {
-          "id": "t55",
-          "after": ""
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c18",
-          "trackId": "t1",
-          "start": 1.2858664772727273,
-          "length": 1.2091619318181819,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.1171875,
-          "fadeOut": 0.08380681818181818
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c23",
-          "trackId": "t1",
-          "start": 6.7311789772727275,
-          "length": 1.3057528409090908,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.14240056818181818,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t1",
-          "start": 5.6484375,
-          "length": 0.04723011363636364,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c53",
-          "trackId": "t1",
-          "start": 8.036931818181818,
-          "length": 0.19744318181818182,
-          "offset": 1.5178030303030303,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0.14204545454545456
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 1.2581676136363635,
-          "length": 0.5355113636363636,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c34",
-          "trackId": "t36",
-          "start": 4.939630681818182,
-          "length": 0.8050426136363636,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackRemove",
-        "args": {
-          "id": "t36"
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackAdd",
-        "args": {
-          "id": "t59",
-          "after": "t32"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c18",
-          "trackId": "t1",
-          "start": 1.9017857142857142,
-          "length": 1.7883403361344539,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.17331932773109243,
-          "fadeOut": 0.12394957983193278
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c23",
-          "trackId": "t1",
-          "start": 9.955357142857142,
-          "length": 1.9311974789915967,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.210609243697479,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t1",
-          "start": 8.353991596638656,
-          "length": 0.06985294117647059,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c53",
-          "trackId": "t1",
-          "start": 11.88655462184874,
-          "length": 0.2920168067226891,
-          "offset": 1.5178030303030303,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0.21008403361344538
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 1.8608193277310925,
-          "length": 0.792016806722689,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackAdd",
-        "args": {
-          "id": "t62",
-          "after": ""
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackAdd",
-        "args": {
-          "id": "t63",
-          "after": ""
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c18",
-          "trackId": "t62",
-          "start": 1.388655462184874,
-          "length": 1.7883403361344539,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.17331932773109243,
-          "fadeOut": 0.12394957983193278
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 5.572478991596639,
-          "length": 0.06985294117647059,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 4.1187888198757765,
-          "length": 0.051630434782608696,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c18",
-          "trackId": "t62",
-          "start": 1.0263975155279503,
-          "length": 1.3218167701863355,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.1281055900621118,
-          "fadeOut": 0.09161490683229814
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c23",
-          "trackId": "t1",
-          "start": 7.358307453416149,
-          "length": 1.4274068322981366,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.15566770186335405,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c53",
-          "trackId": "t1",
-          "start": 8.785714285714286,
-          "length": 0.21583850931677018,
-          "offset": 1.5178030303030303,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0.15527950310559005
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 1.375388198757764,
-          "length": 0.5854037267080745,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackAdd",
-        "args": {
-          "id": "t67",
-          "after": "t63"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 4.1187888198757765,
-          "length": 0.051630434782608696,
-          "offset": 0.25,
-          "gainDb": -2,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c23",
-          "trackId": "t32",
-          "start": 7.607531055900621,
-          "length": 1.4274068322981366,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.15566770186335405,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 1.375388198757764,
-          "length": 0.5854037267080745,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.27251552795031053,
-          "fadeOut": 0.23408385093167702
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackAdd",
-        "args": {
-          "id": "t72",
-          "after": "t1"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipRemove",
-        "args": {
-          "id": "c18"
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackMove",
-        "args": {
-          "id": "t1",
-          "after": "t62"
-        }
-      },
-      {
-        "type": "trackMove",
-        "args": {
-          "id": "t72",
-          "after": "t1"
-        }
-      },
-      {
-        "type": "trackMove",
-        "args": {
-          "id": "t44",
-          "after": "t72"
-        }
-      },
-      {
-        "type": "trackMove",
-        "args": {
-          "id": "t32",
-          "after": "t44"
-        }
-      },
-      {
-        "type": "trackMove",
-        "args": {
-          "id": "t59",
-          "after": "t32"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 6.907552083333333,
-          "length": 0.08658854166666667,
-          "offset": 0.25,
-          "gainDb": -2,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c53",
-          "trackId": "t1",
-          "start": 14.734375,
-          "length": 0.3619791666666667,
-          "offset": 1.5178030303030303,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0.2604166666666667
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 2.306640625,
-          "length": 0.9817708333333334,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.45703125,
-          "fadeOut": 0.392578125
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c23",
-          "trackId": "t32",
-          "start": 12.758463541666666,
-          "length": 2.3938802083333335,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.2610677083333333,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c76",
-          "trackId": "t1",
-          "start": 14.985026041666666,
-          "length": 0.111328125,
-          "offset": 1.768454071969697,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0.111328125,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
-          "file": "${samples}/a.wav"
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c53",
-          "trackId": "t1",
-          "start": 14.734375,
-          "length": 0.2506510416666667,
-          "offset": 1.5178030303030303,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c77",
-          "trackId": "t44",
-          "start": 1.2513020833333333,
-          "length": 1.400390625,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
-          "file": "${samples}/a.wav"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 10.52579365079365,
-          "length": 0.13194444444444445,
-          "offset": 0.25,
-          "gainDb": -2,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c53",
-          "trackId": "t1",
-          "start": 22.452380952380953,
-          "length": 0.3819444444444444,
-          "offset": 1.5178030303030303,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c76",
-          "trackId": "t1",
-          "start": 22.834325396825395,
-          "length": 0.16964285714285715,
-          "offset": 1.768454071969697,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0.16964285714285715
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 3.5148809523809526,
-          "length": 1.496031746031746,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.6964285714285714,
-          "fadeOut": 0.5982142857142857
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c77",
-          "trackId": "t44",
-          "start": 1.9067460317460319,
-          "length": 2.1339285714285716,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c23",
-          "trackId": "t32",
-          "start": 19.441468253968253,
-          "length": 3.6478174603174605,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.3978174603174603,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackRemove",
-        "args": {
-          "id": "t72"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c76",
-          "trackId": "t1",
-          "start": 22.834325396825395,
-          "length": 0.16964285714285715,
-          "offset": 1.768454071969697,
-          "gainDb": 3,
-          "fadeIn": 0,
-          "fadeOut": 0.16964285714285715
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackRemove",
-        "args": {
-          "id": "t59"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c23",
-          "trackId": "t32",
-          "start": 19.441468253968253,
-          "length": 3.6478174603174605,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.2628968253968254,
-          "fadeOut": 0.6339285714285714
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackRemove",
-        "args": {
-          "id": "t32"
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackAdd",
-        "args": {
-          "id": "t86",
-          "after": "t67"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c87",
-          "trackId": "t44",
-          "start": 2.1607142857142856,
-          "length": 1.8799603174603174,
-          "offset": 0.37896825396825395,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
-          "file": "${samples}/a.wav"
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c77",
-          "trackId": "t44",
-          "start": 1.9067460317460319,
-          "length": 0.25396825396825395,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackAdd",
-        "args": {
-          "id": "t88",
-          "after": "t44"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c76",
-          "trackId": "t1",
-          "start": 22.834325396825395,
-          "length": 0.1498015873015873,
-          "offset": 1.768454071969697,
-          "gainDb": 3,
-          "fadeIn": 0,
-          "fadeOut": 0.1498015873015873
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipRemove",
-        "args": {
-          "id": "c76"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 5.667735042735043,
-          "length": 0.07104700854700854,
-          "offset": 0.25,
-          "gainDb": -2,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c53",
-          "trackId": "t1",
-          "start": 12.08974358974359,
-          "length": 0.20566239316239315,
-          "offset": 1.5178030303030303,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 1.892628205128205,
-          "length": 0.8055555555555556,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.375,
-          "fadeOut": 0.32211538461538464
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c77",
-          "trackId": "t44",
-          "start": 1.0267094017094016,
-          "length": 0.13675213675213677,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c87",
-          "trackId": "t44",
-          "start": 1.1634615384615385,
-          "length": 1.0122863247863247,
-          "offset": 0.37896825396825395,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 10.52579365079365,
-          "length": 0.13194444444444445,
-          "offset": 0.25,
-          "gainDb": -2,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c53",
-          "trackId": "t1",
-          "start": 22.452380952380953,
-          "length": 0.3819444444444444,
-          "offset": 1.5178030303030303,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 3.5148809523809526,
-          "length": 1.496031746031746,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.6964285714285714,
-          "fadeOut": 0.5982142857142857
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c77",
-          "trackId": "t44",
-          "start": 1.9067460317460319,
-          "length": 0.25396825396825395,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c87",
-          "trackId": "t44",
-          "start": 2.1607142857142856,
-          "length": 1.8799603174603174,
-          "offset": 0.37896825396825395,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipRemove",
-        "args": {
-          "id": "c53"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 7.535511363636363,
-          "length": 0.09446022727272728,
-          "offset": 0.25,
-          "gainDb": -2,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 2.516335227272727,
-          "length": 1.0710227272727273,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.49857954545454547,
-          "fadeOut": 0.42826704545454547
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c77",
-          "trackId": "t44",
-          "start": 1.3650568181818181,
-          "length": 0.18181818181818182,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c87",
-          "trackId": "t44",
-          "start": 1.546875,
-          "length": 1.3458806818181819,
-          "offset": 0.37896825396825395,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c87",
-          "trackId": "t44",
-          "start": 1.546875,
-          "length": 1.3458806818181819,
-          "offset": 0.37896825396825395,
-          "gainDb": -14,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c77",
-          "trackId": "t44",
-          "start": 1.3650568181818181,
-          "length": 0.8998579545454546,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c101",
-          "trackId": "t1",
-          "start": 14.160511363636363,
-          "length": 1.4360795454545454,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
-          "file": "${samples}/c.wav"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c102",
-          "trackId": "t44",
-          "start": 10.087357954545455,
-          "length": 0.9424715909090909,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
-          "file": "${samples}/c.wav"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c104",
-          "trackId": "t1",
-          "start": 0.6747159090909091,
-          "length": 0.7961647727272727,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
-          "file": "${samples}/a.wav"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c102",
-          "trackId": "t44",
-          "start": 10.087357954545455,
-          "length": 0.9424715909090909,
-          "offset": 0.125,
-          "gainDb": -3,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c107",
-          "trackId": "t44",
-          "start": 2.231534090909091,
-          "length": 0.033380681818181816,
-          "offset": 0.9914772727272727,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
-          "file": "${samples}/a.wav"
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c77",
-          "trackId": "t44",
-          "start": 1.3650568181818181,
-          "length": 0.8664772727272727,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c108",
-          "trackId": "t55",
-          "start": 7.386363636363637,
-          "length": 1.4467329545454546,
+          "start": 6.4458798882681565,
+          "length": 0.4661312849162011,
           "offset": 0,
           "gainDb": 0,
           "fadeIn": 0,
           "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
-          "file": "${samples}/c.wav"
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -1744,46 +684,42 @@
       {
         "type": "clipAdd",
         "args": {
-          "id": "c109",
-          "trackId": "t67",
-          "start": 2.3842329545454546,
-          "length": 2.688210227272727,
-          "offset": 0.125,
+          "id": "c41",
+          "trackId": "t1",
+          "start": 7.9514664804469275,
+          "length": 0.14490223463687152,
+          "offset": 1.458100558659218,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
-          "file": "${samples}/c.wav"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c110",
-          "trackId": "t55",
-          "start": 8.473011363636363,
-          "length": 0.3600852272727273,
-          "offset": 1.0866477272727273,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
-          "file": "${samples}/c.wav"
+          "fadeOut": 0.10474860335195531,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 1,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
+          "file": "${samples}/a.wav"
         }
       },
       {
         "type": "clipSet",
         "args": {
-          "id": "c108",
-          "trackId": "t55",
-          "start": 7.386363636363637,
-          "length": 1.0866477272727273,
-          "offset": 0,
+          "id": "c23",
+          "trackId": "t1",
+          "start": 6.618365921787709,
+          "length": 1.333100558659218,
+          "offset": 0.125,
           "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
+          "fadeIn": 0.17527932960893855,
+          "fadeOut": 0,
+          "fadeInCurve": -0.5,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackAdd",
+        "args": {
+          "id": "t42",
+          "after": ""
         }
       }
     ],
@@ -1799,14 +735,158 @@
       {
         "type": "clipSet",
         "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 7.535511363636363,
-          "length": 0.09446022727272728,
-          "offset": 0.25,
-          "gainDb": 4,
+          "id": "c13",
+          "trackId": "t20",
+          "start": 3.956354748603352,
+          "length": 0.2534916201117318,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c45",
+          "trackId": "t42",
+          "start": 2.064245810055866,
+          "length": 0.8561452513966481,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
+          "file": "${samples}/c.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c46",
+          "trackId": "t42",
+          "start": 3.241969273743017,
+          "length": 0.33100558659217877,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+          "file": "${samples}/b.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t20",
+          "start": 3.956354748603352,
+          "length": 0.2534916201117318,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.15537709497206703,
+          "fadeOut": 0.0981145251396648,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": 0.75
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c48",
+          "trackId": "t20",
+          "start": 5.1456005586592175,
+          "length": 0.7877094972067039,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
+          "file": "${samples}/c.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c49",
+          "trackId": "t20",
+          "start": 4.19518156424581,
+          "length": 0.014664804469273743,
+          "offset": 2.103558958499601,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0.014664804469273743,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0.75,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+          "file": "${samples}/b.wav"
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t20",
+          "start": 3.956354748603352,
+          "length": 0.2388268156424581,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.23812849162011174,
+          "fadeOut": 0,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c50",
+          "trackId": "t42",
+          "start": 3.5335195530726256,
+          "length": 0.03945530726256983,
+          "offset": 0.4165502793296089,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+          "file": "${samples}/b.wav"
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c46",
+          "trackId": "t42",
+          "start": 3.241969273743017,
+          "length": 0.2915502793296089,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -1814,7 +894,290 @@
       {
         "type": "trackAdd",
         "args": {
-          "id": "t114",
+          "id": "t53",
+          "after": ""
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c54",
+          "trackId": "t20",
+          "start": 4.199022346368715,
+          "length": 0.010824022346368716,
+          "offset": 2.107399740622506,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0.010824022346368716,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0.75,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+          "file": "${samples}/b.wav"
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c49",
+          "trackId": "t20",
+          "start": 4.19518156424581,
+          "length": 0.003840782122905028,
+          "offset": 2.103558958499601,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t42",
+          "start": 2.0994318181818183,
+          "length": 0.8707386363636364,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c46",
+          "trackId": "t42",
+          "start": 3.2972301136363638,
+          "length": 0.29651988636363635,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c50",
+          "trackId": "t42",
+          "start": 3.59375,
+          "length": 0.04012784090909091,
+          "offset": 0.4165502793296089,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t20",
+          "start": 4.023792613636363,
+          "length": 0.24289772727272727,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.2421875,
+          "fadeOut": 0,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c48",
+          "trackId": "t20",
+          "start": 5.233309659090909,
+          "length": 0.8011363636363636,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c49",
+          "trackId": "t20",
+          "start": 4.266690340909091,
+          "length": 0.00390625,
+          "offset": 2.103558958499601,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c54",
+          "trackId": "t20",
+          "start": 4.270596590909091,
+          "length": 0.011008522727272728,
+          "offset": 2.107399740622506,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0.011008522727272728,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0.75
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackRemove",
+        "args": {
+          "id": "t36"
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackAdd",
+        "args": {
+          "id": "t57",
+          "after": "t20"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t42",
+          "start": 3.1050420168067228,
+          "length": 1.2878151260504203,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c46",
+          "trackId": "t42",
+          "start": 4.876575630252101,
+          "length": 0.4385504201680672,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c50",
+          "trackId": "t42",
+          "start": 5.315126050420168,
+          "length": 0.05934873949579832,
+          "offset": 0.4165502793296089,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t20",
+          "start": 5.951155462184874,
+          "length": 0.3592436974789916,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.3581932773109244,
+          "fadeOut": 0,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c48",
+          "trackId": "t20",
+          "start": 7.740021008403361,
+          "length": 1.184873949579832,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c49",
+          "trackId": "t20",
+          "start": 6.3103991596638656,
+          "length": 0.005777310924369748,
+          "offset": 2.103558958499601,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c54",
+          "trackId": "t20",
+          "start": 6.3161764705882355,
+          "length": 0.016281512605042018,
+          "offset": 2.107399740622506,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0.016281512605042018,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0.75
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackAdd",
+        "args": {
+          "id": "t60",
+          "after": ""
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackAdd",
+        "args": {
+          "id": "t61",
           "after": ""
         }
       }
@@ -1823,118 +1186,140 @@
       {
         "type": "clipSet",
         "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 5.920758928571429,
-          "length": 0.07421875,
+          "id": "c13",
+          "trackId": "t60",
+          "start": 1.388655462184874,
+          "length": 0.3592436974789916,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.3581932773109244,
+          "fadeOut": 0,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 5.572478991596639,
+          "length": 1.2878151260504203,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 4.1187888198757765,
+          "length": 0.9518633540372671,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t60",
+          "start": 1.0263975155279503,
+          "length": 0.265527950310559,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.26475155279503104,
+          "fadeOut": 0,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c46",
+          "trackId": "t42",
+          "start": 3.6044254658385095,
+          "length": 0.32414596273291924,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c50",
+          "trackId": "t42",
+          "start": 3.9285714285714284,
+          "length": 0.04386645962732919,
+          "offset": 0.4165502793296089,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c48",
+          "trackId": "t20",
+          "start": 5.720885093167702,
+          "length": 0.8757763975155279,
           "offset": 0.25,
-          "gainDb": 4,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c109",
-          "trackId": "t67",
-          "start": 1.8733258928571428,
-          "length": 2.1121651785714284,
-          "offset": 0.125,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       },
       {
         "type": "clipSet",
         "args": {
-          "id": "c102",
-          "trackId": "t44",
-          "start": 7.92578125,
-          "length": 0.7405133928571429,
-          "offset": 0.125,
-          "gainDb": -3,
+          "id": "c49",
+          "trackId": "t20",
+          "start": 4.664208074534161,
+          "length": 0.004270186335403727,
+          "offset": 2.103558958499601,
+          "gainDb": -22,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       },
       {
         "type": "clipSet",
         "args": {
-          "id": "c107",
-          "trackId": "t44",
-          "start": 1.7533482142857142,
-          "length": 0.026227678571428572,
-          "offset": 0.9914772727272727,
-          "gainDb": 0,
+          "id": "c54",
+          "trackId": "t20",
+          "start": 4.668478260869565,
+          "length": 0.01203416149068323,
+          "offset": 2.107399740622506,
+          "gainDb": -22,
           "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 1.9771205357142858,
-          "length": 0.8415178571428571,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0.39174107142857145,
-          "fadeOut": 0.3364955357142857
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c77",
-          "trackId": "t44",
-          "start": 1.0725446428571428,
-          "length": 0.6808035714285714,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c87",
-          "trackId": "t44",
-          "start": 1.2154017857142858,
-          "length": 1.0574776785714286,
-          "offset": 0.37896825396825395,
-          "gainDb": -14,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c108",
-          "trackId": "t55",
-          "start": 5.803571428571429,
-          "length": 0.8537946428571429,
-          "offset": 0,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c110",
-          "trackId": "t55",
-          "start": 6.657366071428571,
-          "length": 0.28292410714285715,
-          "offset": 1.0866477272727273,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0.01203416149068323,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0.75
         }
       }
     ],
@@ -1942,61 +1327,204 @@
       {
         "type": "trackAdd",
         "args": {
-          "id": "t116",
-          "after": "t86"
+          "id": "t65",
+          "after": "t61"
         }
       }
     ],
     [
       {
-        "type": "clipAdd",
+        "type": "clipSet",
         "args": {
-          "id": "c117",
-          "trackId": "t44",
-          "start": 2.571986607142857,
-          "length": 0.24665178571428573,
-          "offset": 0.7198660714285714,
-          "gainDb": 0,
+          "id": "c45",
+          "trackId": "t61",
+          "start": 4.1187888198757765,
+          "length": 0.9518633540372671,
+          "offset": 0.125,
+          "gainDb": -2,
           "fadeIn": 0,
-          "fadeOut": 0.24665178571428573,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
-          "file": "${samples}/a.wav"
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c48",
+          "trackId": "t20",
+          "start": 5.720885093167702,
+          "length": 0.8757763975155279,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0.27251552795031053,
+          "fadeOut": 0.23408385093167702,
+          "fadeInCurve": 1,
+          "fadeOutCurve": -0.25
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackAdd",
+        "args": {
+          "id": "t69",
+          "after": "t53"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 8.96114864864865,
+          "length": 2.070945945945946,
+          "offset": 0.125,
+          "gainDb": -2,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       },
       {
         "type": "clipSet",
         "args": {
-          "id": "c47",
-          "trackId": "t44",
-          "start": 1.9771205357142858,
-          "length": 0.5948660714285714,
+          "id": "c13",
+          "trackId": "t60",
+          "start": 2.233108108108108,
+          "length": 0.5777027027027027,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.5760135135135135,
+          "fadeOut": 0,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c46",
+          "trackId": "t42",
+          "start": 7.8420608108108105,
+          "length": 0.7052364864864865,
           "offset": 0.125,
           "gainDb": 0,
-          "fadeIn": 0.39174107142857145,
-          "fadeOut": 0
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
-      }
-    ],
-    [
+      },
       {
         "type": "clipSet",
         "args": {
-          "id": "c107",
-          "trackId": "t86",
-          "start": 1.2209821428571428,
-          "length": 0.026227678571428572,
-          "offset": 0.9914772727272727,
+          "id": "c50",
+          "trackId": "t42",
+          "start": 8.547297297297296,
+          "length": 0.09543918918918919,
+          "offset": 0.4165502793296089,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c48",
+          "trackId": "t20",
+          "start": 12.44679054054054,
+          "length": 1.9054054054054055,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0.5929054054054054,
+          "fadeOut": 0.5092905405405406,
+          "fadeInCurve": 1,
+          "fadeOutCurve": -0.25
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c49",
+          "trackId": "t20",
+          "start": 10.147804054054054,
+          "length": 0.009290540540540541,
+          "offset": 2.103558958499601,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c54",
+          "trackId": "t20",
+          "start": 10.157094594594595,
+          "length": 0.026182432432432432,
+          "offset": 2.107399740622506,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0.026182432432432432,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0.75
         }
       }
     ],
     [
       {
-        "type": "clipRemove",
+        "type": "trackAdd",
         "args": {
-          "id": "c47"
+          "id": "t71",
+          "after": "t57"
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t69",
+          "after": "t60"
+        }
+      },
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t42",
+          "after": "t69"
+        }
+      },
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t20",
+          "after": "t42"
+        }
+      },
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t57",
+          "after": "t20"
+        }
+      },
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t71",
+          "after": "t57"
         }
       }
     ],
@@ -2004,14 +1532,106 @@
       {
         "type": "clipSet",
         "args": {
-          "id": "c117",
-          "trackId": "t44",
-          "start": 2.571986607142857,
-          "length": 0.24665178571428573,
-          "offset": 0.7198660714285714,
-          "gainDb": -11,
+          "id": "c45",
+          "trackId": "t61",
+          "start": 6.907552083333333,
+          "length": 1.5963541666666667,
+          "offset": 0.125,
+          "gainDb": -2,
           "fadeIn": 0,
-          "fadeOut": 0.24665178571428573
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t60",
+          "start": 1.7213541666666667,
+          "length": 0.4453125,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.4440104166666667,
+          "fadeOut": 0,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c46",
+          "trackId": "t42",
+          "start": 6.044921875,
+          "length": 0.5436197916666666,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c50",
+          "trackId": "t42",
+          "start": 6.588541666666667,
+          "length": 0.07356770833333333,
+          "offset": 0.4165502793296089,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c48",
+          "trackId": "t20",
+          "start": 9.594401041666666,
+          "length": 1.46875,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0.45703125,
+          "fadeOut": 0.392578125,
+          "fadeInCurve": 1,
+          "fadeOutCurve": -0.25
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c49",
+          "trackId": "t20",
+          "start": 7.822265625,
+          "length": 0.007161458333333333,
+          "offset": 2.103558958499601,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c54",
+          "trackId": "t20",
+          "start": 7.829427083333333,
+          "length": 0.020182291666666668,
+          "offset": 2.107399740622506,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0.020182291666666668,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0.75
         }
       }
     ],
@@ -2019,24 +1639,189 @@
       {
         "type": "clipAdd",
         "args": {
-          "id": "c121",
-          "trackId": "t67",
-          "start": 1.8370535714285714,
-          "length": 0.8186383928571429,
-          "offset": 0.25,
+          "id": "c74",
+          "trackId": "t20",
+          "start": 10.612630208333334,
+          "length": 0.4505208333333333,
+          "offset": 1.2682291666666667,
           "gainDb": 0,
           "fadeIn": 0,
+          "fadeOut": 0.392578125,
+          "fadeInCurve": 0,
+          "fadeOutCurve": -0.25,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
+          "file": "${samples}/c.wav"
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c48",
+          "trackId": "t20",
+          "start": 9.594401041666666,
+          "length": 1.0182291666666667,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0.45703125,
           "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
-          "file": "${samples}/b.wav"
+          "fadeInCurve": 1,
+          "fadeOutCurve": 0
         }
       }
     ],
     [
       {
-        "type": "clipRemove",
+        "type": "clipAdd",
         "args": {
-          "id": "c117"
+          "id": "c75",
+          "trackId": "t20",
+          "start": 1.2513020833333333,
+          "length": 1.400390625,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
+          "file": "${samples}/a.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 10.52579365079365,
+          "length": 2.4325396825396823,
+          "offset": 0.125,
+          "gainDb": -2,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t60",
+          "start": 2.623015873015873,
+          "length": 0.6785714285714286,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.6765873015873016,
+          "fadeOut": 0,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c46",
+          "trackId": "t42",
+          "start": 9.211309523809524,
+          "length": 0.8283730158730159,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c50",
+          "trackId": "t42",
+          "start": 10.03968253968254,
+          "length": 0.11210317460317461,
+          "offset": 0.4165502793296089,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c48",
+          "trackId": "t20",
+          "start": 14.620039682539682,
+          "length": 1.5515873015873016,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0.6964285714285714,
+          "fadeOut": 0,
+          "fadeInCurve": 1,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c49",
+          "trackId": "t20",
+          "start": 11.919642857142858,
+          "length": 0.010912698412698412,
+          "offset": 2.103558958499601,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c54",
+          "trackId": "t20",
+          "start": 11.930555555555555,
+          "length": 0.030753968253968252,
+          "offset": 2.107399740622506,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0.030753968253968252,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0.75
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c74",
+          "trackId": "t20",
+          "start": 16.171626984126984,
+          "length": 0.6865079365079365,
+          "offset": 1.2682291666666667,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0.5982142857142857,
+          "fadeInCurve": 0,
+          "fadeOutCurve": -0.25
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c75",
+          "trackId": "t20",
+          "start": 1.9067460317460319,
+          "length": 2.1339285714285716,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -2044,7 +1829,7 @@
       {
         "type": "trackRemove",
         "args": {
-          "id": "t62"
+          "id": "t42"
         }
       }
     ],
@@ -2052,118 +1837,50 @@
       {
         "type": "clipSet",
         "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 4.703014184397163,
-          "length": 0.05895390070921986,
-          "offset": 0.25,
-          "gainDb": 4,
+          "id": "c74",
+          "trackId": "t20",
+          "start": 16.171626984126984,
+          "length": 0.6865079365079365,
+          "offset": 1.2682291666666667,
+          "gainDb": 3,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0.5982142857142857,
+          "fadeInCurve": 0,
+          "fadeOutCurve": -0.25
         }
-      },
+      }
+    ],
+    [
+      {
+        "type": "trackRemove",
+        "args": {
+          "id": "t71"
+        }
+      }
+    ],
+    [
       {
         "type": "clipSet",
         "args": {
-          "id": "c109",
-          "trackId": "t67",
-          "start": 1.488031914893617,
-          "length": 1.6777482269503545,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
+          "id": "c13",
+          "trackId": "t60",
+          "start": 2.623015873015873,
+          "length": 0.6785714285714286,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.1984126984126984,
+          "fadeOut": 0.4801587301587302,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0.75
         }
-      },
+      }
+    ],
+    [
       {
-        "type": "clipSet",
+        "type": "trackAdd",
         "args": {
-          "id": "c121",
-          "trackId": "t67",
-          "start": 1.4592198581560283,
-          "length": 0.6502659574468085,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c107",
-          "trackId": "t86",
-          "start": 0.9698581560283688,
-          "length": 0.020833333333333332,
-          "offset": 0.9914772727272727,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c102",
-          "trackId": "t44",
-          "start": 6.295656028368795,
-          "length": 0.588209219858156,
-          "offset": 0.125,
-          "gainDb": -3,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c77",
-          "trackId": "t44",
-          "start": 0.8519503546099291,
-          "length": 0.5407801418439716,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c87",
-          "trackId": "t44",
-          "start": 0.9654255319148937,
-          "length": 0.8399822695035462,
-          "offset": 0.37896825396825395,
-          "gainDb": -14,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c108",
-          "trackId": "t55",
-          "start": 4.609929078014185,
-          "length": 0.6781914893617021,
-          "offset": 0,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c110",
-          "trackId": "t55",
-          "start": 5.288120567375887,
-          "length": 0.2247340425531915,
-          "offset": 1.0866477272727273,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
+          "id": "t82",
+          "after": "t57"
         }
       }
     ],
@@ -2171,29 +1888,853 @@
       {
         "type": "clipAdd",
         "args": {
-          "id": "c125",
-          "trackId": "t44",
-          "start": 1.5075354609929077,
-          "length": 0.2978723404255319,
-          "offset": 0.9210781830462681,
-          "gainDb": -14,
+          "id": "c83",
+          "trackId": "t82",
+          "start": 4.390873015873016,
+          "length": 2.2906746031746033,
+          "offset": 0.125,
+          "gainDb": 0,
           "fadeIn": 0,
           "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
           "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
           "file": "${samples}/a.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 10.52579365079365,
+          "length": 2.4325396825396823,
+          "offset": 0.125,
+          "gainDb": -2,
+          "fadeIn": 0.5287698412698413,
+          "fadeOut": 0.09424603174603174,
+          "fadeInCurve": 0.25,
+          "fadeOutCurve": 0.5
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c74",
+          "trackId": "t20",
+          "start": 16.171626984126984,
+          "length": 0.8998015873015873,
+          "offset": 1.2682291666666667,
+          "gainDb": 3,
+          "fadeIn": 0,
+          "fadeOut": 0.5982142857142857,
+          "fadeInCurve": 0,
+          "fadeOutCurve": -0.25
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipRemove",
+        "args": {
+          "id": "c54"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 5.667735042735043,
+          "length": 1.3098290598290598,
+          "offset": 0.125,
+          "gainDb": -2,
+          "fadeIn": 0.2847222222222222,
+          "fadeOut": 0.05074786324786325,
+          "fadeInCurve": 0.25,
+          "fadeOutCurve": 0.5
         }
       },
       {
         "type": "clipSet",
         "args": {
-          "id": "c87",
-          "trackId": "t44",
-          "start": 0.9654255319148937,
-          "length": 0.5421099290780141,
-          "offset": 0.37896825396825395,
+          "id": "c13",
+          "trackId": "t60",
+          "start": 1.4123931623931625,
+          "length": 0.36538461538461536,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.10683760683760683,
+          "fadeOut": 0.25854700854700857,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0.75
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c48",
+          "trackId": "t20",
+          "start": 7.87232905982906,
+          "length": 0.8354700854700855,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0.375,
+          "fadeOut": 0,
+          "fadeInCurve": 1,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c49",
+          "trackId": "t20",
+          "start": 6.418269230769231,
+          "length": 0.005876068376068376,
+          "offset": 2.103558958499601,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c74",
+          "trackId": "t20",
+          "start": 8.707799145299145,
+          "length": 0.484508547008547,
+          "offset": 1.2682291666666667,
+          "gainDb": 3,
+          "fadeIn": 0,
+          "fadeOut": 0.32211538461538464,
+          "fadeInCurve": 0,
+          "fadeOutCurve": -0.25
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c75",
+          "trackId": "t20",
+          "start": 1.0267094017094016,
+          "length": 1.1490384615384615,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c83",
+          "trackId": "t82",
+          "start": 2.3643162393162394,
+          "length": 1.233440170940171,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 10.52579365079365,
+          "length": 2.4325396825396823,
+          "offset": 0.125,
+          "gainDb": -2,
+          "fadeIn": 0.5287698412698413,
+          "fadeOut": 0.09424603174603174,
+          "fadeInCurve": 0.25,
+          "fadeOutCurve": 0.5
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t60",
+          "start": 2.623015873015873,
+          "length": 0.6785714285714286,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.1984126984126984,
+          "fadeOut": 0.4801587301587302,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0.75
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c48",
+          "trackId": "t20",
+          "start": 14.620039682539682,
+          "length": 1.5515873015873016,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0.6964285714285714,
+          "fadeOut": 0,
+          "fadeInCurve": 1,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c49",
+          "trackId": "t20",
+          "start": 11.919642857142858,
+          "length": 0.010912698412698412,
+          "offset": 2.103558958499601,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c74",
+          "trackId": "t20",
+          "start": 16.171626984126984,
+          "length": 0.8998015873015873,
+          "offset": 1.2682291666666667,
+          "gainDb": 3,
+          "fadeIn": 0,
+          "fadeOut": 0.5982142857142857,
+          "fadeInCurve": 0,
+          "fadeOutCurve": -0.25
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c75",
+          "trackId": "t20",
+          "start": 1.9067460317460319,
+          "length": 2.1339285714285716,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c83",
+          "trackId": "t82",
+          "start": 4.390873015873016,
+          "length": 2.2906746031746033,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 7.535511363636363,
+          "length": 1.7414772727272727,
+          "offset": 0.125,
+          "gainDb": -2,
+          "fadeIn": 0.37855113636363635,
+          "fadeOut": 0.06747159090909091,
+          "fadeInCurve": 0.25,
+          "fadeOutCurve": 0.5
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c13",
+          "trackId": "t60",
+          "start": 1.8778409090909092,
+          "length": 0.48579545454545453,
+          "offset": 1.8647321428571428,
+          "gainDb": -22,
+          "fadeIn": 0.14204545454545456,
+          "fadeOut": 0.34375,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0.75
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c48",
+          "trackId": "t20",
+          "start": 10.466619318181818,
+          "length": 1.1107954545454546,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0.49857954545454547,
+          "fadeOut": 0,
+          "fadeInCurve": 1,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c49",
+          "trackId": "t20",
+          "start": 8.533380681818182,
+          "length": 0.0078125,
+          "offset": 2.103558958499601,
+          "gainDb": -22,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c74",
+          "trackId": "t20",
+          "start": 11.577414772727273,
+          "length": 0.6441761363636364,
+          "offset": 1.2682291666666667,
+          "gainDb": 3,
+          "fadeIn": 0,
+          "fadeOut": 0.42826704545454547,
+          "fadeInCurve": 0,
+          "fadeOutCurve": -0.25
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c75",
+          "trackId": "t20",
+          "start": 1.3650568181818181,
+          "length": 1.5276988636363635,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c83",
+          "trackId": "t82",
+          "start": 3.143465909090909,
+          "length": 1.6399147727272727,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c75",
+          "trackId": "t20",
+          "start": 1.3650568181818181,
+          "length": 1.5276988636363635,
+          "offset": 0.125,
           "gainDb": -14,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c74",
+          "trackId": "t20",
+          "start": 11.577414772727273,
+          "length": 0.8998579545454546,
+          "offset": 1.2682291666666667,
+          "gainDb": 3,
+          "fadeIn": 0,
+          "fadeOut": 0.42826704545454547,
+          "fadeInCurve": 0,
+          "fadeOutCurve": -0.25
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c97",
+          "trackId": "t20",
+          "start": 14.160511363636363,
+          "length": 1.4360795454545454,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
+          "file": "${samples}/c.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c98",
+          "trackId": "t57",
+          "start": 10.087357954545455,
+          "length": 0.9424715909090909,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
+          "file": "${samples}/c.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c75",
+          "trackId": "t20",
+          "start": 1.3650568181818181,
+          "length": 1.5276988636363635,
+          "offset": 0.125,
+          "gainDb": -14,
+          "fadeIn": 0.22514204545454544,
+          "fadeOut": 0.41832386363636365,
+          "fadeInCurve": 0.25,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackRemove",
+        "args": {
+          "id": "t60"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c101",
+          "trackId": "t69",
+          "start": 8.666903409090908,
+          "length": 2.5298295454545454,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+          "file": "${samples}/b.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c98",
+          "trackId": "t57",
+          "start": 10.087357954545455,
+          "length": 0.9424715909090909,
+          "offset": 0.125,
+          "gainDb": -3,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c104",
+          "trackId": "t53",
+          "start": 7.386363636363637,
+          "length": 1.4467329545454546,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
+          "file": "${samples}/c.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c105",
+          "trackId": "t65",
+          "start": 2.3842329545454546,
+          "length": 2.688210227272727,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
+          "file": "${samples}/c.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackRemove",
+        "args": {
+          "id": "t20"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 7.535511363636363,
+          "length": 1.7414772727272727,
+          "offset": 0.125,
+          "gainDb": 4,
+          "fadeIn": 0.37855113636363635,
+          "fadeOut": 0.06747159090909091,
+          "fadeInCurve": 0.25,
+          "fadeOutCurve": 0.5
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackAdd",
+        "args": {
+          "id": "t110",
+          "after": ""
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 5.920758928571429,
+          "length": 1.3683035714285714,
+          "offset": 0.125,
+          "gainDb": 4,
+          "fadeIn": 0.2974330357142857,
+          "fadeOut": 0.053013392857142856,
+          "fadeInCurve": 0.25,
+          "fadeOutCurve": 0.5
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c105",
+          "trackId": "t65",
+          "start": 1.8733258928571428,
+          "length": 2.1121651785714284,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c101",
+          "trackId": "t69",
+          "start": 6.809709821428571,
+          "length": 1.9877232142857142,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c98",
+          "trackId": "t57",
+          "start": 7.92578125,
+          "length": 0.7405133928571429,
+          "offset": 0.125,
+          "gainDb": -3,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c83",
+          "trackId": "t82",
+          "start": 2.4698660714285716,
+          "length": 1.2885044642857142,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c104",
+          "trackId": "t53",
+          "start": 5.803571428571429,
+          "length": 1.13671875,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackAdd",
+        "args": {
+          "id": "t112",
+          "after": "t65"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c117",
+          "trackId": "t65",
+          "start": 1.8370535714285714,
+          "length": 0.8186383928571429,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+          "file": "${samples}/b.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackRemove",
+        "args": {
+          "id": "t69"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 4.703014184397163,
+          "length": 1.0868794326241136,
+          "offset": 0.125,
+          "gainDb": 4,
+          "fadeIn": 0.23625886524822695,
+          "fadeOut": 0.04210992907801418,
+          "fadeInCurve": 0.25,
+          "fadeOutCurve": 0.5
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c105",
+          "trackId": "t65",
+          "start": 1.488031914893617,
+          "length": 1.6777482269503545,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c117",
+          "trackId": "t65",
+          "start": 1.4592198581560283,
+          "length": 0.6502659574468085,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c98",
+          "trackId": "t57",
+          "start": 6.295656028368795,
+          "length": 0.588209219858156,
+          "offset": 0.125,
+          "gainDb": -3,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c83",
+          "trackId": "t82",
+          "start": 1.9618794326241136,
+          "length": 1.0234929078014185,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c104",
+          "trackId": "t53",
+          "start": 4.609929078014185,
+          "length": 0.9029255319148937,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c122",
+          "trackId": "t53",
+          "start": 7.784131205673759,
+          "length": 0.18085106382978725,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
+          "file": "${samples}/a.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c123",
+          "trackId": "t57",
+          "start": 7.8125,
+          "length": 1.8679078014184398,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+          "file": "${samples}/b.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackAdd",
+        "args": {
+          "id": "t125",
+          "after": "t53"
         }
       }
     ],
@@ -2202,56 +2743,15 @@
         "type": "clipAdd",
         "args": {
           "id": "c126",
-          "trackId": "t55",
-          "start": 7.784131205673759,
-          "length": 0.18085106382978725,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
-          "file": "${samples}/a.wav"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c127",
-          "trackId": "t116",
-          "start": 7.8125,
-          "length": 1.8679078014184398,
-          "offset": 0,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0,
-          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
-          "file": "${samples}/b.wav"
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackAdd",
-        "args": {
-          "id": "t129",
-          "after": "t55"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipAdd",
-        "args": {
-          "id": "c130",
-          "trackId": "t88",
+          "trackId": "t82",
           "start": 4.370567375886525,
           "length": 1.5895390070921986,
           "offset": 0.25,
           "gainDb": 0,
           "fadeIn": 0,
           "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
           "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
           "file": "${samples}/c.wav"
         }
@@ -2261,23 +2761,8 @@
       {
         "type": "trackAdd",
         "args": {
-          "id": "t131",
-          "after": "t63"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c110",
-          "trackId": "t55",
-          "start": 5.288120567375887,
-          "length": 1,
-          "offset": 1.0866477272727273,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
+          "id": "t127",
+          "after": "t110"
         }
       }
     ],
@@ -2285,8 +2770,8 @@
       {
         "type": "trackAdd",
         "args": {
-          "id": "t133",
-          "after": "t44"
+          "id": "t129",
+          "after": "t57"
         }
       }
     ],
@@ -2294,14 +2779,16 @@
       {
         "type": "clipAdd",
         "args": {
-          "id": "c134",
-          "trackId": "t67",
+          "id": "c130",
+          "trackId": "t65",
           "start": 2.05895390070922,
           "length": 0.05053191489361702,
           "offset": 0.8497340425531915,
           "gainDb": 0,
           "fadeIn": 0,
           "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
           "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
           "file": "${samples}/b.wav"
         }
@@ -2309,14 +2796,16 @@
       {
         "type": "clipSet",
         "args": {
-          "id": "c121",
-          "trackId": "t67",
+          "id": "c117",
+          "trackId": "t65",
           "start": 1.4592198581560283,
           "length": 0.5997340425531915,
           "offset": 0.25,
           "gainDb": 0,
           "fadeIn": 0,
-          "fadeOut": 0
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
         }
       }
     ],
@@ -2324,7 +2813,7 @@
       {
         "type": "trackRemove",
         "args": {
-          "id": "t44"
+          "id": "t57"
         }
       }
     ],
@@ -2332,23 +2821,16 @@
       {
         "type": "clipSet",
         "args": {
-          "id": "c127",
-          "trackId": "t116",
-          "start": 7.8125,
-          "length": 1.8679078014184398,
-          "offset": 0,
+          "id": "c122",
+          "trackId": "t53",
+          "start": 7.784131205673759,
+          "length": 0.18085106382978725,
+          "offset": 0.25,
           "gainDb": 0,
-          "fadeIn": 0.24113475177304963,
-          "fadeOut": 0.2074468085106383
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackAdd",
-        "args": {
-          "id": "t138",
-          "after": "t116"
+          "fadeIn": 0.09707446808510638,
+          "fadeOut": 0.08377659574468085,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": -0.5
         }
       }
     ],
@@ -2356,312 +2838,16 @@
       {
         "type": "clipSet",
         "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 3.725421348314607,
-          "length": 0.046699438202247194,
-          "offset": 0.25,
-          "gainDb": 4,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c109",
-          "trackId": "t67",
-          "start": 1.1787219101123596,
-          "length": 1.329002808988764,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c121",
-          "trackId": "t67",
-          "start": 1.1558988764044944,
-          "length": 0.4750702247191011,
+          "id": "c122",
+          "trackId": "t53",
+          "start": 7.784131205673759,
+          "length": 0.3000886524822695,
           "offset": 0.25,
           "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c134",
-          "trackId": "t67",
-          "start": 1.6309691011235956,
-          "length": 0.04002808988764045,
-          "offset": 0.8497340425531915,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c107",
-          "trackId": "t86",
-          "start": 0.7682584269662921,
-          "length": 0.016502808988764044,
-          "offset": 0.9914772727272727,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c127",
-          "trackId": "t116",
-          "start": 6.188553370786517,
-          "length": 1.4796348314606742,
-          "offset": 0,
-          "gainDb": 0,
-          "fadeIn": 0.19101123595505617,
-          "fadeOut": 0.16432584269662923
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c130",
-          "trackId": "t88",
-          "start": 3.462078651685393,
-          "length": 1.259129213483146,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c108",
-          "trackId": "t55",
-          "start": 3.651685393258427,
-          "length": 0.5372191011235955,
-          "offset": 0,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c110",
-          "trackId": "t55",
-          "start": 4.188904494382022,
-          "length": 0.7921348314606742,
-          "offset": 1.0866477272727273,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c126",
-          "trackId": "t55",
-          "start": 6.166081460674158,
-          "length": 0.14325842696629212,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "trackAdd",
-        "args": {
-          "id": "t142",
-          "after": ""
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipRemove",
-        "args": {
-          "id": "c121"
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 3.725421348314607,
-          "length": 0.046699438202247194,
-          "offset": 0.25,
-          "gainDb": -4,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c25",
-          "trackId": "t63",
-          "start": 7.287087912087912,
-          "length": 0.09134615384615384,
-          "offset": 0.25,
-          "gainDb": -4,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c109",
-          "trackId": "t67",
-          "start": 2.305631868131868,
-          "length": 2.599587912087912,
-          "offset": 0.125,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c134",
-          "trackId": "t67",
-          "start": 3.1902472527472527,
-          "length": 0.0782967032967033,
-          "offset": 0.8497340425531915,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c107",
-          "trackId": "t86",
-          "start": 1.5027472527472527,
-          "length": 0.032280219780219783,
-          "offset": 0.9914772727272727,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c127",
-          "trackId": "t116",
-          "start": 12.105082417582418,
-          "length": 2.894230769230769,
-          "offset": 0,
-          "gainDb": 0,
-          "fadeIn": 0.37362637362637363,
-          "fadeOut": 0.32142857142857145
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c130",
-          "trackId": "t88",
-          "start": 6.771978021978022,
-          "length": 2.462912087912088,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c108",
-          "trackId": "t55",
-          "start": 7.142857142857143,
-          "length": 1.0508241758241759,
-          "offset": 0,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c110",
-          "trackId": "t55",
-          "start": 8.19368131868132,
-          "length": 1.5494505494505495,
-          "offset": 1.0866477272727273,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      },
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c126",
-          "trackId": "t55",
-          "start": 12.061126373626374,
-          "length": 0.2802197802197802,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c126",
-          "trackId": "t55",
-          "start": 12.061126373626374,
-          "length": 0.3001373626373626,
-          "offset": 0.25,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
-        }
-      }
-    ],
-    [
-      {
-        "type": "clipSet",
-        "args": {
-          "id": "c134",
-          "trackId": "t116",
-          "start": 7.280906593406593,
-          "length": 0.0782967032967033,
-          "offset": 0.8497340425531915,
-          "gainDb": 0,
-          "fadeIn": 0,
-          "fadeOut": 0
+          "fadeIn": 0.16090425531914893,
+          "fadeOut": 0.13918439716312056,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": -0.5
         }
       }
     ],
@@ -2669,16 +2855,352 @@
       {
         "type": "clipAdd",
         "args": {
-          "id": "c150",
-          "trackId": "t63",
+          "id": "c134",
+          "trackId": "t125",
+          "start": 0.5261524822695035,
+          "length": 1.1586879432624113,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
+          "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+          "file": "${samples}/b.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c134",
+          "trackId": "t125",
+          "start": 7.815602836879433,
+          "length": 1.1586879432624113,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c83",
+          "trackId": "t127",
+          "start": 4.0212765957446805,
+          "length": 1.0234929078014185,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackAdd",
+        "args": {
+          "id": "t137",
+          "after": ""
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 4.703014184397163,
+          "length": 1.0868794326241136,
+          "offset": 0.125,
+          "gainDb": -4,
+          "fadeIn": 0.23625886524822695,
+          "fadeOut": 0.04210992907801418,
+          "fadeInCurve": 0.25,
+          "fadeOutCurve": 0.5
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c83",
+          "trackId": "t127",
+          "start": 6.230769230769231,
+          "length": 1.5858516483516483,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c45",
+          "trackId": "t61",
+          "start": 7.287087912087912,
+          "length": 1.684065934065934,
+          "offset": 0.125,
+          "gainDb": -4,
+          "fadeIn": 0.36607142857142855,
+          "fadeOut": 0.06524725274725275,
+          "fadeInCurve": 0.25,
+          "fadeOutCurve": 0.5
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c105",
+          "trackId": "t65",
+          "start": 2.305631868131868,
+          "length": 2.599587912087912,
+          "offset": 0.125,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c117",
+          "trackId": "t65",
+          "start": 2.260989010989011,
+          "length": 0.9292582417582418,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c130",
+          "trackId": "t65",
+          "start": 3.1902472527472527,
+          "length": 0.0782967032967033,
+          "offset": 0.8497340425531915,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c126",
+          "trackId": "t82",
+          "start": 6.771978021978022,
+          "length": 2.462912087912088,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c104",
+          "trackId": "t53",
+          "start": 7.142857142857143,
+          "length": 1.3990384615384615,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c122",
+          "trackId": "t53",
+          "start": 12.061126373626374,
+          "length": 0.4649725274725275,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0.24931318681318682,
+          "fadeOut": 0.21565934065934067,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": -0.5
+        }
+      },
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c134",
+          "trackId": "t125",
+          "start": 12.10989010989011,
+          "length": 1.7953296703296704,
+          "offset": 0,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c122",
+          "trackId": "t53",
+          "start": 12.061126373626374,
+          "length": 0.3001373626373626,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0.16071428571428573,
+          "fadeOut": 0.13942307692307693,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": -0.5
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c130",
+          "trackId": "t112",
+          "start": 7.280906593406593,
+          "length": 0.0782967032967033,
+          "offset": 0.8497340425531915,
+          "gainDb": 0,
+          "fadeIn": 0,
+          "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipAdd",
+        "args": {
+          "id": "c145",
+          "trackId": "t110",
           "start": 3.6263736263736264,
           "length": 1.210164835164835,
           "offset": 0.125,
           "gainDb": 0,
           "fadeIn": 0,
           "fadeOut": 0,
+          "fadeInCurve": 0,
+          "fadeOutCurve": 0,
           "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
           "file": "${samples}/b.wav"
+        }
+      }
+    ],
+    [
+      {
+        "type": "clipSet",
+        "args": {
+          "id": "c122",
+          "trackId": "t53",
+          "start": 12.061126373626374,
+          "length": 0.6998626373626373,
+          "offset": 0.25,
+          "gainDb": 0,
+          "fadeIn": 0.37362637362637363,
+          "fadeOut": 0.32142857142857145,
+          "fadeInCurve": -0.25,
+          "fadeOutCurve": -0.5
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t61",
+          "after": "t110"
+        }
+      },
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t65",
+          "after": "t61"
+        }
+      },
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t112",
+          "after": "t65"
+        }
+      },
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t129",
+          "after": "t112"
+        }
+      },
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t82",
+          "after": "t129"
+        }
+      },
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t53",
+          "after": "t82"
+        }
+      },
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t125",
+          "after": "t53"
+        }
+      }
+    ],
+    [
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t125",
+          "after": "t82"
+        }
+      },
+      {
+        "type": "trackMove",
+        "args": {
+          "id": "t127",
+          "after": "t125"
         }
       }
     ]
@@ -2693,98 +3215,86 @@
     {
       "type": "trackAdd",
       "args": {
-        "id": "t142",
+        "id": "t137",
         "after": ""
       }
     },
     {
       "type": "trackAdd",
       "args": {
-        "id": "t114",
-        "after": "t142"
+        "id": "t110",
+        "after": "t137"
       }
     },
     {
       "type": "trackAdd",
       "args": {
-        "id": "t63",
-        "after": "t114"
+        "id": "t61",
+        "after": "t110"
       }
     },
     {
       "type": "trackAdd",
       "args": {
-        "id": "t131",
-        "after": "t63"
+        "id": "t65",
+        "after": "t61"
       }
     },
     {
       "type": "trackAdd",
       "args": {
-        "id": "t67",
-        "after": "t131"
-      }
-    },
-    {
-      "type": "trackAdd",
-      "args": {
-        "id": "t86",
-        "after": "t67"
-      }
-    },
-    {
-      "type": "trackAdd",
-      "args": {
-        "id": "t116",
-        "after": "t86"
-      }
-    },
-    {
-      "type": "trackAdd",
-      "args": {
-        "id": "t138",
-        "after": "t116"
-      }
-    },
-    {
-      "type": "trackAdd",
-      "args": {
-        "id": "t133",
-        "after": "t138"
-      }
-    },
-    {
-      "type": "trackAdd",
-      "args": {
-        "id": "t88",
-        "after": "t133"
-      }
-    },
-    {
-      "type": "trackAdd",
-      "args": {
-        "id": "t55",
-        "after": "t88"
+        "id": "t112",
+        "after": "t65"
       }
     },
     {
       "type": "trackAdd",
       "args": {
         "id": "t129",
-        "after": "t55"
+        "after": "t112"
+      }
+    },
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t82",
+        "after": "t129"
+      }
+    },
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t125",
+        "after": "t82"
+      }
+    },
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t127",
+        "after": "t125"
+      }
+    },
+    {
+      "type": "trackAdd",
+      "args": {
+        "id": "t53",
+        "after": "t127"
       }
     },
     {
       "type": "clipAdd",
       "args": {
-        "id": "c150",
-        "trackId": "t63",
+        "id": "c145",
+        "trackId": "t110",
         "start": 3.6263736263736264,
         "length": 1.210164835164835,
         "offset": 0.125,
         "gainDb": 0,
         "fadeIn": 0,
         "fadeOut": 0,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
         "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
         "file": "${samples}/b.wav"
       }
@@ -2792,29 +3302,16 @@
     {
       "type": "clipAdd",
       "args": {
-        "id": "c25",
-        "trackId": "t63",
+        "id": "c45",
+        "trackId": "t61",
         "start": 7.287087912087912,
-        "length": 0.09134615384615384,
-        "offset": 0.25,
-        "gainDb": -4,
-        "fadeIn": 0,
-        "fadeOut": 0,
-        "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
-        "file": "${samples}/b.wav"
-      }
-    },
-    {
-      "type": "clipAdd",
-      "args": {
-        "id": "c109",
-        "trackId": "t67",
-        "start": 2.305631868131868,
-        "length": 2.599587912087912,
+        "length": 1.684065934065934,
         "offset": 0.125,
-        "gainDb": 0,
-        "fadeIn": 0,
-        "fadeOut": 0,
+        "gainDb": -4,
+        "fadeIn": 0.36607142857142855,
+        "fadeOut": 0.06524725274725275,
+        "fadeInCurve": 0.25,
+        "fadeOutCurve": 0.5,
         "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
         "file": "${samples}/c.wav"
       }
@@ -2822,44 +3319,33 @@
     {
       "type": "clipAdd",
       "args": {
-        "id": "c107",
-        "trackId": "t86",
-        "start": 1.5027472527472527,
-        "length": 0.032280219780219783,
-        "offset": 0.9914772727272727,
+        "id": "c105",
+        "trackId": "t65",
+        "start": 2.305631868131868,
+        "length": 2.599587912087912,
+        "offset": 0.125,
         "gainDb": 0,
         "fadeIn": 0,
         "fadeOut": 0,
-        "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
-        "file": "${samples}/a.wav"
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
+        "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
+        "file": "${samples}/c.wav"
       }
     },
     {
       "type": "clipAdd",
       "args": {
-        "id": "c127",
-        "trackId": "t116",
-        "start": 12.105082417582418,
-        "length": 2.894230769230769,
-        "offset": 0,
-        "gainDb": 0,
-        "fadeIn": 0.37362637362637363,
-        "fadeOut": 0.32142857142857145,
-        "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
-        "file": "${samples}/b.wav"
-      }
-    },
-    {
-      "type": "clipAdd",
-      "args": {
-        "id": "c134",
-        "trackId": "t116",
-        "start": 7.280906593406593,
-        "length": 0.0782967032967033,
-        "offset": 0.8497340425531915,
+        "id": "c117",
+        "trackId": "t65",
+        "start": 2.260989010989011,
+        "length": 0.9292582417582418,
+        "offset": 0.25,
         "gainDb": 0,
         "fadeIn": 0,
         "fadeOut": 0,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
         "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
         "file": "${samples}/b.wav"
       }
@@ -2868,58 +3354,100 @@
       "type": "clipAdd",
       "args": {
         "id": "c130",
-        "trackId": "t88",
-        "start": 6.771978021978022,
-        "length": 2.462912087912088,
-        "offset": 0.25,
+        "trackId": "t112",
+        "start": 7.280906593406593,
+        "length": 0.0782967032967033,
+        "offset": 0.8497340425531915,
         "gainDb": 0,
         "fadeIn": 0,
         "fadeOut": 0,
-        "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
-        "file": "${samples}/c.wav"
-      }
-    },
-    {
-      "type": "clipAdd",
-      "args": {
-        "id": "c108",
-        "trackId": "t55",
-        "start": 7.142857142857143,
-        "length": 1.0508241758241759,
-        "offset": 0,
-        "gainDb": 0,
-        "fadeIn": 0,
-        "fadeOut": 0,
-        "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
-        "file": "${samples}/c.wav"
-      }
-    },
-    {
-      "type": "clipAdd",
-      "args": {
-        "id": "c110",
-        "trackId": "t55",
-        "start": 8.19368131868132,
-        "length": 1.5494505494505495,
-        "offset": 1.0866477272727273,
-        "gainDb": 0,
-        "fadeIn": 0,
-        "fadeOut": 0,
-        "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
-        "file": "${samples}/c.wav"
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
+        "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+        "file": "${samples}/b.wav"
       }
     },
     {
       "type": "clipAdd",
       "args": {
         "id": "c126",
-        "trackId": "t55",
-        "start": 12.061126373626374,
-        "length": 0.3001373626373626,
+        "trackId": "t82",
+        "start": 6.771978021978022,
+        "length": 2.462912087912088,
         "offset": 0.25,
         "gainDb": 0,
         "fadeIn": 0,
         "fadeOut": 0,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
+        "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
+        "file": "${samples}/c.wav"
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c134",
+        "trackId": "t125",
+        "start": 12.10989010989011,
+        "length": 1.7953296703296704,
+        "offset": 0,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
+        "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+        "file": "${samples}/b.wav"
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c83",
+        "trackId": "t127",
+        "start": 6.230769230769231,
+        "length": 1.5858516483516483,
+        "offset": 0.125,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
+        "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
+        "file": "${samples}/a.wav"
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c104",
+        "trackId": "t53",
+        "start": 7.142857142857143,
+        "length": 1.3990384615384615,
+        "offset": 0,
+        "gainDb": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
+        "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
+        "file": "${samples}/c.wav"
+      }
+    },
+    {
+      "type": "clipAdd",
+      "args": {
+        "id": "c122",
+        "trackId": "t53",
+        "start": 12.061126373626374,
+        "length": 0.6998626373626373,
+        "offset": 0.25,
+        "gainDb": 0,
+        "fadeIn": 0.37362637362637363,
+        "fadeOut": 0.32142857142857145,
+        "fadeInCurve": -0.25,
+        "fadeOutCurve": -0.5,
         "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
         "file": "${samples}/a.wav"
       }
@@ -2928,178 +3456,192 @@
   "readback": {
     "tracks": [
       {
-        "id": "t142",
+        "id": "t137",
         "clips": []
       },
       {
-        "id": "t114",
-        "clips": []
-      },
-      {
-        "id": "t63",
+        "id": "t110",
         "clips": [
           {
-            "id": "c150",
-            "trackId": "t63",
+            "id": "c145",
+            "trackId": "t110",
             "start": 3.6263736263736264,
             "length": 1.210164835164835,
             "offset": 0.125,
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
-            "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
-            "file": "${samples}/b.wav"
-          },
-          {
-            "id": "c25",
-            "trackId": "t63",
-            "start": 7.287087912087912,
-            "length": 0.09134615384615384,
-            "offset": 0.25,
-            "gainDb": -4,
-            "fadeIn": 0,
-            "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
             "file": "${samples}/b.wav"
           }
         ]
       },
       {
-        "id": "t131",
-        "clips": []
-      },
-      {
-        "id": "t67",
+        "id": "t61",
         "clips": [
           {
-            "id": "c109",
-            "trackId": "t67",
+            "id": "c45",
+            "trackId": "t61",
+            "start": 7.287087912087912,
+            "length": 1.684065934065934,
+            "offset": 0.125,
+            "gainDb": -4,
+            "fadeIn": 0.36607142857142855,
+            "fadeOut": 0.06524725274725275,
+            "fadeInCurve": 0.25,
+            "fadeOutCurve": 0.5,
+            "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
+            "file": "${samples}/c.wav"
+          }
+        ]
+      },
+      {
+        "id": "t65",
+        "clips": [
+          {
+            "id": "c105",
+            "trackId": "t65",
             "start": 2.305631868131868,
             "length": 2.599587912087912,
             "offset": 0.125,
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
             "file": "${samples}/c.wav"
-          }
-        ]
-      },
-      {
-        "id": "t86",
-        "clips": [
+          },
           {
-            "id": "c107",
-            "trackId": "t86",
-            "start": 1.5027472527472527,
-            "length": 0.032280219780219783,
-            "offset": 0.9914772727272727,
+            "id": "c117",
+            "trackId": "t65",
+            "start": 2.260989010989011,
+            "length": 0.9292582417582418,
+            "offset": 0.25,
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
-            "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
-            "file": "${samples}/a.wav"
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
+            "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+            "file": "${samples}/b.wav"
           }
         ]
       },
       {
-        "id": "t116",
+        "id": "t112",
         "clips": [
           {
-            "id": "c127",
-            "trackId": "t116",
-            "start": 12.105082417582418,
-            "length": 2.894230769230769,
-            "offset": 0,
-            "gainDb": 0,
-            "fadeIn": 0.37362637362637363,
-            "fadeOut": 0.32142857142857145,
-            "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
-            "file": "${samples}/b.wav"
-          },
-          {
-            "id": "c134",
-            "trackId": "t116",
+            "id": "c130",
+            "trackId": "t112",
             "start": 7.280906593406593,
             "length": 0.0782967032967033,
             "offset": 0.8497340425531915,
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
             "file": "${samples}/b.wav"
           }
         ]
       },
       {
-        "id": "t138",
+        "id": "t129",
         "clips": []
       },
       {
-        "id": "t133",
-        "clips": []
-      },
-      {
-        "id": "t88",
+        "id": "t82",
         "clips": [
           {
-            "id": "c130",
-            "trackId": "t88",
+            "id": "c126",
+            "trackId": "t82",
             "start": 6.771978021978022,
             "length": 2.462912087912088,
             "offset": 0.25,
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
             "file": "${samples}/c.wav"
           }
         ]
       },
       {
-        "id": "t55",
+        "id": "t125",
         "clips": [
           {
-            "id": "c108",
-            "trackId": "t55",
-            "start": 7.142857142857143,
-            "length": 1.0508241758241759,
+            "id": "c134",
+            "trackId": "t125",
+            "start": 12.10989010989011,
+            "length": 1.7953296703296704,
             "offset": 0,
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
-            "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
-            "file": "${samples}/c.wav"
-          },
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
+            "sampleHash": "0000000000000000000000000000000000000000000000000000000000000002",
+            "file": "${samples}/b.wav"
+          }
+        ]
+      },
+      {
+        "id": "t127",
+        "clips": [
           {
-            "id": "c110",
-            "trackId": "t55",
-            "start": 8.19368131868132,
-            "length": 1.5494505494505495,
-            "offset": 1.0866477272727273,
+            "id": "c83",
+            "trackId": "t127",
+            "start": 6.230769230769231,
+            "length": 1.5858516483516483,
+            "offset": 0.125,
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
-            "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
-            "file": "${samples}/c.wav"
-          },
-          {
-            "id": "c126",
-            "trackId": "t55",
-            "start": 12.061126373626374,
-            "length": 0.3001373626373626,
-            "offset": 0.25,
-            "gainDb": 0,
-            "fadeIn": 0,
-            "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
             "file": "${samples}/a.wav"
           }
         ]
       },
       {
-        "id": "t129",
-        "clips": []
+        "id": "t53",
+        "clips": [
+          {
+            "id": "c104",
+            "trackId": "t53",
+            "start": 7.142857142857143,
+            "length": 1.3990384615384615,
+            "offset": 0,
+            "gainDb": 0,
+            "fadeIn": 0,
+            "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
+            "sampleHash": "0000000000000000000000000000000000000000000000000000000000000003",
+            "file": "${samples}/c.wav"
+          },
+          {
+            "id": "c122",
+            "trackId": "t53",
+            "start": 12.061126373626374,
+            "length": 0.6998626373626373,
+            "offset": 0.25,
+            "gainDb": 0,
+            "fadeIn": 0.37362637362637363,
+            "fadeOut": 0.32142857142857145,
+            "fadeInCurve": -0.25,
+            "fadeOutCurve": -0.5,
+            "sampleHash": "0000000000000000000000000000000000000000000000000000000000000001",
+            "file": "${samples}/a.wav"
+          }
+        ]
       }
     ]
   }

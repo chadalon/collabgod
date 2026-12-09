@@ -264,6 +264,12 @@ namespace collabgod
             return std::abs (a - b) <= 1e-6;
         }
 
+        /** A curve read back from the power Tracktion holds (EngineProjection::fadeCurveOf). */
+        bool sameCurve (double a, const juce::var& b)
+        {
+            return b.isDouble() || b.isInt() ? std::abs (a - static_cast<double> (b)) <= 1e-9 : false;
+        }
+
         /** The first way the readback differs from `expected` (an example's readback), or empty. */
         juce::String difference (const bridge::EngineReadback& actual, const juce::var& expected)
         {
@@ -298,12 +304,15 @@ namespace collabgod
                                       && sameTime (c.offset, e["offset"])
                                       && std::abs (c.gainDb - static_cast<double> (e["gainDb"])) <= 1e-4
                                       && sameTime (c.fadeIn, e["fadeIn"]) && sameTime (c.fadeOut, e["fadeOut"])
+                                      && sameCurve (c.fadeInCurve, e["fadeInCurve"])
+                                      && sameCurve (c.fadeOutCurve, e["fadeOutCurve"])
                                       && c.sampleHash == e["sampleHash"].toString() && c.file == expectedFile;
                     if (! same)
                         return "clip " + c.id + " reads back as " + juce::String (c.start) + " s + "
                                + juce::String (c.length) + " s, offset " + juce::String (c.offset) + ", "
                                + juce::String (c.gainDb) + " dB, fades " + juce::String (c.fadeIn) + "/"
-                               + juce::String (c.fadeOut) + ", " + c.file + "; expected "
+                               + juce::String (c.fadeOut) + ", curves " + juce::String (c.fadeInCurve) + "/"
+                               + juce::String (c.fadeOutCurve) + ", " + c.file + "; expected "
                                + juce::JSON::toString (e, true);
                     if (! c.playable)
                         return "clip " + c.id + " is not playable: " + c.file;
@@ -573,9 +582,9 @@ namespace collabgod
             const auto hash = juce::String::repeatedString ("a", 64);
 
             f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}},
-                {"type":"clipAdd","args":{"id":"moved","trackId":"t1","start":2,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                {"type":"clipAdd","args":{"id":"moved","trackId":"t1","start":2,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                                + hash + R"(","file":)" + tone + R"(}},
-                {"type":"clipAdd","args":{"id":"removed","trackId":"t1","start":3,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                {"type":"clipAdd","args":{"id":"removed","trackId":"t1","start":3,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                                + hash + R"(","file":)" + tone + R"(}}])"));
 
             if (! r.expect (f.start (1.0), "plays"))
@@ -585,9 +594,9 @@ namespace collabgod
             // Half a second or more before the playhead gets there: a move to another track and
             // a later time, a removal, and a new clip on a new track.
             const auto answer = f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t2","after":"t1"}},
-                {"type":"clipSet","args":{"id":"moved","trackId":"t2","start":4,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0}},
+                {"type":"clipSet","args":{"id":"moved","trackId":"t2","start":4,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0}},
                 {"type":"clipRemove","args":{"id":"removed"}},
-                {"type":"clipAdd","args":{"id":"added","trackId":"t2","start":2.5,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                {"type":"clipAdd","args":{"id":"added","trackId":"t2","start":2.5,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                                                    + hash + R"(","file":)" + tone + R"(}}])"));
             r.expect (static_cast<bool> (answer["ok"]), "the batch is carried out");
 
@@ -629,7 +638,7 @@ namespace collabgod
             f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}}])"));
             f.projection->finishFades();
             f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}},
-                {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                                + hash + R"(","file":)" + fileJson (ramp) + R"(}}])"));
 
             Cut cut;
@@ -710,7 +719,7 @@ namespace collabgod
 
             const std::vector<Case> cases {
                 { "trimmed from the left by 1.5 s, so other audio is under the playhead",
-                  R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":2.5,"offset":1.5,"gainDb":0,"fadeIn":0,"fadeOut":0}}])",
+                  R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":2.5,"offset":1.5,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0}}])",
                   [&] (const bridge::EngineReadback& rb)
                   {
                       const auto* c = clip (rb);
@@ -718,21 +727,21 @@ namespace collabgod
                              && sameTime (c->offset, 1.5) && sameTime (c->fadeIn, 0.0);
                   } },
                 { "moved a second earlier",
-                  R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":3,"offset":1,"gainDb":0,"fadeIn":0,"fadeOut":0}}])",
+                  R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":3,"offset":1,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0}}])",
                   [&] (const bridge::EngineReadback& rb)
                   {
                       const auto* c = clip (rb);
                       return c != nullptr && sameTime (c->length, 3.0) && sameTime (c->offset, 1.0);
                   } },
                 { "turned down 12 dB",
-                  R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":-12,"fadeIn":0,"fadeOut":0}}])",
+                  R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":-12,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0}}])",
                   [&] (const bridge::EngineReadback& rb)
                   {
                       const auto* c = clip (rb);
                       return c != nullptr && sameTime (c->start, 0.0) && std::abs (c->gainDb + 12.0) < 1e-4;
                   } },
                 { "trimmed from the right to before the playhead",
-                  R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0}}])",
+                  R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0}}])",
                   [&] (const bridge::EngineReadback& rb)
                   {
                       const auto* c = clip (rb);
@@ -742,7 +751,7 @@ namespace collabgod
                 { "removed", R"([{"type":"clipRemove","args":{"id":"c"}}])", noClip, true },
                 { "removed with its track", R"([{"type":"trackRemove","args":{"id":"t1"}}])", noClip, true },
                 { "moved to a new track",
-                  R"([{"type":"trackAdd","args":{"id":"t2","after":""}},{"type":"clipSet","args":{"id":"c","trackId":"t2","start":0.25,"length":4,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0}}])",
+                  R"([{"type":"trackAdd","args":{"id":"t2","after":""}},{"type":"clipSet","args":{"id":"c","trackId":"t2","start":0.25,"length":4,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0}}])",
                   [&] (const bridge::EngineReadback& rb)
                   {
                       const auto* c = clip (rb);
@@ -772,7 +781,7 @@ namespace collabgod
                 const auto hash = juce::String::repeatedString ("b", 64);
                 const auto cut = cutWhilePlayingUnstopped (
                     f, ramp,
-                    R"([{"type":"clipAdd","args":{"id":"d","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                    R"([{"type":"clipAdd","args":{"id":"d","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                         + hash + R"(","file":)" + fileJson (ramp) + R"(}}])",
                     [] (const bridge::EngineReadback& rb)
                     { return ! rb.tracks.empty() && rb.tracks[0].clips.size() == 2; });
@@ -788,7 +797,7 @@ namespace collabgod
                 const auto cut = cutWhilePlayingUnstopped (
                     f, ramp,
                     R"([{"type":"engineReset","args":{"reason":"test"}},{"type":"trackAdd","args":{"id":"t1","after":""}},
-                        {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                        {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                         + hash + R"(","file":)" + fileJson (ramp) + R"(}}])",
                     [&] (const bridge::EngineReadback& rb)
                     { return clip (rb) != nullptr && sameTime (clip (rb)->start, 0.0); });
@@ -804,12 +813,12 @@ namespace collabgod
                 f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}}])"));
                 f.projection->finishFades();
                 f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}},
-                    {"type":"clipAdd","args":{"id":"far","trackId":"t1","start":3,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                    {"type":"clipAdd","args":{"id":"far","trackId":"t1","start":3,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                                    + hash + R"(","file":)" + fileJson (ramp) + R"(}}])"));
                 f.start (0.5);
                 const auto before = f.projection->stats().fades;
                 f.batch (commands (
-                    R"([{"type":"clipSet","args":{"id":"far","trackId":"t1","start":3.5,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0}}])"));
+                    R"([{"type":"clipSet","args":{"id":"far","trackId":"t1","start":3.5,"length":0.5,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0}}])"));
                 r.expect (f.projection->stats().fades == before && f.projection->fading() == 0,
                           "an edit far from the playhead is not faded");
                 f.stop();
@@ -858,22 +867,22 @@ namespace collabgod
                     // The clip goes in at once (nothing sounds where it starts yet), then is edited.
                     const auto now = playhead (f);
                     const auto start = juce::String (now + ahead, 6);
-                    f.batch (
-                        commands (R"([{"type":"clipAdd","args":{"id":"soon","trackId":"t1","start":)" + start
-                                  + R"(,"length":1,"offset":0,"gainDb":0,"fadeIn":0.01,"fadeOut":0.01,"sampleHash":")"
-                                  + hash + R"(","file":)" + fileJson (ramp) + R"(}}])"));
+                    f.batch (commands (
+                        R"([{"type":"clipAdd","args":{"id":"soon","trackId":"t1","start":)" + start
+                        + R"(,"length":1,"offset":0,"gainDb":0,"fadeIn":0.01,"fadeOut":0.01,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
+                        + hash + R"(","file":)" + fileJson (ramp) + R"(}}])"));
                     f.play (1);
 
                     auto* d = f.device();
                     d->startRecording (60 * block);
                     const auto at = playhead (f);
-                    const auto edit = values.isEmpty()
-                                          ? juce::String (R"([{"type":"clipRemove","args":{"id":"soon"}}])")
-                                          : R"([{"type":"clipSet","args":{"id":"soon","trackId":"t1",)"
-                                                + values.replace ("%START+0.3", juce::String (now + ahead + 0.3, 6))
-                                                      .replace ("%START+0.005", juce::String (now + ahead + 0.005, 6))
-                                                      .replace ("%START", start)
-                                                + R"(,"fadeIn":0.01,"fadeOut":0.01}}])";
+                    const auto edit =
+                        values.isEmpty() ? juce::String (R"([{"type":"clipRemove","args":{"id":"soon"}}])")
+                                         : R"([{"type":"clipSet","args":{"id":"soon","trackId":"t1",)"
+                                               + values.replace ("%START+0.3", juce::String (now + ahead + 0.3, 6))
+                                                     .replace ("%START+0.005", juce::String (now + ahead + 0.005, 6))
+                                                     .replace ("%START", start)
+                                               + R"(,"fadeIn":0.01,"fadeOut":0.01,"fadeInCurve":0,"fadeOutCurve":0}}])";
                     f.batch (commands (edit));
                     f.play (60);
                     const auto step = largestStep (d->getRecording(), 1, d->getRecording().getNumSamples());
@@ -935,7 +944,7 @@ namespace collabgod
                     {
                         return R"([{"type":")" + type + R"(","args":{"id":"c","trackId":"t1","start":0.5,"length":)"
                                + juce::String (end - 0.5, 6) + R"(,"offset":0.5,"gainDb":)" + juce::String (gainDb)
-                               + R"(,"fadeIn":0.01,"fadeOut":0.01)"
+                               + R"(,"fadeIn":0.01,"fadeOut":0.01,"fadeInCurve":0,"fadeOutCurve":0)"
                                + (type == "clipAdd" ? R"(,"sampleHash":")" + hash + R"(","file":)" + fileJson (ramp)
                                                     : juce::String())
                                + "}}]";
@@ -1033,7 +1042,7 @@ namespace collabgod
             {
                 f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}},
                     {"type":"trackAdd","args":{"id":"t1","after":""}},
-                    {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":0.01,"fadeOut":0.01,"sampleHash":")"
+                    {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":0.01,"fadeOut":0.01,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                                    + hash + R"(","file":)" + tone + R"(}}])"));
                 f.projection->finishFades();
             };
@@ -1085,7 +1094,8 @@ namespace collabgod
                     f.render (1);
                     f.batch (commands (
                         R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":)"
-                        + juce::String (edit % 2 == 0 ? -6 : 0) + R"(,"fadeIn":0.01,"fadeOut":0.01}}])"));
+                        + juce::String (edit % 2 == 0 ? -6 : 0)
+                        + R"(,"fadeIn":0.01,"fadeOut":0.01,"fadeInCurve":0,"fadeOutCurve":0}}])"));
                     f.play (19);
                 }
                 const auto heard = d->getRecording();
@@ -1160,7 +1170,8 @@ namespace collabgod
             const auto clip = [&] (const juce::String& type, double length)
             {
                 return R"([{"type":")" + type + R"(","args":{"id":"c","trackId":"t1","start":0,"length":)"
-                       + juce::String (length, 6) + R"(,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0)"
+                       + juce::String (length, 6)
+                       + R"(,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0)"
                        + (type == "clipAdd" ? R"(,"sampleHash":")" + hash + R"(","file":)" + fileJson (ramp)
                                             : juce::String())
                        + "}}]";
@@ -1273,7 +1284,7 @@ namespace collabgod
             {
                 return R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":)"
                        + juce::String (gainDb) + R"(,"fadeIn":)" + juce::String (fadeIn) + R"(,"fadeOut":)"
-                       + juce::String (fadeOut) + "}}]";
+                       + juce::String (fadeOut) + R"(,"fadeInCurve":0,"fadeOutCurve":0}}])";
             };
             const juce::String remove = R"([{"type":"clipRemove","args":{"id":"c"}}])";
             const std::vector<Case> cases {
@@ -1305,8 +1316,9 @@ namespace collabgod
                 f.projection->finishFades();
                 const auto add =
                     R"([{"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":)"
-                    + juce::String (c.fadeIn) + R"(,"fadeOut":)" + juce::String (c.fadeOut) + R"(,"sampleHash":")"
-                    + hash + R"(","file":)" + fileJson (ramp) + "}}]";
+                    + juce::String (c.fadeIn) + R"(,"fadeOut":)" + juce::String (c.fadeOut)
+                    + R"(,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")" + hash + R"(","file":)" + fileJson (ramp)
+                    + "}}]";
                 f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
                 if (c.edit.isNotEmpty())
                     f.batch (commands (add));
@@ -1353,6 +1365,236 @@ namespace collabgod
                     f.play (100); // the fade it keeps is at most a second
                     r.expect (f.bridge->engineReadback().tracks.front().clips.empty(),
                               c.name + ": and it is gone from the readback");
+                }
+            }
+        }
+
+        //==============================================================================
+        /** How far a clip's fades let it through at `seconds`, by EngineProjection::fadeGain: the
+            app's own formula, as fadeLevel in packages/interface/src/engine/reference.ts is the page's. */
+        double fadeLevelOf (const bridge::EngineClipState& c, double seconds)
+        {
+            const auto end = c.start + c.length;
+            if (seconds < c.start || seconds >= end)
+                return 0.0;
+            auto level = 1.0;
+            if (c.fadeIn > 0.0 && seconds < c.start + c.fadeIn)
+                level *= EngineProjection::fadeGain (c.fadeInCurve, (seconds - c.start) / c.fadeIn);
+            if (c.fadeOut > 0.0 && seconds > end - c.fadeOut)
+                level *= EngineProjection::fadeGain (c.fadeOutCurve, (end - seconds) / c.fadeOut);
+            return level;
+        }
+
+        const bridge::EngineClipState* findClipState (const bridge::EngineReadback& rb, const juce::String& id)
+        {
+            for (const auto& t : rb.tracks)
+                for (const auto& c : t.clips)
+                    if (c.id == id)
+                        return &c;
+            return nullptr;
+        }
+
+        /**
+            The engine plays the curve that is drawn (#198, ADR-0026). The clips of
+            08-fade-curves.json, each fade at each extreme, are made of a constant, so what
+            Tracktion plays is the fade's level itself; rendered offline, it must be the level the
+            example gives at each of its times, which the page's reference is held to as well.
+            Without cmake/TracktionPatches.cmake's fade curve patch, Tracktion plays every fade
+            as a straight line and this fails.
+        */
+        void testFadeCurvesAsDrawn (Results& r)
+        {
+            say ("Fades play the curve the page draws (#198)");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            const auto samples = temp.folder.getChildFile ("samples");
+            samples.createDirectory();
+            constexpr float constant = 0.5f;
+            for (const auto* name : { "a.wav", "b.wav", "c.wav" })
+                writeWav (samples.getChildFile (name), 2.0, [] (int) { return constant; });
+            const auto prefix = (samples.getFullPathName() + juce::File::getSeparatorString()).replace ("\\", "\\\\");
+            const auto example = juce::JSON::parse (juce::File (COLLABGOD_PROJECTION_EXAMPLES_DIR)
+                                                        .getChildFile ("08-fade-curves.json")
+                                                        .loadFileAsString()
+                                                        .replace ("${samples}/", prefix));
+            if (! r.expect (example["levels"].isArray(), "08-fade-curves.json is there, with levels"))
+                return;
+
+            r.expect (static_cast<bool> (f.batch (example["commands"])["ok"]), "08-fade-curves.json is carried out");
+            f.projection->finishFades();
+            const auto readback = f.bridge->engineReadback();
+
+            const auto file = temp.folder.getChildFile ("curves.wav");
+            te::Renderer::renderToFile (f.host->getEdit(), file, false);
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            juce::AudioBuffer<float> heard;
+            double rate = sampleRate;
+            if (const std::unique_ptr<juce::AudioFormatReader> reader { formats.createReaderFor (file) })
+            {
+                rate = reader->sampleRate;
+                heard.setSize (static_cast<int> (reader->numChannels), static_cast<int> (reader->lengthInSamples));
+                reader->read (&heard, 0, heard.getNumSamples(), 0, true, true);
+            }
+            if (! r.expect (heard.getNumSamples() > 0, "the clips render"))
+                return;
+
+            // Full level: the constant through the clip's gain, its track and the master's headroom.
+            const auto at = [&] (double seconds)
+            {
+                const auto i =
+                    juce::jlimit (0, heard.getNumSamples() - 1, static_cast<int> (std::lround (seconds * rate)));
+                return static_cast<double> (heard.getSample (0, i));
+            };
+
+            int checked = 0;
+            double worst = 0.0, worstFormula = 0.0;
+            for (const auto& level : *example["levels"].getArray())
+            {
+                const auto id = level["clip"].toString();
+                const auto seconds = static_cast<double> (level["at"]);
+                const auto expected = static_cast<double> (level["level"]);
+                const auto* clip = findClipState (readback, id);
+                if (! r.expect (clip != nullptr, "08-fade-curves.json: clip " + id + " is there"))
+                    continue;
+
+                // The app's formula gives the example's level: the same as the page's.
+                const auto formula = fadeLevelOf (*clip, seconds);
+                worstFormula = std::max (worstFormula, std::abs (formula - expected));
+                r.expect (std::abs (formula - expected) < 1e-9,
+                          "clip " + id + " at " + juce::String (seconds) + " s: EngineProjection::fadeGain gives "
+                              + juce::String (formula, 9) + ", the example " + juce::String (expected, 9));
+
+                // Tracktion plays it. A sample either way of the time, at the steepest of these
+                // points, moves the level by under 0.0001.
+                const auto full = at (clip->start + clip->length / 2.0);
+                const auto played = full > 0.0 ? at (seconds) / full : 0.0;
+                worst = std::max (worst, std::abs (played - expected));
+                r.expect (full > 0.1 && std::abs (played - expected) < 0.002,
+                          "clip " + id + " at " + juce::String (seconds) + " s plays at " + juce::String (played, 5)
+                              + " of full level, as drawn " + juce::String (expected, 5) + " (full level "
+                              + juce::String (full, 4) + ")");
+                ++checked;
+            }
+            say ("  " + juce::String (checked) + " points on 6 curved fades: largest difference from the curve "
+                 + juce::String (worst, 6) + " as played, " + juce::String (worstFormula, 12)
+                 + " by the app's formula");
+            r.expect (checked >= 18, "every extreme of each fade is checked at several points");
+        }
+
+        /**
+            A fade's curve changed while the clip plays never clicks (#198): the edit's fades
+            (#29) cross from the old curve to the new one as from any other old value to a new
+            one. Dragged, as a person drags a fade handle up, the change comes a frame at a time.
+            Once the fade is reached, it plays the new curve.
+        */
+        void testCurveChangesWhilePlaying (Results& r)
+        {
+            say ("A fade's curve changed while the clip plays: no click, and the new curve plays (#198)");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            constexpr double seconds = 4.0;
+            const auto ramp = writeWav (temp.folder.getChildFile ("ramp.wav"), seconds, [] (int i)
+                                        { return 0.2f + 0.6f * static_cast<float> (i) / (4.0f * 44100.0f); });
+            const auto hash = juce::String::repeatedString ("f", 64);
+            const auto master = juce::Decibels::decibelsToGain (EngineProjection::headroomDb);
+
+            const auto set = [] (double fadeInCurve, double fadeOutCurve)
+            {
+                return R"([{"type":"clipSet","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":1,"fadeOut":1,"fadeInCurve":)"
+                       + juce::String (fadeInCurve) + R"(,"fadeOutCurve":)" + juce::String (fadeOutCurve) + "}}]";
+            };
+
+            struct Case
+            {
+                juce::String name;
+                double at;
+                /** Each a frame (20 ms) after the last. */
+                juce::StringArray edits;
+                double fadeInCurve, fadeOutCurve;
+                /** Where the new curve must be heard, or 0 for nowhere in the recording. */
+                double heardAt;
+            };
+            const std::vector<Case> cases {
+                { "fade out bowed down before it", 2.5, { set (0.0, -1.0) }, 0.0, -1.0, 3.5 },
+                { "fade out bowed up before it, dragged",
+                  2.5,
+                  { set (0.0, 0.25), set (0.0, 0.5), set (0.0, 0.75), set (0.0, 1.0) },
+                  0.0,
+                  1.0,
+                  3.5 },
+                // Bowed down, so the clip's own end, which the recording reaches, is not a step: bowed
+                // up, a fade's last samples fall from about a quarter of its level to nothing.
+                { "fade out bowed down inside it", 3.3, { set (0.0, -1.0) }, 0.0, -1.0, 0.0 },
+                { "fade in bowed up inside it", 0.3, { set (1.0, 0.0) }, 1.0, 0.0, 0.0 },
+                { "fade in bowed down inside it, dragged",
+                  0.3,
+                  { set (-0.25, 0.0), set (-0.5, 0.0), set (-0.75, 0.0), set (-1.0, 0.0) },
+                  -1.0,
+                  0.0,
+                  0.0 },
+            };
+
+            for (const auto& c : cases)
+            {
+                f.stop();
+                f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}}])"));
+                f.projection->finishFades();
+                f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+                f.batch (commands (
+                    R"([{"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":0,"fadeIn":1,"fadeOut":1,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
+                    + hash + R"(","file":)" + fileJson (ramp) + "}}]"));
+                if (! f.start (c.at))
+                    continue;
+                f.play (4); // past the first reads of the file
+
+                auto* d = f.device();
+                const auto t0 = playhead (f);
+                constexpr int blocks = 130;
+                d->startRecording (blocks * block);
+                f.render (1);
+                for (int i = 0; i < c.edits.size(); ++i)
+                {
+                    if (i > 0)
+                        f.play (2);
+                    f.batch (commands (c.edits[i]));
+                }
+                f.play (blocks - 1 - 2 * (c.edits.size() - 1));
+                const auto heard = d->getRecording();
+                const auto stopped = f.stoppedSinceStart || ! f.host->getEdit().getTransport().isPlaying();
+                f.stop();
+                if (stopped)
+                {
+                    say ("  (the transport stopped by itself during a case, #101: skipped)");
+                    continue;
+                }
+
+                const auto step = largestStep (heard, 1, heard.getNumSamples());
+                say ("  " + c.name + ": largest step " + juce::String (step, 5));
+                r.expect (step < 0.01f, c.name + ": no click; the largest step is " + juce::String (step, 4) + " "
+                                            + whereLargestStep (heard));
+
+                const auto readback = f.bridge->engineReadback();
+                const auto* clip = findClipState (readback, "c");
+                r.expect (clip != nullptr && std::abs (clip->fadeInCurve - c.fadeInCurve) < 1e-9
+                              && std::abs (clip->fadeOutCurve - c.fadeOutCurve) < 1e-9,
+                          c.name + ": the readback has the new curves");
+
+                if (c.heardAt > 0.0 && clip != nullptr)
+                {
+                    const auto i = static_cast<int> (std::lround ((c.heardAt - t0) * sampleRate));
+                    const auto ramped = 0.2 + 0.6 * c.heardAt / seconds;
+                    const auto expected = ramped * fadeLevelOf (*clip, c.heardAt) * master;
+                    const auto before = ramped * (seconds - c.heardAt) * master; // the straight line it was
+                    const auto played = i >= 0 && i < heard.getNumSamples() ? heard.getSample (0, i) : -1.0f;
+                    r.expect (std::abs (played - expected) < 0.002 && std::abs (expected - before) > 0.02,
+                              c.name + ": at " + juce::String (c.heardAt) + " s it plays " + juce::String (played, 4)
+                                  + ", the new curve's " + juce::String (expected, 4) + ", not the old one's "
+                                  + juce::String (before, 4));
                 }
             }
         }
@@ -1458,7 +1700,7 @@ namespace collabgod
                 fileJson (writeWav (temp.folder.getChildFile ("full.wav"), 2.0, [] (int) { return 1.0f; }));
             const auto hash = juce::String::repeatedString ("c", 64);
             f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}},
-                {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                                + hash + R"(","file":)" + full + R"(}}])"));
 
             const auto master = f.host->getEdit().getMasterVolumePlugin();
@@ -1491,9 +1733,9 @@ namespace collabgod
             const auto hash = juce::String::repeatedString ("d", 64);
 
             const auto answer = f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}},
-                {"type":"clipAdd","args":{"id":"here","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                {"type":"clipAdd","args":{"id":"here","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                                                    + hash + R"(","file":)" + tone + R"(}},
-                {"type":"clipAdd","args":{"id":"gone","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                {"type":"clipAdd","args":{"id":"gone","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                                                    + hash + R"(","file":)" + gone + R"(}}])"));
             r.expect (static_cast<bool> (answer["ok"]), "a file that cannot be read does not refuse the batch");
 
@@ -1513,7 +1755,7 @@ namespace collabgod
             f.stop();
 
             const auto relative = f.batch (commands (
-                R"([{"type":"clipAdd","args":{"id":"rel","trackId":"t1","start":0,"length":1,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                R"([{"type":"clipAdd","args":{"id":"rel","trackId":"t1","start":0,"length":1,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                 + hash + R"(","file":"samples/kick.wav"}}])"));
             r.expect (! static_cast<bool> (relative["ok"]) && relative["error"].toString().contains ("absolute"),
                       "a path that is not absolute is refused: " + relative["error"].toString());
@@ -1534,6 +1776,8 @@ namespace collabgod
         testResampledClips (r);
         testEndChangesWhilePlaying (r);
         testEditsInLongFades (r);
+        testFadeCurvesAsDrawn (r);
+        testCurveChangesWhilePlaying (r);
         testGraphSwapsKeepPlaying (r);
         testHeadroom (r);
         testFilesThatCannotBeRead (r);
@@ -1577,6 +1821,8 @@ namespace collabgod
             args->setProperty ("gainDb", -12.0);
             args->setProperty ("fadeIn", 0.0);
             args->setProperty ("fadeOut", 0.0);
+            args->setProperty ("fadeInCurve", 0.0);
+            args->setProperty ("fadeOutCurve", 0.0);
             args->setProperty ("sampleHash", juce::String::repeatedString ("e", 64));
             args->setProperty ("file", files[random.nextInt (files.size())].getFullPathName());
             auto* command = new juce::DynamicObject();
@@ -1642,10 +1888,11 @@ namespace collabgod
                 for (int m = 0; m < 20; ++m)
                 {
                     const auto id = random.nextInt (clips);
-                    const auto json = R"([{"type":"clipSet","args":{"id":"c)" + juce::String (id) + R"(","trackId":"t)"
-                                      + juce::String (random.nextInt (50)) + R"(","start":)"
-                                      + juce::String (20.0 + random.nextDouble() * 100.0)
-                                      + R"(,"length":0.5,"offset":0,"gainDb":-12,"fadeIn":0,"fadeOut":0}}])";
+                    const auto json =
+                        R"([{"type":"clipSet","args":{"id":"c)" + juce::String (id) + R"(","trackId":"t)"
+                        + juce::String (random.nextInt (50)) + R"(","start":)"
+                        + juce::String (20.0 + random.nextDouble() * 100.0)
+                        + R"(,"length":0.5,"offset":0,"gainDb":-12,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0}}])";
                     f.batch (commands (json));
                     const auto [a, b] = f.projection->lastBatchMs();
                     apply.push_back (a);
@@ -1730,6 +1977,8 @@ namespace collabgod
                     args->setProperty ("gainDb", -12.0);
                     args->setProperty ("fadeIn", 0.0);
                     args->setProperty ("fadeOut", 0.0);
+                    args->setProperty ("fadeInCurve", 0.0);
+                    args->setProperty ("fadeOutCurve", 0.0);
                     args->setProperty ("sampleHash", juce::String::repeatedString ("f", 64));
                     args->setProperty ("file", config.file.getFullPathName());
                     auto* command = new juce::DynamicObject();

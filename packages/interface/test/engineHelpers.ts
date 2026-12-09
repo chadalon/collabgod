@@ -83,6 +83,8 @@ export function randomChange(view: SessionView, random: Random, n: number): Chan
           gain: 0,
           fadeIn: 0,
           fadeOut: 0,
+          fadeInCurve: 0,
+          fadeOutCurve: 0,
           // Samples 1 to 3 are here, 4 is missing.
           sample: sample(1 + random.int(4)),
         },
@@ -106,7 +108,14 @@ export function randomChange(view: SessionView, random: Random, n: number): Chan
     case 11:
       return clip === undefined
         ? { type: 'tempo.set', tempo: 120 }
-        : { type: 'clip.fade', clipId: clip.id, fadeIn: tick(800), fadeOut: tick(800) };
+        : {
+            type: 'clip.fade',
+            clipId: clip.id,
+            fadeIn: tick(800),
+            fadeOut: tick(800),
+            fadeInCurve: random.int(9) / 4 - 1,
+            fadeOutCurve: random.int(9) / 4 - 1,
+          };
     case 12:
       return clip === undefined ? { type: 'tempo.set', tempo: 120 } : { type: 'clip.remove', clipId: clip.id };
     default:
@@ -252,6 +261,8 @@ export interface Example {
   readonly batches?: Command[][];
   readonly rebuild?: Command[];
   readonly readback: EngineDocument;
+  /** How far a clip's fades let it through at a time on the timeline: `fadeLevel` in the reference. */
+  readonly levels?: { readonly clip: string; readonly at: number; readonly level: number }[];
 }
 
 export function readExamples(): Example[] {

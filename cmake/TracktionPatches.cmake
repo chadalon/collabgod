@@ -201,3 +201,120 @@ collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
     }
 "
     "clear after a clip's end in its node (#29)")
+
+# 4. A clip's fades follow a curve the session gives them (#198, ADR-0026).
+#
+#    Tracktion has four fixed fade shapes; the session's fades have a continuous curve, gain =
+#    t^k with k = 2^(-3 * curve) (app/src/FadeCurve.h). A clip's state may hold the power k of
+#    each fade, as collabgodFadeInPower and collabgodFadeOutPower, which the patch hands to the
+#    clip's FadeInOutNode; it raises the fade's position to that power for each sample, where
+#    the linear fade used it as it was. A power of 1, or none, is Tracktion's own fade, so other
+#    clips and Tracktion's other fades are unchanged. The node allocates nothing and takes no
+#    lock: std::pow on each sample of a fade, for each channel. --projection-test renders each
+#    extreme of each fade and fails without it.
+#    Upstream: to be reported (#182).
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.h"
+"                   AudioFadeCurve::Type fadeInType, AudioFadeCurve::Type fadeOutType,
+                   bool clearSamplesOutsideFade);"
+"                   AudioFadeCurve::Type fadeInType, AudioFadeCurve::Type fadeOutType,
+                   bool clearSamplesOutsideFade,
+                   // CollabGod patch (cmake/TracktionPatches.cmake): gain = alpha^power, where 1 is the type's own.
+                   double fadeInPower = 1.0, double fadeOutPower = 1.0);"
+    "fade curves: the node's powers (#198)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.h"
+"    AudioFadeCurve::Type fadeInType, fadeOutType;
+    bool clearExtraSamples = true;"
+"    AudioFadeCurve::Type fadeInType, fadeOutType;
+    // CollabGod patch (cmake/TracktionPatches.cmake): each fade's power, 1 for the type's own curve.
+    double fadeInPower = 1.0, fadeOutPower = 1.0;
+    bool clearExtraSamples = true;"
+    "fade curves: the node's powers (#198)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
+"    inline void processSection (choc::buffer::ChannelArrayView<float> audio, TimeRange editTime,
+                                TimeRange fadeIn, AudioFadeCurve::Type fadeInType,
+                                TimeRange fadeOut, AudioFadeCurve::Type fadeOutType,
+                                bool clearExtraSamples)
+    {"
+"    // CollabGod patch (cmake/TracktionPatches.cmake): a fade section whose gain is alpha^power, or the
+    // type's own curve when the power is 1. Allocates nothing.
+    inline void applyFadeSection (juce::AudioBuffer<float>& buffer, int startSample, int numSamples,
+                                  AudioFadeCurve::Type type, double power, double startAlpha, double endAlpha)
+    {
+        if (power == 1.0)
+        {
+            AudioFadeCurve::applyCrossfadeSection (buffer, startSample, numSamples, type, (float) startAlpha, (float) endAlpha);
+            return;
+        }
+
+        const auto delta = (endAlpha - startAlpha) / numSamples;
+        auto channels = buffer.getArrayOfWritePointers();
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const auto alpha = juce::jlimit (0.0, 1.0, startAlpha + delta * i);
+            const auto gain = alpha > 0.0 ? (float) std::pow (alpha, power) : 0.0f;
+
+            for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+                channels[channel][startSample + i] *= gain;
+        }
+    }
+
+    inline void processSection (choc::buffer::ChannelArrayView<float> audio, TimeRange editTime,
+                                TimeRange fadeIn, AudioFadeCurve::Type fadeInType,
+                                TimeRange fadeOut, AudioFadeCurve::Type fadeOutType,
+                                bool clearExtraSamples, double fadeInPower, double fadeOutPower)
+    {"
+    "fade curves: apply a power (#198)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
+"                AudioFadeCurve::applyCrossfadeSection (buffer,
+                                                       startSamp, endSamp - startSamp,
+                                                       fadeInType,
+                                                       (float) alpha1,
+                                                       (float) alpha2);"
+"                applyFadeSection (buffer, startSamp, endSamp - startSamp, fadeInType, fadeInPower, alpha1, alpha2);"
+    "fade curves: apply a power (#198)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
+"                AudioFadeCurve::applyCrossfadeSection (buffer,
+                                                       startSamp, endSamp - startSamp,
+                                                       fadeOutType,
+                                                       juce::jlimit (0.0f, 1.0f, (float) (1.0 - alpha1)),
+                                                       juce::jlimit (0.0f, 1.0f, (float) (1.0 - alpha2)));"
+"                applyFadeSection (buffer, startSamp, endSamp - startSamp, fadeOutType, fadeOutPower,
+                                  juce::jlimit (0.0, 1.0, 1.0 - alpha1), juce::jlimit (0.0, 1.0, 1.0 - alpha2));"
+    "fade curves: apply a power (#198)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
+"                              bool clearSamplesOutsideFade)
+    : TracktionEngineNode (ps),
+      input (std::move (inputNode)),
+      fadeIn (in),
+      fadeOut (out),
+      fadeInType (fadeInType_),
+      fadeOutType (fadeOutType_),
+      clearExtraSamples (clearSamplesOutsideFade)"
+"                              bool clearSamplesOutsideFade,
+                              double fadeInPower_, double fadeOutPower_)
+    : TracktionEngineNode (ps),
+      input (std::move (inputNode)),
+      fadeIn (in),
+      fadeOut (out),
+      fadeInType (fadeInType_),
+      fadeOutType (fadeOutType_),
+      fadeInPower (fadeInPower_),
+      fadeOutPower (fadeOutPower_),
+      clearExtraSamples (clearSamplesOutsideFade)"
+    "fade curves: the node's powers (#198)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
+"                                fadeOut + dynamicOffset, fadeOutType,
+                                clearExtraSamples);"
+"                                fadeOut + dynamicOffset, fadeOutType,
+                                clearExtraSamples, fadeInPower, fadeOutPower);"
+    "fade curves: apply a power (#198)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_EditNodeBuilder.cpp"
+"                                        clip.getFadeInType(), clip.getFadeOutType(),
+                                        true);"
+"                                        clip.getFadeInType(), clip.getFadeOutType(),
+                                        true,
+                                        // CollabGod patch (cmake/TracktionPatches.cmake): each fade's power, if the clip has one.
+                                        static_cast<double> (clip.state.getProperty (juce::Identifier (\"collabgodFadeInPower\"), 1.0)),
+                                        static_cast<double> (clip.state.getProperty (juce::Identifier (\"collabgodFadeOutPower\"), 1.0)));"
+    "fade curves: a clip's powers (#198)")
