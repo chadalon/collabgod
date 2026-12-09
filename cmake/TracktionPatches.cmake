@@ -205,10 +205,10 @@ collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
 # 4. A clip's fades follow a curve the session gives them (#198, ADR-0026).
 #
 #    Tracktion has four fixed fade shapes; the session's fades have a continuous curve, gain =
-#    t^k with k = 2^(-3 * curve) (app/src/FadeCurve.h). A clip's state may hold the power k of
-#    each fade, as collabgodFadeInPower and collabgodFadeOutPower, which the patch hands to the
-#    clip's FadeInOutNode; it raises the fade's position to that power for each sample, where
-#    the linear fade used it as it was. A power of 1, or none, is Tracktion's own fade, so other
+#    t^k with k = 2^(-3 * curve) (EngineProjection::fadePower in app/src/EngineProjection.h). A
+#    clip's state may hold the power k of each fade, as collabgodFadeInPower and
+#    collabgodFadeOutPower, which the patch hands to the clip's FadeInOutNode; it raises the
+#    fade's position to that power for each sample, where the linear fade used it as it was. A power of 1, or none, is Tracktion's own fade, so other
 #    clips and Tracktion's other fades are unchanged. The node allocates nothing and takes no
 #    lock: std::pow on each sample of a fade, for each channel. --projection-test renders each
 #    extreme of each fade and fails without it.
