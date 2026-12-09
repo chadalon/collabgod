@@ -138,7 +138,8 @@ namespace collabgod
                               DocumentWindow::allButtons)
         {
             setUsingNativeTitleBar (true);
-            setContentOwned (new WebUi (host, std::move (ui)), false);
+            page = new WebUi (host, std::move (ui));
+            setContentOwned (page, false);
             setResizable (true, true);
             setResizeLimits (640, 400, 10000, 10000);
             centreWithSize (1280, 800);
@@ -150,7 +151,28 @@ namespace collabgod
 
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
 
+        // JUCE gives the keyboard to the window itself when it opens and each time it is
+        // activated, so the page's shortcuts did nothing until it was clicked (#166). Both, since
+        // neither is sure to come alone: on Windows JUCE answers activation itself, without the
+        // default handling that moves the keyboard, and the keyboard can come back to the window
+        // while it stays active, from a dialog of this app's own. Extra calls cost nothing.
+        void activeWindowStatusChanged() override
+        {
+            DocumentWindow::activeWindowStatusChanged();
+            if (page != nullptr && isActiveWindow())
+                page->focusPage();
+        }
+
+        void focusGained (FocusChangeType) override
+        {
+            if (page != nullptr)
+                page->focusPage();
+        }
+
     private:
+        /** The content, which the window owns. Null until the constructor sets it. */
+        WebUi* page = nullptr;
+
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
     };
 

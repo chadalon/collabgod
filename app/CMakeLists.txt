@@ -82,12 +82,13 @@ target_sources(collabgod PRIVATE
     src/UiFiles.h
     src/WebUi.cpp
     src/WebUi.h
-    src/WebViewBackground.h)
+    src/WebViewBackground.h
+    src/WebViewFocus.h)
 
 if(APPLE)
-    target_sources(collabgod PRIVATE src/WebViewBackground_mac.mm)
+    target_sources(collabgod PRIVATE src/WebViewBackground_mac.mm src/WebViewFocus_mac.mm)
 else()
-    target_sources(collabgod PRIVATE src/WebViewBackground.cpp)
+    target_sources(collabgod PRIVATE src/WebViewBackground.cpp src/WebViewFocus.cpp)
 endif()
 
 # BridgeContract.h includes BridgeCodec.h from src/.
