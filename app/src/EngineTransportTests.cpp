@@ -745,6 +745,26 @@ namespace collabgod
             r.expect (f.start(), "and plays again");
             f.play (10);
 
+            // The audio plays on while the message thread is held up, as a MIDI device scan
+            // holds it before Tracktion stops (#101): the poll timer never sees it. Play comes
+            // back from where the audio stopped, not from where the timer last saw it (macOS CI).
+            const auto timerSaw = f.transport->state().position;
+            if (auto* d = f.device())
+            {
+                std::thread audio ([d] { d->render (40); });
+                audio.join();
+            }
+            const auto heard = f.transport->state().position;
+            f.host->getEdit().getTransport().stop (false, false);
+            r.expect (pumpUntil ([&] { return f.transport->state().playing; }, 3000),
+                      "stopped by Tracktion while the message thread was busy, it plays again");
+            const auto resumed = f.transport->state().position;
+            r.expect (heard > timerSaw + 0.3 && std::abs (resumed - heard) < 0.1,
+                      "from where the audio stopped: " + juce::String (resumed, 3) + " against "
+                          + juce::String (heard, 3) + ", not where the timer last saw it, "
+                          + juce::String (timerSaw, 3));
+            f.play (10);
+
             // The output changes while playing: play comes back once the new one has settled.
             const auto* const other =
                 f.host->getDeviceManager().getCurrentAudioDevice()->getName() == "Simulated Output 1"

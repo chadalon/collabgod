@@ -101,6 +101,11 @@ namespace collabgod
         double audiblePosition() const;
         /** The playhead the audio has reached, less the latency, or nothing while a seek is on its way. */
         double playedPosition() const;
+        /** The graph's and the output's latency, in seconds. */
+        double latencySeconds() const;
+        /** Where the audio had got to when Tracktion stopped by itself, as heard: its playhead
+            stays where it stopped. Negative if there is no playback context to ask. */
+        double stoppedAt() const;
         /** Whether a seek made while playing is still on its way to the audio thread. */
         bool seekPending() const;
         [[noreturn]] static void refuse (const juce::String&);
@@ -118,7 +123,9 @@ namespace collabgod
         bool waiting = false;
         /** Counts play requests, so one that waited is dropped if stop or another play came since. */
         juce::uint32 request = 0;
-        /** Where it was last heard playing, to play again from there after a stop nobody asked for. */
+        /** Where it was last heard playing, to play again from there after a stop nobody asked for.
+            Kept by the poll timer, so it is late when the message thread was held up, as a MIDI
+            device scan does; `stoppedAt` corrects it. */
         double lastPlaying = 0.0;
         /** A seek made while playing, and when, until the audio's playhead has reached it:
             until then the context still reports where it was before. Negative when none. */

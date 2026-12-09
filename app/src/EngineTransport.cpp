@@ -250,12 +250,8 @@ namespace collabgod
 
         // The playhead as of the latest audio block, less what has yet to come out of the
         // graph and the output. Tracktion's own getAudibleTimelineTime is not kept up to date.
-        double latency = context->getLatencySamples() / juce::jmax (1.0, context->getSampleRate());
-        if (auto* device = host.getDeviceManager().getCurrentAudioDevice())
-            latency += device->getOutputLatencyInSamples() / juce::jmax (1.0, device->getCurrentSampleRate());
-
         const auto playhead = context->getPosition().inSeconds();
-        auto position = playhead - latency;
+        auto position = playhead - latencySeconds();
         // Just after play or a seek, what is heard is where it started, not the latency before it.
         if (heardFrom >= 0.0 && playhead >= heardFrom && position < heardFrom)
             return heardFrom;
@@ -285,6 +281,24 @@ namespace collabgod
         return s;
     }
 
+    double EngineTransport::latencySeconds() const
+    {
+        auto* context = edit.getTransport().getCurrentPlaybackContext();
+        double latency =
+            context == nullptr ? 0.0 : context->getLatencySamples() / juce::jmax (1.0, context->getSampleRate());
+        if (auto* device = host.getDeviceManager().getCurrentAudioDevice())
+            latency += device->getOutputLatencyInSamples() / juce::jmax (1.0, device->getCurrentSampleRate());
+        return latency;
+    }
+
+    double EngineTransport::stoppedAt() const
+    {
+        auto* context = edit.getTransport().getCurrentPlaybackContext();
+        if (context == nullptr)
+            return -1.0;
+        return juce::jmax (0.0, context->getPosition().inSeconds() - latencySeconds());
+    }
+
     //==============================================================================
     void EngineTransport::poll()
     {
@@ -312,6 +326,12 @@ namespace collabgod
         if (stoppedSince < 0.0)
         {
             stoppedSince = now;
+            // The audio may have played on since the timer last saw it, if the message thread
+            // was held up, as a MIDI device scan holds it before Tracktion stops (#101). Its
+            // playhead stopped where the audio did. Earlier than the last poll is a playhead
+            // that went back, round the loop or to a new context, so the poll is kept then.
+            if (const auto at = stoppedAt(); at > lastPlaying && ! seekPending())
+                lastPlaying = at;
             return;
         }
         if (now - stoppedSince < stoppedForMs)
