@@ -96,7 +96,7 @@ In a browser, the built page with `#benchmark` at the end of its address shows t
 | **Add track**, Ctrl+T, Cmd+T | A new track at the end |
 | **Import audio…**, Ctrl+I, Cmd+I | The system's file dialog; the files go on the selected clip's track, or the first, at the playhead, one after another, as one undo step. With no tracks, on a new one, in the same step |
 | Drop files from the file browser on a track | The same, where they were dropped, on the grid. The lane they would land on is lit while they are dragged. Below the last track, they go on a new track named after the first file, in the same undo step |
-| Ctrl+Z, Ctrl+Y, Cmd+Z, Cmd+Shift+Z | Undo and redo. The clip an undo or redo brought back or changed is selected. If someone else has changed your last step since, undo does nothing, in part or at all, and a notice says why; pressing again undoes the step before it (ADR-0025). Redo works the same |
+| Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, Cmd+Z, Cmd+Shift+Z | Undo and redo. The clip an undo or redo brought back or changed is selected. If someone else has changed your last step since, undo does nothing, in part or at all, and a notice says why; pressing again undoes the step before it (ADR-0025). Redo works the same |
 
 The clip's waveform is drawn with its gain and its fades, so a change shows as it is made. Selection and handles are rectangles in the frame's `over` list, drawn after the clips. A press while the last drag's edit is still being made does nothing, since its preview, not the session, is what is drawn.
 
