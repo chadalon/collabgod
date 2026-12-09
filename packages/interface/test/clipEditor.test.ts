@@ -237,6 +237,102 @@ describe('the clip editor', () => {
     expect(editor.modifiersChanged(alt)).toBe(false);
   });
 
+  it('lets Shift decide the grid for as long as the drag lasts, with the pointer still too', () => {
+    const { editor, submitted } = setup();
+    editor.down(1200, 36, none);
+    // 2400 ticks from the clip's start was grabbed; at x 1605 its start would be 13,650.
+    editor.move(1605, 36, none);
+    expect(editor.preview?.clips.get('a')?.start).toBe(13_440);
+    expect(editor.modifiersChanged({ shift: true, alt: false })).toBe(true);
+    expect(editor.preview?.clips.get('a')?.start).toBe(13_650);
+    expect(editor.modifiersChanged(none)).toBe(true);
+    expect(editor.preview?.clips.get('a')?.start).toBe(13_440);
+    editor.up(1605, 36, { shift: true, alt: false });
+    expect(submitted).toEqual([{ type: 'clip.move', clipId: 'a', trackId: 't1', start: 13_650 }]);
+  });
+
+  it('follows Alt before the drag has begun, and makes nothing if it never does', async () => {
+    const { editor, submitted, session } = setup();
+    const before = canonical(session);
+    // Pressed with Alt, let go of it before moving past the threshold: a move.
+    editor.down(1200, 36, alt);
+    editor.move(1201, 36, none);
+    expect(editor.preview).toBeUndefined();
+    editor.move(1600, 36, none);
+    expect(editor.status).toBe('Moving');
+    editor.up(1600, 36, none);
+    expect(submitted).toEqual([{ type: 'clip.move', clipId: 'a', trackId: 't1', start: 13_440 }]);
+    await settle();
+    // Pressed without Alt, Alt pressed with the pointer still, then moved: a copy.
+    editor.down(1600, 36, none);
+    expect(editor.modifiersChanged(alt)).toBe(true);
+    expect(editor.preview).toBeUndefined();
+    editor.move(1700, 36, alt);
+    expect(editor.status).toBe('Copying');
+    editor.up(1700, 36, alt);
+    expect(submitted[1]).toMatchObject({ type: 'clip.add', clip: { start: 14_400 } });
+    await settle();
+    // Switched back and forth without ever passing the threshold: nothing.
+    const now = canonical(session);
+    expect(now).not.toBe(before);
+    editor.down(1700, 36, alt);
+    editor.move(1701, 36, none);
+    editor.move(1700, 37, alt);
+    editor.up(1700, 37, none);
+    expect(submitted).toHaveLength(2);
+    expect(canonical(session)).toBe(now);
+  });
+
+  it('ignores Alt on a trim, a fade or a gain drag', async () => {
+    const { editor, submitted, clip, session } = setup();
+    // The left edge, 2 pixels in, with Alt down from the press and changed with the pointer still.
+    editor.down(962, 36, alt);
+    editor.move(1060, 36, alt);
+    expect(editor.status).toBe('Trimming the start');
+    expect(editor.modifiersChanged(none)).toBe(true);
+    expect(editor.modifiersChanged(alt)).toBe(true);
+    expect(editor.status).toBe('Trimming the start');
+    expect(editor.preview?.clips.size).toBe(1);
+    editor.up(1060, 36, alt);
+    expect(submitted.map((c) => c.type)).toEqual(['clip.trim']);
+    await settle();
+    // The gain handle, top centre of the trimmed clip, dragged up with Alt.
+    const centre = 1056 + 432;
+    editor.down(centre, 4, alt);
+    editor.move(centre, -16, alt);
+    expect(editor.status).toBe('Gain +5.0 dB');
+    editor.up(centre, -16, none);
+    await settle();
+    // The fade-in handle, top left, with Alt let go and pressed again.
+    editor.down(1057, 4, alt);
+    editor.move(1150, 4, none);
+    expect(editor.modifiersChanged(alt)).toBe(true);
+    expect(editor.status).toBe('Fade in 0.50 s');
+    editor.up(1150, 4, alt);
+    expect(submitted.map((c) => c.type)).toEqual(['clip.trim', 'clip.gain', 'clip.fade']);
+    expect(clip('a')).toMatchObject({ gain: 5, fadeIn: 960 });
+    expect([...session.clips.keys()]).toEqual(['a']);
+  });
+
+  it('leaves nothing behind, copy included, when a drag that switched is cancelled', async () => {
+    const { editor, session, submitted, shown } = setup();
+    const before = canonical(session);
+    editor.down(1200, 36, alt);
+    editor.move(1600, 36, alt);
+    editor.move(1650, 36, none);
+    editor.move(1700, 36, alt);
+    expect(editor.preview?.clips.has('new1')).toBe(true);
+    expect(editor.cancel()).toBe(true);
+    expect(submitted).toEqual([]);
+    expect(canonical(session)).toBe(before);
+    expect(editor.preview).toBeUndefined();
+    expect(shown.at(-1)).toBeUndefined();
+    expect(editor.busy).toBe(false);
+    expect(editor.modifiersChanged(none)).toBe(false);
+    await settle();
+    expect(editor.selected?.id).toBe('a');
+  });
+
   it('trims, fades and changes gain through its handles, one operation each', async () => {
     const { editor, submitted, clip } = setup();
     // The left edge, 2 pixels in.
