@@ -5,7 +5,7 @@ description: Say where every open pull request stands in the review flow and in 
 
 # Where the open pull requests stand
 
-Answer two questions: where is each open pull request in the review flow, and what has to happen in what order. The flow is in `CONTRIBUTING.md` under "Review flow". Read it first, since it may have changed since this was written.
+Answer two questions: where is each open pull request in the review flow, and what has to happen in what order. The flow is how the maintainer usually works, in roughly this order: an agent or a person writes the pull request; the maintainer gives feedback; an agent reviews it; the maintainer tests by hand whatever is heard, seen or done on a real machine; and often an agent reads it once more before the maintainer merges. It is written down only here, so that this report can name the steps. If the person describes their flow differently, use theirs.
 
 This is a reading aid, never a gate. The flow is a habit the maintainer skips, repeats and reorders, so a step that has not happened is a fact to report, never a fault, a blocker or something owed. It only reads and reports. Do not comment, label, push, re-run CI or change a description unless the person asks for that in the same request. Nothing may depend on this skill having run.
 

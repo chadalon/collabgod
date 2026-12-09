@@ -16,7 +16,7 @@ Do not rely on anything outside this repository. If you learned something a late
 
 The current phase is the earliest [milestone](../../milestones) that still has open issues. Its epic issue lists the work in order. The current sprint is the open issue titled `Sprint N: ...`; prefer its committed issues. How sprints run is in [`CONTRIBUTING.md`](CONTRIBUTING.md#sprints). Phases 0 and 1 are specified in detail. Later phases are deliberately coarse and get refined when they start, so do not build ahead of the current phase.
 
-To see where the open pull requests stand and what order they should move in, use the `pr-status` skill (`.claude/skills/pr-status/SKILL.md`). The steps a pull request usually goes through are in [`CONTRIBUTING.md`](CONTRIBUTING.md#review-flow); they are a habit, not a gate, and an agent never reports one as missing or required.
+To see where the open pull requests stand and what order they should move in, use the `pr-status` skill (`.claude/skills/pr-status/SKILL.md`). It only reads, and its answer is advice: nothing about how a pull request gets reviewed is a rule beyond CI passing and a maintainer merging.
 
 ## Picking work
 

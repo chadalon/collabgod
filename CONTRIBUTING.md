@@ -14,16 +14,6 @@ This project is run in short iterations with a small backlog that is kept honest
 6. **CI must pass.** A maintainer reads every pull request before merging it. Agents and outside contributors never merge.
 7. **Squash merge.** The squash title follows [Conventional Commits](https://www.conventionalcommits.org): `feat(sync): order edits through the relay`.
 
-## Review flow
-
-How a pull request usually gets looked at, in roughly this order: an agent or a person writes it; the maintainer gives feedback; an agent reviews it; the maintainer tests by hand whatever is heard, seen or done on a real machine; and often an agent reads it once more before the maintainer merges.
-
-This describes a habit so that a new session knows what the comments on a pull request are. It is not a checklist and not a rule. The maintainer skips, repeats or reorders any of it. Nothing checks it, no label records it, and CI does not depend on it. The only gates are the ones under [Workflow](#workflow): CI passes, and a maintainer merges.
-
-For agents: never tell the maintainer that a step is missing, required or still owed, and never hold a pull request back because the habit was not followed. Asked whether something is ready, say what has been looked at and what has not, for example which commits came after the last review and what they change, and give your own view of the risk in that code. A further review is something to suggest on the strength of what changed, never because of where the pull request is in this list.
-
-When several pull requests are open, the `pr-status` skill (`.claude/skills/pr-status/SKILL.md`) reads them and says where each stands and in what order they could move. It only reads, and its answer is advice.
-
 ## Issue types
 
 | Label | Meaning |
