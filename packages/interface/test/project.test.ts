@@ -735,6 +735,32 @@ describe('adding audio (#32)', () => {
     expect(project.view.clips.size).toBe(0);
   });
 
+  it('adds nothing to a project opened, or made, while the files were read, and lists them as not added', async () => {
+    for (const next of ['open', 'new'] as const) {
+      const { app, person, project, trackId } = await withTrack();
+      app.files.set('/in/Theirs.collabgod', othersFile());
+      app.pick = ['/in/Theirs.collabgod'];
+      person.unsaved = ['discard'];
+      const waiting: (() => void)[] = [];
+      app.analyseSample = (path) =>
+        new Promise((resolve) => waiting.push(() => resolve(audioFile(path, waiting.length + 1))));
+      // A drop below the last track, and one onto a track, both for the project open now.
+      const below = project.importFiles(['/music/kick.wav'], { trackId: undefined, start: 0 });
+      const onto = project.importFiles(['/music/snare.wav'], { trackId, start: 0 });
+      expect(await (next === 'open' ? project.open() : project.newProject())).toBe(true);
+      const before = canonical(project.view);
+      for (const done of waiting) done();
+      expect(await below).toBe(0);
+      expect(await onto).toBe(0);
+      expect(canonical(project.view)).toBe(before);
+      expect(project.unsaved).toBe(false);
+      expect(person.told).toEqual([
+        'This file was not added:\nkick.wav: not added, since another project was opened while it was read',
+        'This file was not added:\nsnare.wav: not added, since another project was opened while it was read',
+      ]);
+    }
+  });
+
   it('makes a track for files put where there is none, named after the first file, in the same undo step', async () => {
     const { app, project } = setup();
     await project.start();
@@ -803,6 +829,7 @@ describe('adding audio (#32)', () => {
         { type: 'clip.add', clip: clip('c2', 960) },
       ],
     });
+    const batchId = other.history.undo.at(-1)?.opId ?? '';
     other.receive(
       order.next({
         id: 'bob:r:1',
@@ -823,6 +850,13 @@ describe('adding audio (#32)', () => {
     expect(notices).toEqual([stoppedNotice('undo')]);
     expect([...project.view.clips.keys()].sort()).toEqual(['c1', 'c2']);
     expect(project.view.tracks.get('t1')?.name).toBe('Kit');
+    // The batch has gone from the history, which is saved with the project, so the project has
+    // changed: saved and opened again, the next undo does not stop at it again.
+    expect(project.unsaved).toBe(true);
+    expect(project.history.undo.map((entry) => entry.opId)).not.toContain(batchId);
+    expect(await project.save()).toBe(true);
+    expect(await project.openPath('/p.collabgod')).toBe(true);
+    expect(project.history.undo.map((entry) => entry.opId)).not.toContain(batchId);
     // The next undo takes back the rename before it.
     expect(await project.undo()).toBe(true);
     expect(notices).toHaveLength(1);

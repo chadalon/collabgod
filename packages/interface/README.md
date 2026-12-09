@@ -85,11 +85,11 @@ In a browser, the built page with `#benchmark` at the end of its address shows t
 | --- | --- |
 | Click a clip | Select it. Click an empty lane to select nothing; Escape too |
 | Drag a clip | Move it, along its track or onto another, to the grid unless Shift is held. Below the last track, onto a new track named after its file, in the same undo step |
-| Alt+drag a clip | A copy of it where it is let go, which is then selected; below the last track, on a new track |
+| Alt+drag a clip | A copy of it where it is let go, which is then selected; below the last track, on a new track. Let go where the clip already is, it makes no copy |
 | Drag a clip's left or right edge | Trim it. A clip too narrow for edges inside it has them just outside it, so one trimmed very short can be made longer again. Trimming from the left moves its offset into the file with it, so the audio that remains stays where it was; it stops at the start of the file. The right edge stops at the end of the audio once its length is known |
 | Drag the handle at a top corner of the selected clip | Fade in or out, from the clip's edge to the handle. A fade stops where the other begins; where they meet, dragging left moves the fade in and right the fade out. Handles are only on the selected clip, and only where they are drawn: a clip too narrow for them only moves |
 | Drag the handle at the top centre of the selected clip | Clip gain: up is louder, 0.25 dB a pixel, 0.05 with Shift, from −96 to +24 dB. The status line shows the value |
-| Escape during a drag | The drag has no effect |
+| Escape during a drag | The drag has no effect. The clip keys below, and undo and redo, do nothing until a drag has ended and its edit is made |
 | Delete, Backspace | Delete the selected clip |
 | Ctrl+D, Cmd+D | A copy of the selected clip straight after it |
 | S, Ctrl+E, Cmd+E | Split the selected clip at the playhead |
@@ -100,7 +100,7 @@ In a browser, the built page with `#benchmark` at the end of its address shows t
 
 The clip's waveform is drawn with its gain and its fades, so a change shows as it is made. Selection and handles are rectangles in the frame's `over` list, drawn after the clips. A press while the last drag's edit is still being made does nothing, since its preview, not the session, is what is drawn.
 
-Importing and dropping wait for the person and for the app's hashing outside the project's queue of commands, so edits, undo and saves go on meanwhile; only recording the files and adding their clips take a turn in it. The clips, and the new track if there is one, are one `batch`: if it has no effect (its track went meanwhile), none of the files are added, and the list of files not added says so.
+Importing and dropping wait for the person and for the app's hashing outside the project's queue of commands, so edits, undo and saves go on meanwhile; only recording the files and adding their clips take a turn in it. The clips, and the new track if there is one, are one `batch`: if it has no effect (its track went meanwhile), none of the files are added, and the list of files not added says so. If another project is opened or made while the files are read, nothing is added to it, and the files are listed as not added.
 
 **Adding audio.** Each file is read and hashed by the app before its clip is made (`analyseSample`: the file hash, the audio hash for PCM WAV and AIFF, the same as the sample-index spike, ADR-0008), and recorded with its path, size and modified time in this install's sample location table (`SampleLocations.record`). The clip names its sample by those hashes and the file's name; its path never goes into the session. Its length is the file's, at the project's tempo. Files that cannot be added are listed together, and the rest are added. All the clips of one import or drop are one operation, and one undo step (ADR-0025); at most 10,000 files at once.
 

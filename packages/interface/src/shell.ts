@@ -598,7 +598,11 @@ export class Shell {
     const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target);
     const commandKey = (e.ctrlKey || e.metaKey) && !e.altKey;
     const project = commandKey ? projectKey(e.key.toLowerCase(), e.shiftKey) : undefined;
-    if (project !== undefined && !(typing(e.target) && (project === 'undo' || project === 'redo'))) {
+    const history = project === 'undo' || project === 'redo';
+    if (history && this.editor.busy) {
+      // An undo or redo during a drag would change what the drag is changing.
+      e.preventDefault();
+    } else if (project !== undefined && !(typing(e.target) && history)) {
       e.preventDefault();
       this.command(project);
     } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === ',') {
@@ -623,22 +627,31 @@ export class Shell {
         if (this.benchmark === undefined) this.endBenchmarkSession();
       } else this.editor.select(undefined);
     } else if (!this.benchmarkOnScreen && !typing(e.target)) {
-      if (this.clipKey(e)) e.preventDefault();
+      if (this.editor.busy ? isClipKey(e) : this.clipKey(e)) e.preventDefault();
     }
   }
 
-  /** The keys that edit the selected clip (#32). True if the key was one of them. */
+  /**
+   * The keys that edit the selected clip or add to the project (#32). True if the key was one
+   * of them. During a drag they do nothing (`isClipKey`).
+   */
   private clipKey(e: KeyboardEvent): boolean {
-    const key = e.key.toLowerCase();
-    const command = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
-    const bare = !e.ctrlKey && !e.metaKey && !e.altKey;
-    if (command && key === 't') this.command('addTrack');
-    else if (command && key === 'i') this.command('importAudio');
-    else if (bare && (e.key === 'Delete' || e.key === 'Backspace')) return this.editor.deleteSelected();
-    else if (command && key === 'd') return this.editor.duplicateSelected();
-    else if ((bare && !e.shiftKey && key === 's') || (command && key === 'e')) return this.editor.splitSelected();
-    else return false;
-    return true;
+    switch (clipKeyOf(e)) {
+      case 'addTrack':
+        this.command('addTrack');
+        return true;
+      case 'importAudio':
+        this.command('importAudio');
+        return true;
+      case 'delete':
+        return this.editor.deleteSelected();
+      case 'duplicate':
+        return this.editor.duplicateSelected();
+      case 'split':
+        return this.editor.splitSelected();
+      case undefined:
+        return false;
+    }
   }
 
   /** To the app's log, where a person or CI can read it. */
@@ -647,6 +660,23 @@ export class Shell {
     void this.client.call('log', { level, message: text }).catch(() => undefined);
   }
 }
+
+type ClipKey = 'addTrack' | 'importAudio' | 'delete' | 'duplicate' | 'split';
+
+/** Which clip key `e` is, if any: Ctrl/Cmd+T, Ctrl/Cmd+I, Delete or Backspace, Ctrl/Cmd+D, S or Ctrl/Cmd+E. */
+function clipKeyOf(e: KeyboardEvent): ClipKey | undefined {
+  const key = e.key.toLowerCase();
+  const command = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+  const bare = !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (command && key === 't') return 'addTrack';
+  if (command && key === 'i') return 'importAudio';
+  if (bare && (e.key === 'Delete' || e.key === 'Backspace')) return 'delete';
+  if (command && key === 'd') return 'duplicate';
+  if ((bare && !e.shiftKey && key === 's') || (command && key === 'e')) return 'split';
+  return undefined;
+}
+
+const isClipKey = (e: KeyboardEvent): boolean => clipKeyOf(e) !== undefined;
 
 /** Ctrl or Cmd with N, O, S, Shift+S, Z and Shift+Z (or Y). */
 function projectKey(key: string, shift: boolean): ProjectCommand | undefined {

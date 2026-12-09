@@ -104,4 +104,82 @@ describe('the shell', () => {
     expect(shell.projector.session).toBe(shell.project.view);
     await vi.waitFor(() => expect(commandsSince(host, from).sort()).toEqual(['trackRemove t1', 'trackRemove t2']));
   });
+
+  it('ignores the clip keys, undo and redo while a drag is under way or being made', async () => {
+    const listeners = new Map<string, (e: unknown) => void>();
+    vi.stubGlobal('window', { addEventListener: (type: string, f: (e: unknown) => void) => listeners.set(type, f) });
+    const file = othersFile();
+    const host = new FakeHost({
+      handlers: {
+        readProjectFile: () => ({ text: file, backupPath: '' }),
+        engineReadback: () => ({ ...functions.engineReadback.example.result, tracks: [] }),
+      },
+    });
+    const surface = { gl: null, canvas: {}, setPainter: () => undefined } as unknown as Surface;
+    const panel = { hidden: true, textContent: '' } as unknown as HTMLElement;
+    const shell = new Shell(host, surface, panel, undefined, {
+      prompts: {
+        unsavedChanges: () => Promise.resolve('discard'),
+        cannotOpen: () => Promise.resolve(false),
+        tell: () => Promise.resolve(),
+      },
+    });
+    await shell.start();
+    expect(await shell.project.openPath('/songs/theirs.collabgod')).toBe(true);
+    const clip = {
+      id: 'c1',
+      trackId: 't1',
+      start: 0,
+      length: 960,
+      offset: 0,
+      gain: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+      sample: { fileHash: hex(1), name: 'kick.wav' },
+    };
+    expect(await shell.project.edit({ type: 'clip.add', clip })).toBe(true);
+    expect(await shell.project.edit({ type: 'track.rename', trackId: 't1', name: 'Kit' })).toBe(true);
+    shell.editor.select('c1');
+
+    const keydown = listeners.get('keydown');
+    if (keydown === undefined) throw new Error('the shell listens for no keys');
+    const press = (key: string, mods: { ctrl?: boolean; shift?: boolean } = {}): boolean => {
+      let prevented = false;
+      keydown({
+        key,
+        ctrlKey: mods.ctrl === true,
+        metaKey: false,
+        altKey: false,
+        shiftKey: mods.shift === true,
+        target: null,
+        preventDefault: () => (prevented = true),
+      });
+      return prevented;
+    };
+    const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+    const busy = vi.spyOn(shell.editor, 'busy', 'get').mockReturnValue(true);
+    // Each key is taken, so the web view does nothing with it either, and does nothing.
+    for (const [key, mods] of [
+      ['Delete', {}],
+      ['s', {}],
+      ['d', { ctrl: true }],
+      ['t', { ctrl: true }],
+      ['z', { ctrl: true }],
+      ['y', { ctrl: true }],
+    ] as const)
+      expect(press(key, mods)).toBe(true);
+    await settled();
+    expect(shell.project.view.clips.has('c1')).toBe(true);
+    expect(shell.project.view.clips.size).toBe(1);
+    expect(shell.project.view.trackOrder).toEqual(['t1']);
+    expect(shell.project.view.tracks.get('t1')?.name).toBe('Kit');
+
+    // Once it has ended, they work again.
+    busy.mockReturnValue(false);
+    expect(press('z', { ctrl: true })).toBe(true);
+    await vi.waitFor(() => expect(shell.project.view.tracks.get('t1')?.name).toBe('Drums'));
+    expect(press('Delete')).toBe(true);
+    await vi.waitFor(() => expect(shell.project.view.clips.has('c1')).toBe(false));
+  });
 });

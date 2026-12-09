@@ -230,6 +230,8 @@ export class ProjectController {
   /** Edits made, and how many there were at the last save, to tell whether anything is unsaved. */
   private edits = 0;
   private savedAt = 0;
+  /** Counts the projects opened or made here, so an import knows if its project is still the one open. */
+  private generation = 0;
   /** Opened from its backup: unsaved until saved to the project's own path. */
   private fromBackup = false;
   private queue: Promise<unknown> = Promise.resolve();
@@ -393,9 +395,10 @@ export class ProjectController {
 
   /** Shows the dialog to pick audio files, and adds what is picked at `at`, as `importFiles` does. */
   async importAudio(at: Placement): Promise<number> {
+    const project = this.generation;
     // The dialog waits for the person, so it is not in the queue: edits, undo and saves go on.
     const paths = await this.app.chooseAudioFiles('Import audio');
-    return this.importFiles(paths, at);
+    return this.importInto(project, paths, at);
   }
 
   /**
@@ -406,9 +409,15 @@ export class ProjectController {
    * cannot be added are listed to the person together. Returns how many clips were added.
    *
    * Only recording and the operations wait their turn with the other commands: hashing a long
-   * file, and the list of files not added, never hold up an edit, an undo or a save.
+   * file, and the list of files not added, never hold up an edit, an undo or a save. If another
+   * project is opened or made meanwhile, nothing is added to it, since `at` was a place in the
+   * project that was open before, and the files are listed as not added.
    */
-  async importFiles(paths: readonly string[], at: Placement): Promise<number> {
+  importFiles(paths: readonly string[], at: Placement): Promise<number> {
+    return this.importInto(this.generation, paths, at);
+  }
+
+  private async importInto(project: number, paths: readonly string[], at: Placement): Promise<number> {
     if (paths.length === 0) return 0;
     const results = await Promise.all(
       paths.map((path) =>
@@ -424,7 +433,7 @@ export class ProjectController {
       if ('sample' in result) read.push(result.sample);
       else failed.push(result.failed);
     }
-    const added = read.length === 0 ? 0 : await this.serial(() => this.addSamples(read, at, failed));
+    const added = read.length === 0 ? 0 : await this.serial(() => this.addSamples(project, read, at, failed));
     if (failed.length > 0) {
       this.report('warning', `Audio not added: ${failed.join('; ')}`);
       await this.prompts.tell(
@@ -439,7 +448,7 @@ export class ProjectController {
       if (this.member === null) return false;
       const result = this.replica.undo();
       if (!result.applied) {
-        if (result.skipped.length > 0) this.onNotice(stoppedNotice('undo'));
+        if (result.skipped.length > 0) await this.historyStopped('undo');
         return false;
       }
       this.confirm(result.send);
@@ -455,7 +464,7 @@ export class ProjectController {
       if (this.member === null) return false;
       const result = this.replica.redo();
       if (!result.applied) {
-        if (result.skipped.length > 0) this.onNotice(stoppedNotice('redo'));
+        if (result.skipped.length > 0) await this.historyStopped('redo');
         return false;
       }
       this.confirm(result.send);
@@ -477,6 +486,17 @@ export class ProjectController {
   }
 
   // ------------------------------------------------------------------ the work
+
+  /**
+   * An undo or redo stopped at a step no longer in effect, which is now gone from the history.
+   * The history is saved with the project, so the project has changed: saved, the step stays
+   * gone, and the next open does not stop at it again.
+   */
+  private async historyStopped(kind: 'undo' | 'redo'): Promise<void> {
+    this.onNotice(stoppedNotice(kind));
+    this.edits += 1;
+    await this.changed();
+  }
 
   private async editNow(change: Change): Promise<boolean> {
     await this.join();
@@ -503,7 +523,17 @@ export class ProjectController {
    * none, as one operation: one undo step, all or nothing (ADR-0025). If it has no effect, every
    * file goes on `failed`.
    */
-  private async addSamples(read: readonly AnalysedSample[], at: Placement, failed: string[]): Promise<number> {
+  private async addSamples(
+    project: number,
+    read: readonly AnalysedSample[],
+    at: Placement,
+    failed: string[],
+  ): Promise<number> {
+    if (project !== this.generation) {
+      for (const sample of read)
+        failed.push(`${sampleName(sample.name)}: not added, since another project was opened while it was read`);
+      return 0;
+    }
     await this.recordSamples(read);
     const changes: BatchPart[] = [];
     let trackId = at.trackId;
@@ -590,6 +620,7 @@ export class ProjectController {
   }
 
   private async startNew(): Promise<void> {
+    this.generation += 1;
     const projectId = await this.app.newProjectId();
     this.adopt({ seq: 0, session: Session.empty(projectId).snapshot() }, null, VIEWER);
     // This install made it, so it is a member from the start; the member is added when the
@@ -720,6 +751,7 @@ export class ProjectController {
     migratedFrom: number | undefined,
     fromBackup: boolean,
   ): Promise<void> {
+    this.generation += 1;
     const session = project.session;
     const member = await this.app.findMembership(
       session.projectId,

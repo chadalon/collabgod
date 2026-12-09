@@ -124,6 +124,14 @@ export class ClipEditor {
     return this.drag !== undefined;
   }
 
+  /**
+   * Whether a drag is under way or its edit is still being made. The keys that edit clips, and
+   * undo and redo, wait until it is not: they would change what the drag is changing.
+   */
+  get busy(): boolean {
+    return this.drag !== undefined || this.committing !== undefined;
+  }
+
   /** The session shown in place of the project's while a drag is under way, or ending. */
   get preview(): SessionView | undefined {
     return (this.drag?.preview ?? this.committing)?.session;

@@ -237,7 +237,9 @@ export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureC
       }
       const trackId = view.trackOrder[clamp(at.row, 0, view.trackOrder.length - 1)];
       if (trackId === undefined) return undefined;
-      if (gesture.copyId === undefined && start === clip.start && trackId === clip.trackId) return undefined;
+      // Back where it began: no move, and no copy either, which would lie exactly on the clip,
+      // unseen, and double its level.
+      if (start === clip.start && trackId === clip.trackId) return undefined;
       return to(trackId);
     }
     case 'left': {

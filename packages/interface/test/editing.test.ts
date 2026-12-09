@@ -303,6 +303,20 @@ describe('keys', () => {
     expect(duplicateChange(clipA(s), 'd')).toMatchObject({ type: 'clip.add', clip: { id: 'd', start: 19_200 } });
   });
 
+  it('makes no copy where the clip already is: Alt-dragged back to where it began, nothing is added', () => {
+    const s = session();
+    const clip = clipA(s);
+    const copy: Gesture = { kind: 'move', clip, grab: 0, copyId: 'n' };
+    const context: GestureContext = { view: s, snap: (tick) => Math.round(tick / 960) * 960 };
+    const row = s.trackOrder.indexOf(clip.trackId);
+    // 40 ticks along, which the grid brings back to the clip's own start.
+    expect(gestureChange(copy, { tick: clip.start + 40, row, y: 0, fine: false }, context)).toBeUndefined();
+    expect(gestureChange(copy, { tick: clip.start + 960, row, y: 0, fine: false }, context)).toMatchObject({
+      type: 'clip.add',
+      clip: { id: 'n', start: clip.start + 960 },
+    });
+  });
+
   it('splits at the playhead only when it is inside the clip', () => {
     const s = session();
     expect(splitChange(clipA(s), 12_000.4, () => 'b')).toEqual({
