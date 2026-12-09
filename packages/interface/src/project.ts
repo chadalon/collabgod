@@ -191,13 +191,14 @@ export function sampleName(name: string): string {
 }
 
 /**
- * Why an undo or redo that applied passed over `count` newer steps: someone else changed what
- * they did since, so they are not taken back, in part or at all (ADR-0004, ADR-0025).
+ * Why an undo or redo did nothing: this person's newest step on that side is no longer in effect,
+ * because someone else changed what it changed since. It is not taken back, in part or at all,
+ * and is forgotten, so pressing again goes on to the one before (ADR-0025).
  */
-export function skippedNotice(kind: 'undo' | 'redo', count: number): string {
-  const steps = kind === 'undo' ? ['edit', 'edits', 'undone'] : ['undo', 'undos', 'redone'];
-  const which = count === 1 ? `Your last ${steps[0]} was` : `Your last ${count} ${steps[1]} were`;
-  return `${which} not ${steps[2]}: someone else changed ${count === 1 ? 'it' : 'them'} since. An earlier one was ${steps[2]} instead.`;
+export function stoppedNotice(kind: 'undo' | 'redo'): string {
+  return kind === 'undo'
+    ? 'Your last edit was not undone: someone else has changed it since. Undo again for the one before.'
+    : 'Your last undo was not redone: someone else has changed it since. Redo again for the one before.';
 }
 
 /** Where a new clip goes: a track, and a tick on it. */
@@ -438,10 +439,9 @@ export class ProjectController {
       if (this.member === null) return false;
       const result = this.replica.undo();
       if (!result.applied) {
-        if (result.skipped.length > 0) this.onNotice('Nothing to undo: the edits left were changed by someone else.');
+        if (result.skipped.length > 0) this.onNotice(stoppedNotice('undo'));
         return false;
       }
-      if (result.skipped.length > 0) this.onNotice(skippedNotice('undo', result.skipped.length));
       this.confirm(result.send);
       this.edits += 1;
       await this.changed();
@@ -454,8 +454,10 @@ export class ProjectController {
     return this.serial(async () => {
       if (this.member === null) return false;
       const result = this.replica.redo();
-      if (!result.applied) return false;
-      if (result.skipped.length > 0) this.onNotice(skippedNotice('redo', result.skipped.length));
+      if (!result.applied) {
+        if (result.skipped.length > 0) this.onNotice(stoppedNotice('redo'));
+        return false;
+      }
       this.confirm(result.send);
       this.edits += 1;
       await this.changed();

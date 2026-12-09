@@ -95,10 +95,9 @@ export type UndoResult =
       /** The operation this reverses: the edit undone, or the undo redone. */
       readonly reverses: OpId;
       /**
-       * Newer confirmed entries passed over and forgotten because they were no
-       * longer in effect: someone else changed or removed what they changed.
-       * Unconfirmed edits with no effect in the view for now are passed over too,
-       * but kept, and are not listed here.
+       * Always empty: an undo or redo that meets an entry no longer in effect
+       * stops there (ADR-0025). Unconfirmed edits with no effect in the view for
+       * now are passed over, but kept, and are not listed here.
        */
       readonly skipped: readonly OpId[];
       /** Send these to the relay, in this order, as with `submit`. */
@@ -106,8 +105,12 @@ export type UndoResult =
     }
   | {
       /**
-       * Nothing on this side of the history is in effect now. All that is left
-       * on it, if anything, is unconfirmed edits that may yet take effect.
+       * Nothing was undone or redone. If `skipped` names an entry, it was the
+       * newest confirmed one on this side and is no longer in effect: someone
+       * else changed or removed what it changed. It is forgotten, and the next
+       * try goes on to the one before it. If `skipped` is empty, nothing on this
+       * side is in effect now: all that is left on it, if anything, is
+       * unconfirmed edits that may yet take effect.
        */
       readonly applied: false;
       readonly skipped: readonly OpId[];
@@ -226,12 +229,14 @@ export class Replica {
    * The undo is the edit's inverse, sent as a new operation that the relay
    * orders like any other. It applies only while every field it writes was last
    * written by the edit it reverses, and it puts back the revisions that were
-   * there before, so the undo before it is in effect again. Edits whose fields
-   * someone else has written since, or whose target is gone, are skipped and
-   * forgotten, and the next older edit is tried. An unconfirmed edit with no
-   * effect in the view is passed over but kept: only the relay's order says
-   * whether it has an effect, and if it has none it comes back `rejected` and
-   * leaves the history then.
+   * there before, so the undo before it is in effect again. An edit whose fields
+   * someone else has written since, or whose target is gone, is not undone, in
+   * part or at all: this undo does nothing, and the edit is listed in `skipped`
+   * and forgotten, so the next undo goes on to the one before it (ADR-0025).
+   * The person is told why before anything older is undone. An unconfirmed
+   * edit with no effect in the view is passed over but kept: only the relay's
+   * order says whether it has an effect, and if it has none it comes back
+   * `rejected` and leaves the history then.
    *
    * If someone else's edit to the same thing is ordered just before the undo,
    * the undo comes back `rejected`, like any edit of this member's that had no
@@ -377,9 +382,10 @@ export class Replica {
   }
 
   /**
-   * Take entries off `from` until one applies; the inverse of the one that does
-   * goes on `to`. Unconfirmed entries with no effect in the view go back on
-   * `from`, in their places.
+   * Take entries off `from` until one applies, or one confirmed entry does not;
+   * the inverse of the one that does goes on `to`, and the one that does not is
+   * forgotten. Unconfirmed entries with no effect in the view go back on `from`,
+   * in their places.
    */
   private reverse(from: Entry[], to: Entry[]): UndoResult {
     this.checkUsable();
@@ -405,7 +411,10 @@ export class Replica {
         };
         break;
       }
+      // No longer in effect: forgotten, and this undo stops here, so it never takes back an older
+      // edit the person did not aim at (ADR-0025).
       skipped.push(entry.opId);
+      break;
     }
     from.push(...kept.reverse());
     return result;

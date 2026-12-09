@@ -18,6 +18,7 @@ import {
   projectName,
   type ProjectPrompts,
   sampleName,
+  stoppedNotice,
   type UnsavedAnswer,
 } from '../src/project';
 
@@ -770,7 +771,7 @@ describe('adding audio (#32)', () => {
     expect(told).toEqual(['track.patch', 'track.patch']);
   });
 
-  it('undoes a batch someone else has changed none of, and says why it passed over one they changed', async () => {
+  it('does not undo a batch someone else changed part of, says why, and undoes the edit before on the next undo', async () => {
     // A file saved by member `other`, whose last edit, two clips added as one batch, member
     // `bob` changed afterwards by moving one of them.
     const other = new Replica({ author: 'other', nextOpId: opIdSource('other:r:'), session: Session.empty('p-undo') });
@@ -817,11 +818,14 @@ describe('adding audio (#32)', () => {
     const notices: string[] = [];
     project.onNotice = (text) => notices.push(text);
 
-    // The batch is not undone in part: both clips stay, and the rename before it is undone instead.
+    // The batch is not undone, in part or at all, and nothing older is undone in its place.
+    expect(await project.undo()).toBe(false);
+    expect(notices).toEqual([stoppedNotice('undo')]);
+    expect([...project.view.clips.keys()].sort()).toEqual(['c1', 'c2']);
+    expect(project.view.tracks.get('t1')?.name).toBe('Kit');
+    // The next undo takes back the rename before it.
     expect(await project.undo()).toBe(true);
-    expect(notices).toEqual([
-      'Your last edit was not undone: someone else changed it since. An earlier one was undone instead.',
-    ]);
+    expect(notices).toHaveLength(1);
     expect([...project.view.clips.keys()].sort()).toEqual(['c1', 'c2']);
     expect(project.view.tracks.get('t1')?.name).toBe('Drums');
   });

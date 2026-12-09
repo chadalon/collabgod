@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-11 (accepted 2026-11-22)
 - **Deciders:** Chad
+- **Amended by:** ADR-0025 (proposed): an undo that meets an edit no longer in effect does nothing and stops there, instead of going on to an older edit.
 
 ## Context
 
