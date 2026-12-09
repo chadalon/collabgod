@@ -7,7 +7,7 @@ description: Say where every open pull request stands in the review flow and in 
 
 Answer two questions: where is each open pull request in the review flow, and what has to happen in what order. The flow is in `CONTRIBUTING.md` under "Review flow". Read it first, since it may have changed since this was written.
 
-This is a reading aid, never a gate. It only reads and reports. Do not comment, label, push, re-run CI or change a description unless the person asks for that in the same request. Nothing may depend on this skill having run.
+This is a reading aid, never a gate. The flow is a habit the maintainer skips, repeats and reorders, so a step that has not happened is a fact to report, never a fault, a blocker or something owed. It only reads and reports. Do not comment, label, push, re-run CI or change a description unless the person asks for that in the same request. Nothing may depend on this skill having run.
 
 ## 1. Gather
 
@@ -32,6 +32,8 @@ Work out which steps are done from what is on the pull request. Nothing records 
 - **Compare dates.** A review or a manual test covers only the commits that existed then. List what was pushed after it, and say whether those commits change behaviour or only tests and docs.
 - A step can be rightly skipped: a documentation change has nothing to test by hand. Say "not needed", and why.
 - A pull request that merged or closed while you worked is gone from the list. Say so.
+
+Report what has and has not been looked at, not whether the flow was followed. Do not write that a step is "missing" or "required", or that a pull request is "not ready" because of one. If commits came after the last review, say which, what they change and how much a mistake there would cost; whether that deserves another review is the maintainer's call, and yours to suggest only on the strength of what changed.
 
 When the evidence does not settle a step, say "unclear" and what you saw. Never guess a stage to fill the table, and never report a step as done because the description says it will be.
 
@@ -66,7 +68,7 @@ When the evidence does not settle a step, say "unclear" and what you saw. Never 
 
 Lead with the order in one line, then:
 
-1. A table: one row per pull request, one column per step of the flow, each cell "done", "next", "not done", "not needed" or "unclear".
+1. A table: one row per pull request, one column per step of the flow, each cell "done", "not done", "not needed" or "unclear". An empty step is not a to-do.
 2. The order, numbered, with what happens to each pull request at its turn.
 3. Why that order: the conflicts, collisions and dependencies found, with the file names.
 4. What waits on the person.
