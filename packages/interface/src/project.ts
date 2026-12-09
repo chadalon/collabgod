@@ -9,6 +9,10 @@
 //
 // Working alone there is no relay, so the controller orders its own operations with a
 // `Sequencer` and confirms each one at once. A lobby (Phase 2) replaces that with the relay.
+//
+// Audio files a person adds (#32) are hashed by the app before their clips are made; each
+// clip names its sample by those hashes and the file's name, and the path goes only into
+// this install's sample location table (ADR-0008).
 
 import type { BridgeClient } from '@collabgod/bridge';
 import {
@@ -25,17 +29,25 @@ import {
   saveProject,
 } from '@collabgod/project';
 import {
+  type BatchPart,
   type Change,
+  MAX_BATCH_CHANGES,
   type MemberId,
+  MAX_SAMPLE_NAME_LENGTH,
   type Operation,
   opIdSource,
+  type RejectReason,
   type ProjectId,
   type Replica,
   type SampleRef,
+  secondsToTicks,
   Sequencer,
   Session,
   type SessionView,
+  type TrackId,
+  trackPositionAt,
 } from '@collabgod/session';
+import { asOneChange, describeRejection, trackNameFor } from './editing';
 
 /** This install as a new member of a project, as the app made it. */
 export interface NewMemberInfo {
@@ -43,6 +55,21 @@ export interface NewMemberInfo {
   /** SHA-256 of the secret, which stays in the app. */
   readonly verifier: string;
   readonly name: string;
+}
+
+/** An audio file as the app read it (the bridge's `analyseSample`). */
+export interface AnalysedSample {
+  readonly path: string;
+  /** The file's name without its folder. */
+  readonly name: string;
+  readonly fileHash: string;
+  /** Empty when the app could not read the samples as PCM, as for compressed formats. */
+  readonly audioHash: string;
+  readonly size: number;
+  readonly modifiedMs: number;
+  readonly sampleRate: number;
+  readonly channels: number;
+  readonly frames: number;
 }
 
 export interface FileStatus {
@@ -73,6 +100,10 @@ export interface ProjectApp {
   newMember(projectId: ProjectId): Promise<NewMemberInfo>;
   shareMembership(from: ProjectId, to: ProjectId): Promise<void>;
   setState(title: string, unsaved: boolean): Promise<void>;
+  /** Reads and hashes an audio file. Rejects, with the reason, if it is not audio CollabGod can play. */
+  analyseSample(path: string): Promise<AnalysedSample>;
+  /** The system dialog for picking audio files; none if the person cancelled. */
+  chooseAudioFiles(title: string): Promise<readonly string[]>;
 }
 
 export type UnsavedAnswer = 'save' | 'discard' | 'cancel';
@@ -147,6 +178,36 @@ function runTag(): string {
   return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** A new id for a clip or a track: random, so two people adding at once never pick the same one. */
+export function newId(kind: 'clip' | 'track'): string {
+  return `${kind}-${runTag()}`;
+}
+
+/** A file's name as a sample's name (`isSampleName`): no folder, not empty, not too long. */
+export function sampleName(name: string): string {
+  const bare = (name.split(/[\\/]/).pop() ?? '').trim();
+  const kept = bare === '' ? 'audio' : bare;
+  return kept.length > MAX_SAMPLE_NAME_LENGTH ? kept.slice(0, MAX_SAMPLE_NAME_LENGTH) : kept;
+}
+
+/**
+ * Why an undo or redo did nothing: this person's newest step on that side is no longer in effect,
+ * because someone else changed what it changed since. It is not taken back, in part or at all,
+ * and is forgotten, so pressing again goes on to the one before (ADR-0025).
+ */
+export function stoppedNotice(kind: 'undo' | 'redo'): string {
+  return kind === 'undo'
+    ? 'Your last edit was not undone: someone else has changed it since. Undo again for the one before.'
+    : 'Your last undo was not redone: someone else has changed it since. Redo again for the one before.';
+}
+
+/** Where a new clip goes: a track, and a tick on it. */
+export interface Placement {
+  /** Undefined: on a new track at the end, named after the first file. */
+  readonly trackId: TrackId | undefined;
+  readonly start: number;
+}
+
 export interface ProjectState {
   /** The file it was opened from or last saved to; null for a new project not saved yet. */
   readonly path: string | null;
@@ -169,13 +230,26 @@ export class ProjectController {
   /** Edits made, and how many there were at the last save, to tell whether anything is unsaved. */
   private edits = 0;
   private savedAt = 0;
+  /** Counts the projects opened or made here, so an import knows if its project is still the one open. */
+  private generation = 0;
   /** Opened from its backup: unsaved until saved to the project's own path. */
   private fromBackup = false;
   private queue: Promise<unknown> = Promise.resolve();
   private samples = new Map<string, Resolution>();
+  /** How long a file is in seconds, by path, for the files this install has read. */
+  private readonly lengths = new Map<string, number>();
 
   /** Called whenever the session or the project's state changes. */
   onChange: () => void = () => undefined;
+  /**
+   * Called with a few words for the person when an edit of theirs had no effect: usually
+   * because what it edited was removed first (session-model finding 4).
+   */
+  onNotice: (text: string) => void = () => undefined;
+  /** Called when samples are found on this machine: their sound and waveforms can be loaded now. */
+  onSamplesFound: (fileHashes: readonly string[]) => void = () => undefined;
+  /** Called with what an undo or redo changed, once it is made: the page selects what it brought back. */
+  onHistory: (changes: readonly Change[]) => void = () => undefined;
 
   private readonly report: ProjectReport;
   private readonly load: (text: string) => LoadResult;
@@ -215,6 +289,23 @@ export class ProjectController {
   /** Where each sample of the open project is on this machine, by file hash, as found when it opened. */
   get sampleResolutions(): ReadonlyMap<string, Resolution> {
     return this.samples;
+  }
+
+  /** The file behind a sample on this machine, or undefined if it is not here. */
+  samplePath(sample: SampleRef): string | undefined {
+    const resolution = this.samples.get(sample.fileHash);
+    return resolution?.kind === 'found' ? resolution.path : undefined;
+  }
+
+  /** How long the file behind a sample is in seconds, once this install has read it. */
+  sampleSeconds(sample: SampleRef): number | undefined {
+    const path = this.samplePath(sample);
+    return path === undefined ? undefined : this.lengths.get(path);
+  }
+
+  /** Notes how long a file is, as its peaks or analysis say. */
+  noteSampleLength(path: string, seconds: number): void {
+    if (Number.isFinite(seconds) && seconds >= 0) this.lengths.set(path, seconds);
   }
 
   /** The undo history the project would be saved with. */
@@ -282,27 +373,88 @@ export class ProjectController {
     });
   }
 
-  /** Makes an edit as this install's member, joining the project first if it is not one. */
+  /**
+   * Makes an edit as this install's member, joining the project first if it is not one.
+   * An edit that has no effect is not an undo step, and the person is told why (`onNotice`).
+   */
   edit(change: Change): Promise<boolean> {
+    return this.serial(() => this.editNow(change));
+  }
+
+  /** A new track at the end of the list. One operation. */
+  addTrack(name = ''): Promise<TrackId | undefined> {
     return this.serial(async () => {
-      await this.join();
-      const result = this.replica.submit(change);
-      if (!result.applied) return false;
-      this.confirm(result.send);
-      this.edits += 1;
-      await this.changed();
-      return true;
+      const id = newId('track');
+      const added = await this.editNow({
+        type: 'track.add',
+        track: { id, name, position: trackPositionAt(this.view, this.view.trackOrder.length) },
+      });
+      return added ? id : undefined;
     });
+  }
+
+  /** Shows the dialog to pick audio files, and adds what is picked at `at`, as `importFiles` does. */
+  async importAudio(at: Placement): Promise<number> {
+    const project = this.generation;
+    // The dialog waits for the person, so it is not in the queue: edits, undo and saves go on.
+    const paths = await this.app.chooseAudioFiles('Import audio');
+    return this.importInto(project, paths, at);
+  }
+
+  /**
+   * Adds audio files as clips on a track, one after another from `at`. Each file is read and
+   * hashed by the app first, and recorded in this install's sample location table; its clip
+   * names it by its hashes and its name, never its path (ADR-0008). The clips, and the new
+   * track when `at` has none, are one operation and one undo step (ADR-0025). Files that
+   * cannot be added are listed to the person together. Returns how many clips were added.
+   *
+   * Only recording and the operations wait their turn with the other commands: hashing a long
+   * file, and the list of files not added, never hold up an edit, an undo or a save. If another
+   * project is opened or made meanwhile, nothing is added to it, since `at` was a place in the
+   * project that was open before, and the files are listed as not added.
+   */
+  importFiles(paths: readonly string[], at: Placement): Promise<number> {
+    return this.importInto(this.generation, paths, at);
+  }
+
+  private async importInto(project: number, paths: readonly string[], at: Placement): Promise<number> {
+    if (paths.length === 0) return 0;
+    const results = await Promise.all(
+      paths.map((path) =>
+        this.app.analyseSample(path).then(
+          (sample) => ({ sample }),
+          (e: unknown) => ({ failed: `${sampleName(path)}: ${e instanceof Error ? e.message : String(e)}` }),
+        ),
+      ),
+    );
+    const read: AnalysedSample[] = [];
+    const failed: string[] = [];
+    for (const result of results) {
+      if ('sample' in result) read.push(result.sample);
+      else failed.push(result.failed);
+    }
+    const added = read.length === 0 ? 0 : await this.serial(() => this.addSamples(project, read, at, failed));
+    if (failed.length > 0) {
+      this.report('warning', `Audio not added: ${failed.join('; ')}`);
+      await this.prompts.tell(
+        `${failed.length === 1 ? 'This file was' : 'These files were'} not added:\n${failed.join('\n')}`,
+      );
+    }
+    return added;
   }
 
   undo(): Promise<boolean> {
     return this.serial(async () => {
       if (this.member === null) return false;
       const result = this.replica.undo();
-      if (!result.applied) return false;
+      if (!result.applied) {
+        if (result.skipped.length > 0) await this.historyStopped('undo');
+        return false;
+      }
       this.confirm(result.send);
       this.edits += 1;
       await this.changed();
+      this.onHistory(result.send.map((op) => op.change));
       return true;
     });
   }
@@ -311,10 +463,14 @@ export class ProjectController {
     return this.serial(async () => {
       if (this.member === null) return false;
       const result = this.replica.redo();
-      if (!result.applied) return false;
+      if (!result.applied) {
+        if (result.skipped.length > 0) await this.historyStopped('redo');
+        return false;
+      }
       this.confirm(result.send);
       this.edits += 1;
       await this.changed();
+      this.onHistory(result.send.map((op) => op.change));
       return true;
     });
   }
@@ -331,6 +487,131 @@ export class ProjectController {
 
   // ------------------------------------------------------------------ the work
 
+  /**
+   * An undo or redo stopped at a step no longer in effect, which is now gone from the history.
+   * The history is saved with the project, so the project has changed: saved, the step stays
+   * gone, and the next open does not stop at it again.
+   */
+  private async historyStopped(kind: 'undo' | 'redo'): Promise<void> {
+    this.onNotice(stoppedNotice(kind));
+    this.edits += 1;
+    await this.changed();
+  }
+
+  private async editNow(change: Change): Promise<boolean> {
+    await this.join();
+    const result = this.replica.submit(change);
+    if (!result.applied) {
+      this.reportRejection(change, result.reason);
+      return false;
+    }
+    this.confirm(result.send);
+    this.edits += 1;
+    await this.changed();
+    return true;
+  }
+
+  private reportRejection(change: Change, reason: RejectReason): void {
+    const text = describeRejection(change, reason);
+    if (text === undefined) return;
+    this.report('info', `${change.type} had no effect: ${reason}`);
+    this.onNotice(text);
+  }
+
+  /**
+   * Records samples just read, and adds them as clips from `at`, with the new track if `at` has
+   * none, as one operation: one undo step, all or nothing (ADR-0025). If it has no effect, every
+   * file goes on `failed`.
+   */
+  private async addSamples(
+    project: number,
+    read: readonly AnalysedSample[],
+    at: Placement,
+    failed: string[],
+  ): Promise<number> {
+    if (project !== this.generation) {
+      for (const sample of read)
+        failed.push(`${sampleName(sample.name)}: not added, since another project was opened while it was read`);
+      return 0;
+    }
+    await this.recordSamples(read);
+    const changes: BatchPart[] = [];
+    let trackId = at.trackId;
+    if (trackId === undefined) {
+      trackId = newId('track');
+      const name = trackNameFor(sampleName(read[0]?.name ?? ''));
+      changes.push({
+        type: 'track.add',
+        track: { id: trackId, name, position: trackPositionAt(this.view, this.view.trackOrder.length) },
+      });
+    }
+    // One batch holds so many changes; files past that are not added, and listed.
+    const room = MAX_BATCH_CHANGES - changes.length;
+    for (const sample of read.slice(room)) failed.push(`${sampleName(sample.name)}: too many files at once`);
+    const adding = read.slice(0, room);
+    let start = Math.max(0, Math.round(at.start));
+    for (const sample of adding) {
+      const seconds = sample.sampleRate > 0 ? sample.frames / sample.sampleRate : 0;
+      const length = Math.max(1, Math.round(secondsToTicks(seconds, this.view.timeline.tempo)));
+      const ref: SampleRef = {
+        fileHash: sample.fileHash,
+        ...(sample.audioHash === '' ? {} : { audioHash: sample.audioHash }),
+        name: sampleName(sample.name),
+      };
+      changes.push({
+        type: 'clip.add',
+        clip: { id: newId('clip'), trackId, start, length, offset: 0, gain: 0, fadeIn: 0, fadeOut: 0, sample: ref },
+      });
+      start += length;
+    }
+    const change = asOneChange(changes);
+    if (change === undefined) return 0;
+    if (await this.editNow(change)) return adding.length;
+    // The notice says why.
+    for (const sample of adding) failed.push(`${sampleName(sample.name)}: not added, since the import had no effect`);
+    return 0;
+  }
+
+  /** Records files just read in this install's sample location table, and finds their samples here. */
+  private async recordSamples(read: readonly AnalysedSample[]): Promise<void> {
+    const table = await this.readLocations();
+    const found: string[] = [];
+    for (const sample of read) {
+      try {
+        table.record({
+          path: sample.path,
+          size: sample.size,
+          modifiedMs: sample.modifiedMs,
+          fileHash: sample.fileHash,
+          ...(sample.audioHash === '' ? {} : { audioHash: sample.audioHash }),
+        });
+      } catch (e) {
+        this.report('warning', `${sample.path} was not recorded as a sample location: ${String(e)}`);
+      }
+      this.noteSampleLength(sample.path, sample.sampleRate > 0 ? sample.frames / sample.sampleRate : 0);
+      const before = this.samples.get(sample.fileHash);
+      this.samples.set(sample.fileHash, { kind: 'found', path: sample.path, match: 'file' });
+      if (before?.kind !== 'found' || before.path !== sample.path) found.push(sample.fileHash);
+    }
+    try {
+      await this.app.writeSampleLocations(table.encode());
+    } catch (e) {
+      this.report('warning', `The sample location table could not be written: ${String(e)}`);
+    }
+    if (found.length > 0) this.onSamplesFound(found);
+  }
+
+  private async readLocations(): Promise<SampleLocations> {
+    try {
+      const text = await this.app.readSampleLocations();
+      return text === null ? SampleLocations.empty() : SampleLocations.decode(text);
+    } catch (e) {
+      // A cache of what the file system says: unreadable is empty.
+      this.report('warning', `The sample location table cannot be read, so it starts empty: ${String(e)}`);
+      return SampleLocations.empty();
+    }
+  }
+
   /** Runs one command at a time, in order, so a save never overlaps an open or an edit. */
   private serial<T>(work: () => Promise<T>): Promise<T> {
     const next = this.queue.then(work, work);
@@ -339,6 +620,7 @@ export class ProjectController {
   }
 
   private async startNew(): Promise<void> {
+    this.generation += 1;
     const projectId = await this.app.newProjectId();
     this.adopt({ seq: 0, session: Session.empty(projectId).snapshot() }, null, VIEWER);
     // This install made it, so it is a member from the start; the member is added when the
@@ -469,6 +751,7 @@ export class ProjectController {
     migratedFrom: number | undefined,
     fromBackup: boolean,
   ): Promise<void> {
+    this.generation += 1;
     const session = project.session;
     const member = await this.app.findMembership(
       session.projectId,
@@ -537,7 +820,11 @@ export class ProjectController {
     let next = send;
     while (next.length > 0) {
       const more: Operation[] = [];
-      for (const operation of next) more.push(...this.replica.receive(this.order.next(operation)).send);
+      for (const operation of next) {
+        const received = this.replica.receive(this.order.next(operation));
+        if (received.kind === 'rejected') this.reportRejection(received.operation.change, received.reason);
+        more.push(...received.send);
+      }
       next = more;
     }
   }
@@ -551,15 +838,7 @@ export class ProjectController {
     for (const clip of this.view.clips.values()) samples.set(clip.sample.fileHash, clip.sample);
     if (samples.size === 0) return;
 
-    let table: SampleLocations;
-    try {
-      const text = await this.app.readSampleLocations();
-      table = text === null ? SampleLocations.empty() : SampleLocations.decode(text);
-    } catch (e) {
-      // A cache of what the file system says: unreadable is empty.
-      this.report('warning', `The sample location table cannot be read, so it starts empty: ${String(e)}`);
-      table = SampleLocations.empty();
-    }
+    const table = await this.readLocations();
 
     const stat = async (path: string): Promise<FileStatus | null> => {
       const [status] = await this.app.statFiles([path]);
@@ -574,6 +853,8 @@ export class ProjectController {
       if (forgotten.length > 0) forgot = true;
     }
     if (missing > 0) this.report('info', `${missing} of ${samples.size} samples are not on this machine`);
+    const found = [...this.samples].filter(([, r]) => r.kind === 'found').map(([hash]) => hash);
+    if (found.length > 0) this.onSamplesFound(found);
     if (forgot) {
       try {
         await this.app.writeSampleLocations(table.encode());
@@ -617,5 +898,7 @@ export function bridgeProjectApp(call: BridgeClient['call']): ProjectApp {
     newMember: (projectId) => call('newMember', { projectId }),
     shareMembership: (from, to) => call('shareMembership', { from, to }),
     setState: (title, unsaved) => call('setProjectState', { title, unsaved }),
+    analyseSample: (path) => call('analyseSample', { path }),
+    chooseAudioFiles: async (title) => (await call('chooseAudioFiles', { title })).paths,
   };
 }

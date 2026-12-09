@@ -175,7 +175,7 @@ The undo and redo history of the member who saved the file (SYN-5), so undo stil
 | `undo` | Oldest first: the next undo tries the last entry |
 | `redo` | Oldest first, likewise |
 
-Each entry is `{"opId": …, "inverse": …}`: the operation it reverses and the guarded change that reverses it, exactly as `packages/session` made it. An inverse is checked like any other operation when undo applies it, so a stale or damaged one is skipped, never applied wrongly. Only edits the relay had confirmed are saved.
+Each entry is `{"opId": …, "inverse": …}`: the operation it reverses and the guarded change that reverses it, exactly as `packages/session` made it. An inverse may be a `batch` of several changes (ADR-0025). An inverse is checked like any other operation when undo applies it, so a stale or damaged one is skipped, never applied wrongly. Only edits the relay had confirmed are saved.
 
 ## What is not in the file
 

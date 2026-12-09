@@ -120,6 +120,26 @@ export class BridgeClient {
     return decode(def.result, result, `${name}.result`) as ResultOf<N>;
   }
 
+  /**
+   * Calls one of the app's functions with the message posted by `post` instead of the
+   * backend: the JSON text JUCE's own `emitEvent` would post. For a message that must carry
+   * something JSON cannot, such as WebView2's `postMessageWithAdditionalObjects` with the
+   * File objects a person dropped (#32).
+   */
+  async callPosting<N extends FunctionName>(
+    name: N,
+    post: (message: string) => void,
+    ...params: ParamsArgs<N>
+  ): Promise<ResultOf<N>> {
+    const def = functions[name];
+    if (def.params !== null) decode(def.params, params[0], `${name}.params`);
+    const emit = (eventId: string, payload: unknown): void => post(JSON.stringify({ eventId, payload }));
+    const answer = await this.invoke(name, params, def.answersLater === true ? undefined : this.timeoutMs, emit);
+    const result = unwrap(name, answer);
+    if (def.result === null) return undefined as ResultOf<N>;
+    return decode(def.result, result, `${name}.result`) as ResultOf<N>;
+  }
+
   /** Sends commands to the engine in one batch. Only CommandQueue should call this. */
   async sendCommands(commands: readonly Command[]): Promise<void> {
     const batch: CommandBatch = { commands };
@@ -150,7 +170,12 @@ export class BridgeClient {
     return this.pending.size;
   }
 
-  private invoke(name: string, params: readonly unknown[], timeoutMs: number | undefined): Promise<unknown> {
+  private invoke(
+    name: string,
+    params: readonly unknown[],
+    timeoutMs: number | undefined,
+    emit: (eventId: string, payload: unknown) => void = (eventId, payload) => this.backend.emitEvent(eventId, payload),
+  ): Promise<unknown> {
     const id = this.nextId++;
     return new Promise<unknown>((resolve, reject) => {
       const timer =
@@ -161,7 +186,7 @@ export class BridgeClient {
               reject(new BridgeTimeoutError(name, timeoutMs));
             }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      this.backend.emitEvent('__juce__invoke', { name, params, resultId: id });
+      emit('__juce__invoke', { name, params, resultId: id });
     });
   }
 }

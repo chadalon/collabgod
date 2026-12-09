@@ -88,7 +88,7 @@ The interface draws `me.view`. Nothing else may change the session: `view` is re
 Undo is per member (SYN-5, ADR-0004). `undo()` sends the inverse of this member's latest edit still in effect as a new operation, which the relay orders like any other; `redo()` sends the inverse of the latest undo. Both work the same solo and in a lobby.
 
 - **An undo applies only while every field it writes was last written by the edit it reverses**, compared by revision, never by value (`spikes/session-model` finding 2). It puts back the revision that was there before, so the undo before it, this member's or anyone's, is in effect again. Guards are per field: undoing a move keeps someone else's later change to the same clip's length.
-- **An edit no longer in effect is skipped and forgotten**: someone else has written one of its fields, or removed what it changed, or removed the track a clip it removed would go back to. Undo goes on to the next older edit, and the result lists what it skipped. A forgotten edit stays forgotten even if the other person's undo later brings its target back. An edit the relay has not confirmed yet is different: if it has no effect on this replica's screen for now, undo passes over it but keeps it, because only the relay's order says whether it has an effect. If it has none, it comes back `rejected` and leaves the history then.
+- **An edit no longer in effect is not undone, and the undo stops there** (ADR-0025): someone else has written one of its fields, or removed what it changed, or removed the track a clip it removed would go back to. That undo does nothing; the result is `applied: false` and lists the edit in `skipped`, so the person can be told why before anything older is undone. The edit is forgotten, so the next undo goes on to the one before it. Redo works the same. A forgotten edit stays forgotten even if the other person's undo later brings its target back. An edit the relay has not confirmed yet is different: if it has no effect on this replica's screen for now, undo passes over it but keeps it, because only the relay's order says whether it has an effect. If it has none, it comes back `rejected` and leaves the history then.
 - **An edit that had no effect in the shared order is removed from the history** when it comes back `rejected` (finding 4).
 - **A new edit clears redo.** Adding a member is not undoable (ADR-0014).
 - **An undo is the inverse in the shared order.** An undo of an edit the relay has not confirmed yet shows at once, but it is sent only once that edit comes back, carrying the inverse worked out where the relay put it; anything made after the undo waits with it. Sent at once, it would carry the inverse against this replica's view, and if someone else's edit to the same thing was ordered first, the undo would wipe theirs out too. If the edit comes back rejected, the undo (and a redo of it) is dropped without being sent.
@@ -105,12 +105,15 @@ Undo is per member (SYN-5, ADR-0004). `undo()` sends the inverse of this member'
 | Members | `member.add`, `member.rename`, `member.recolour`, `member.remove` | `member.patch`, `member.unadd` |
 | Tracks | `track.add`, `track.remove`, `track.rename`, `track.move` | `track.patch`, and `track.add` and `track.remove` with their guards |
 | Clips | `clip.add`, `clip.remove`, `clip.move`, `clip.trim`, `clip.split`, `clip.gain`, `clip.fade` | `clip.patch`, `clip.unsplit`, `clip.resplit`, and `clip.add` and `clip.remove` with their guards |
+| Several at once | `batch` | `batch` of the inverses |
+
+A **`batch`** holds 1 to `MAX_BATCH_CHANGES` other changes and applies them in order as one operation: all of them, or none, with the reason the first failing part gave (ADR-0025). It cannot hold another batch, `member.add` or `member.unadd`. Its inverse is a batch of the parts' inverses in reverse order, so it is one undo step, and that undo, like any, applies only while every part still does: if someone changed anything the batch did, that undo does nothing and stops there.
 
 A split's `at` counts from the clip's start and a trim's edges are points in the audio, so both cut the same audio if someone moved the clip in the meantime. Moving a clip moves its audio with it; trimming it never does.
 
 ## Not here yet
 
-- A limit on how long the undo history grows, and grouping several operations into one undo step. The project file saves the history as it is (`@collabgod/project`).
+- A limit on how long the undo history grows. The project file saves the history as it is (`@collabgod/project`).
 - Making a member's secret (#161) and checking it (#36). The model only holds the verifier.
 - Resending unconfirmed operations after a reconnect (Phase 2, LOB-6). Operation ids already make a resent operation recognisable.
 - A feed of what changed. The engine projection (#29, ADR-0023) and the timeline (#31) work from the whole session after each change instead; the projection took about 6 ms at 5,000 clips. See ADR-0014.

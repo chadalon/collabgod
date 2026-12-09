@@ -6,6 +6,7 @@
 #include "EngineProjection.h"
 #include "Log.h"
 #include "ProjectHost.h"
+#include "Samples.h"
 
 #include <limits>
 #include <stdexcept>
@@ -358,6 +359,62 @@ namespace collabgod
             return;
         }
         projects->statFiles (params, reply);
+    }
+
+    namespace
+    {
+        constexpr const char* noSamples = "the app was started without a way to read samples";
+    }
+
+    void BridgeHost::analyseSample (const bridge::SamplePath& params, bridge::Reply<bridge::SampleInfo> reply)
+    {
+        count ("analyseSample");
+        if (samples == nullptr)
+        {
+            reply.fail (noSamples);
+            return;
+        }
+        samples->analyseSample (params, reply);
+    }
+
+    void BridgeHost::samplePeaks (const bridge::PeaksRequest& params, bridge::Reply<bridge::SamplePeaks> reply)
+    {
+        count ("samplePeaks");
+        if (samples == nullptr)
+        {
+            reply.fail (noSamples);
+            return;
+        }
+        samples->samplePeaks (params, reply);
+    }
+
+    void BridgeHost::chooseAudioFiles (const bridge::AudioFilesDialog& params, bridge::Reply<bridge::AudioFiles> reply)
+    {
+        count ("chooseAudioFiles");
+        if (samples == nullptr)
+        {
+            reply.fail (noSamples);
+            return;
+        }
+        samples->chooseAudioFiles (params, reply);
+    }
+
+    bridge::AudioFiles BridgeHost::droppedFiles (const bridge::DroppedFiles& params)
+    {
+        count ("droppedFiles");
+        // WebView2 filled these in from the File objects the page posted (cmake/JucePatches.cmake). Only
+        // full paths: anything else did not come from the web view.
+        bridge::AudioFiles files;
+        for (const auto& path : params.files)
+            if (juce::File::isAbsolutePath (path))
+                files.paths.push_back (path);
+        if (settings.selfCheck && onFilesDropped != nullptr && ! files.paths.empty())
+        {
+            bridge::FilesDropped dropped;
+            dropped.paths = files.paths;
+            onFilesDropped (dropped);
+        }
+        return files;
     }
 
     bridge::NewProjectId BridgeHost::newProjectId()
