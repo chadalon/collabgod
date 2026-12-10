@@ -19,6 +19,7 @@ import { isPosition } from './position';
 import {
   type ApplyResult,
   type Authors,
+  type BatchPart,
   type Change,
   type Clip,
   type ClipField,
@@ -67,6 +68,7 @@ import {
   isTick,
   isTimeSignature,
   isTrackName,
+  MAX_BATCH_CHANGES,
   MAX_ID_LENGTH,
   onlyKeys,
   type Plain,
@@ -462,6 +464,9 @@ function changedFields<F extends string>(
 }
 
 const ok = (inverse: Change): ApplyResult => ({ applied: true, inverse });
+
+/** What a batch may not hold (see `Batch`). */
+const NOT_IN_A_BATCH = new Set<unknown>(['batch', 'member.add', 'member.unadd']);
 const no = (reason: RejectReason): ApplyResult => ({ applied: false, reason });
 
 // ---------------------------------------------------------------------------
@@ -626,6 +631,9 @@ export class Session implements SessionView {
       case 'member.patch':
         return this.patchMember(change);
 
+      case 'batch':
+        return this.applyBatch(change, stamp);
+
       case 'track.add':
         return this.addTrack(change, stamp);
       case 'track.remove':
@@ -777,6 +785,32 @@ export class Session implements SessionView {
   }
 
   // ---- Tracks -------------------------------------------------------------
+
+  /** Every part in order, or none: a part with no effect takes back the parts before it. */
+  private applyBatch(change: Plain, stamp: Stamp): ApplyResult {
+    const parts: unknown = change['changes'];
+    if (!Array.isArray(parts) || parts.length === 0 || parts.length > MAX_BATCH_CHANGES) return no('invalid');
+    const checked: Plain[] = [];
+    for (const part of parts as unknown[]) {
+      if (!isObject(part) || NOT_IN_A_BATCH.has(part['type'])) return no('invalid');
+      checked.push(part);
+    }
+    const inverses: Change[] = [];
+    for (const part of checked) {
+      const result = this.applyChange(part, stamp);
+      if (!result.applied) {
+        for (const inverse of inverses.reverse()) {
+          // Each inverse is exact against the state its part left, so taking them back in
+          // reverse order cannot fail; if one did, that would be a bug in the model.
+          const back = this.applyChange(inverse as unknown as Plain, stamp);
+          if (!back.applied) throw new Error(`a batch could not take back its own part: ${back.reason}`);
+        }
+        return result;
+      }
+      inverses.push(result.inverse);
+    }
+    return ok({ type: 'batch', changes: inverses.reverse() as BatchPart[] });
+  }
 
   private addTrack(change: Plain, stamp: Stamp): ApplyResult {
     const { track, restore } = change;

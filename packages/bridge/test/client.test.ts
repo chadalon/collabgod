@@ -68,6 +68,32 @@ describe('BridgeClient', () => {
     await expect(call).rejects.toThrow('pullFrame: pullFrame failed: no engine');
   });
 
+  it('posts a call as the JSON text JUCE would, through another way when asked, and matches its answer', async () => {
+    const host = new FakeHost({ handlers: { droppedFiles: (p) => ({ paths: p.files }) } });
+    const client = new BridgeClient(host);
+    const posted: string[] = [];
+    const call = client.callPosting(
+      'droppedFiles',
+      (message) => {
+        posted.push(message);
+        // What the WebView2 patch does: the host fills in the files' paths, then handles it as JUCE would.
+        const { eventId, payload } = JSON.parse(message) as {
+          eventId: string;
+          payload: { params: [{ files: string[] }] };
+        };
+        payload.params[0].files = ['C:\\Samples\\kick.wav'];
+        host.emitEvent(eventId, payload);
+      },
+      { files: [] },
+    );
+    await expect(call).resolves.toEqual({ paths: ['C:\\Samples\\kick.wav'] });
+    expect(posted).toHaveLength(1);
+    expect(JSON.parse(posted[0]!)).toMatchObject({ eventId: '__juce__invoke', payload: { name: 'droppedFiles' } });
+    await expect(client.callPosting('droppedFiles', () => undefined, { files: 1 } as never)).rejects.toBeInstanceOf(
+      ContractError,
+    );
+  });
+
   it('refuses an answer that is not an envelope', async () => {
     const { backend, sent, answer } = manualBackend();
     const call = new BridgeClient(backend).call('pullFrame');

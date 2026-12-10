@@ -235,8 +235,28 @@ export interface SplitParts {
  * and `member.unadd` types, are inverses. They are guarded by revisions, so an
  * inverse applied late never overwrites something another person changed in the
  * meantime.
+ *
+ * A `batch` makes several of them one operation, and so one undo step (ADR-0025).
  */
-export type Change =
+export type Change = SingleChange | Batch;
+
+/**
+ * Several changes made as one operation, in order, all or nothing: if one of them has no
+ * effect, none has, and the session is exactly as it was. Its inverse is a batch of its
+ * parts' inverses in reverse order, so an undo of it, too, applies whole or not at all
+ * (ADR-0025). A batch never holds a batch, or a change to a member's place in the session
+ * (`member.add`, `member.unadd`), which is never undone with other edits (ADR-0006).
+ */
+export interface Batch {
+  readonly type: 'batch';
+  readonly changes: readonly BatchPart[];
+}
+
+/** What a batch may hold. */
+export type BatchPart = Exclude<SingleChange, { readonly type: 'member.add' | 'member.unadd' }>;
+
+/** Every change but a batch. */
+export type SingleChange =
   // Timeline
   | { readonly type: 'tempo.set'; readonly tempo: number }
   | { readonly type: 'timeSignature.set'; readonly timeSignature: TimeSignature }

@@ -7,6 +7,7 @@ import { loadProject, projectOf, SampleLocations, saveProject } from '@collabgod
 import { canonical, opIdSource, Replica, Sequencer, Session, type SessionView } from '@collabgod/session';
 import { describe, expect, it } from 'vitest';
 import {
+  type AnalysedSample,
   describeLoadError,
   type FileStatus,
   freeColour,
@@ -16,6 +17,8 @@ import {
   ProjectController,
   projectName,
   type ProjectPrompts,
+  sampleName,
+  stoppedNotice,
   type UnsavedAnswer,
 } from '../src/project';
 
@@ -90,6 +93,21 @@ class MemoryApp implements ProjectApp {
   setState(title: string, unsaved: boolean): Promise<void> {
     this.states.push({ title, unsaved });
     return Promise.resolve();
+  }
+  /** Audio files the app can read, by path. */
+  readonly audio = new Map<string, AnalysedSample>();
+  /** The files the import dialog picks next. */
+  audioPicks: string[] = [];
+  analyseSample(path: string): Promise<AnalysedSample> {
+    this.calls.push(`analyseSample ${path}`);
+    const found = this.audio.get(path);
+    return found === undefined
+      ? Promise.reject(new Error(`"${path}" is not audio that CollabGod can play`))
+      : Promise.resolve(found);
+  }
+  chooseAudioFiles(): Promise<readonly string[]> {
+    this.calls.push('chooseAudioFiles');
+    return Promise.resolve(this.audioPicks);
   }
 }
 
@@ -592,6 +610,286 @@ describe('samples', () => {
     app.locations = '{ damaged';
     expect(await project.openPath('/in/Theirs.collabgod')).toBe(true);
     expect(project.sampleResolutions.get(hex(1))).toEqual({ kind: 'missing' });
+  });
+});
+
+/** An audio file as the app reads it. */
+function audioFile(path: string, n: number, seconds = 2): AnalysedSample {
+  return {
+    path,
+    name: path.split('/').pop() ?? path,
+    fileHash: hex(n),
+    audioHash: n % 2 === 0 ? '' : hex(n + 1000),
+    size: 1000 + n,
+    modifiedMs: 1_700_000_000_000 + n,
+    sampleRate: 48_000,
+    channels: 2,
+    frames: 48_000 * seconds,
+  };
+}
+
+describe('adding audio (#32)', () => {
+  async function withTrack() {
+    const parts = setup();
+    await parts.project.start();
+    const trackId = await parts.project.addTrack('Drums');
+    if (trackId === undefined) throw new Error('no track');
+    return { ...parts, trackId };
+  }
+
+  it('adds a track as one edit', async () => {
+    const { project, trackId } = await withTrack();
+    expect(project.view.trackOrder).toEqual([trackId]);
+    expect(project.history.undo).toHaveLength(1);
+    expect(await project.addTrack()).toBeDefined();
+    expect(project.view.trackOrder[0]).toBe(trackId);
+  });
+
+  it('hashes each file before its clip is made, and puts its hashes and name in the session, never its path', async () => {
+    const { app, project, trackId } = await withTrack();
+    app.audio.set('/music/kick.wav', audioFile('/music/kick.wav', 1));
+    app.audio.set('/music/loop.mp3', audioFile('/music/loop.mp3', 2, 4));
+    const found: string[] = [];
+    project.onSamplesFound = (hashes) => found.push(...hashes);
+
+    expect(await project.importFiles(['/music/kick.wav', '/music/loop.mp3'], { trackId, start: 1920 })).toBe(2);
+    const clips = [...project.view.clips.values()].sort((a, b) => a.start - b.start);
+    // 2 s at 120 BPM is 3840 ticks; the second follows the first.
+    expect(clips.map((c) => [c.trackId, c.start, c.length, c.offset, c.gain, c.fadeIn, c.fadeOut])).toEqual([
+      [trackId, 1920, 3840, 0, 0, 0, 0],
+      [trackId, 5760, 7680, 0, 0, 0, 0],
+    ]);
+    expect(clips[0]?.sample).toEqual({ fileHash: hex(1), audioHash: hex(1001), name: 'kick.wav' });
+    expect(clips[1]?.sample).toEqual({ fileHash: hex(2), name: 'loop.mp3' });
+    expect(canonical(project.view)).not.toContain('/music');
+    const calls = app.calls.filter((c) => c.startsWith('analyseSample'));
+    expect(calls).toEqual(['analyseSample /music/kick.wav', 'analyseSample /music/loop.mp3']);
+    // Both clips are one batch: one edit, one undo step (ADR-0025).
+    expect(project.history.undo).toHaveLength(2);
+    expect(found.sort()).toEqual([hex(1), hex(2)]);
+    expect(await project.undo()).toBe(true);
+    expect(project.view.clips.size).toBe(0);
+    expect(project.view.trackOrder).toEqual([trackId]);
+  });
+
+  it("records each file's path, size, time and hashes in this install's sample location table", async () => {
+    const { app, project, trackId } = await withTrack();
+    app.audio.set('/music/kick.wav', audioFile('/music/kick.wav', 1));
+    await project.importFiles(['/music/kick.wav'], { trackId, start: 0 });
+    const table = SampleLocations.decode(app.locations ?? '');
+    app.stats.set('/music/kick.wav', { exists: true, size: 1001, modifiedMs: 1_700_000_000_001 });
+    const stat = (path: string) => {
+      const s = app.stats.get(path);
+      return Promise.resolve(s === undefined ? null : s);
+    };
+    expect((await table.resolve({ fileHash: hex(1), name: 'x' }, stat)).resolution).toEqual({
+      kind: 'found',
+      path: '/music/kick.wav',
+      match: 'file',
+    });
+    const clip = [...project.view.clips.values()][0];
+    expect(clip === undefined ? undefined : project.samplePath(clip.sample)).toBe('/music/kick.wav');
+    expect(clip === undefined ? undefined : project.sampleSeconds(clip.sample)).toBe(2);
+  });
+
+  it('lists the files it could not add, together, and adds the rest', async () => {
+    const { app, person, project, trackId } = await withTrack();
+    app.audio.set('/music/kick.wav', audioFile('/music/kick.wav', 1));
+    expect(
+      await project.importFiles(['/music/notes.txt', '/music/kick.wav', '/music/gone.wav'], { trackId, start: 0 }),
+    ).toBe(1);
+    expect(person.told).toEqual([
+      'These files were not added:\nnotes.txt: "/music/notes.txt" is not audio that CollabGod can play\ngone.wav: "/music/gone.wav" is not audio that CollabGod can play',
+    ]);
+  });
+
+  it('goes on with edits, undo and saves while a file is hashed, and adds it after them', async () => {
+    const { app, project, trackId } = await withTrack();
+    let hashed: (sample: AnalysedSample) => void = () => undefined;
+    app.analyseSample = () => new Promise((resolve) => (hashed = resolve));
+    const importing = project.importFiles(['/music/long.wav'], { trackId, start: 0 });
+    // The edit and the undo are made while the file is still being read.
+    expect(await project.edit({ type: 'track.rename', trackId, name: 'Kit' })).toBe(true);
+    expect(await project.undo()).toBe(true);
+    expect(project.view.tracks.get(trackId)?.name).toBe('Drums');
+    hashed(audioFile('/music/long.wav', 1));
+    expect(await importing).toBe(1);
+    expect(project.view.clips.size).toBe(1);
+  });
+
+  it('says which files were not added when the track went while they were hashed', async () => {
+    const { app, person, project, trackId } = await withTrack();
+    const notices: string[] = [];
+    project.onNotice = (text) => notices.push(text);
+    const waiting: (() => void)[] = [];
+    app.analyseSample = (path) =>
+      new Promise((resolve) => waiting.push(() => resolve(audioFile(path, waiting.length + 1))));
+    const importing = project.importFiles(['/music/kick.wav', '/music/snare.wav'], { trackId, start: 0 });
+    expect(await project.edit({ type: 'track.remove', trackId })).toBe(true);
+    for (const done of waiting) done();
+    expect(await importing).toBe(0);
+    expect(notices).toEqual(['The new clips had no effect: the track it was going to is no longer there.']);
+    expect(person.told).toEqual([
+      'These files were not added:\nkick.wav: not added, since the import had no effect\nsnare.wav: not added, since the import had no effect',
+    ]);
+    expect(project.view.clips.size).toBe(0);
+  });
+
+  it('adds nothing to a project opened, or made, while the files were read, and lists them as not added', async () => {
+    for (const next of ['open', 'new'] as const) {
+      const { app, person, project, trackId } = await withTrack();
+      app.files.set('/in/Theirs.collabgod', othersFile());
+      app.pick = ['/in/Theirs.collabgod'];
+      person.unsaved = ['discard'];
+      const waiting: (() => void)[] = [];
+      app.analyseSample = (path) =>
+        new Promise((resolve) => waiting.push(() => resolve(audioFile(path, waiting.length + 1))));
+      // A drop below the last track, and one onto a track, both for the project open now.
+      const below = project.importFiles(['/music/kick.wav'], { trackId: undefined, start: 0 });
+      const onto = project.importFiles(['/music/snare.wav'], { trackId, start: 0 });
+      expect(await (next === 'open' ? project.open() : project.newProject())).toBe(true);
+      const before = canonical(project.view);
+      for (const done of waiting) done();
+      expect(await below).toBe(0);
+      expect(await onto).toBe(0);
+      expect(canonical(project.view)).toBe(before);
+      expect(project.unsaved).toBe(false);
+      expect(person.told).toEqual([
+        'This file was not added:\nkick.wav: not added, since another project was opened while it was read',
+        'This file was not added:\nsnare.wav: not added, since another project was opened while it was read',
+      ]);
+    }
+  });
+
+  it('makes a track for files put where there is none, named after the first file, in the same undo step', async () => {
+    const { app, project } = setup();
+    await project.start();
+    app.audio.set('/music/kick.wav', audioFile('/music/kick.wav', 1));
+    app.audio.set('/music/snare.wav', audioFile('/music/snare.wav', 3));
+    expect(await project.importFiles(['/music/kick.wav', '/music/snare.wav'], { trackId: undefined, start: 0 })).toBe(
+      2,
+    );
+    expect(project.view.trackOrder).toHaveLength(1);
+    const trackId = project.view.trackOrder[0] ?? '';
+    expect(project.view.tracks.get(trackId)?.name).toBe('kick');
+    expect([...project.view.clips.values()].every((c) => c.trackId === trackId)).toBe(true);
+    // The track and both clips are one batch: one undo takes them all away, and one redo brings them back.
+    expect(project.history.undo).toHaveLength(1);
+    expect(await project.undo()).toBe(true);
+    expect(project.view.trackOrder).toHaveLength(0);
+    expect(project.view.clips.size).toBe(0);
+    expect(await project.redo()).toBe(true);
+    expect(project.view.trackOrder).toEqual([trackId]);
+    expect(project.view.clips.size).toBe(2);
+    // Nothing read, no track.
+    expect(await project.importFiles(['/music/notes.txt'], { trackId: undefined, start: 0 })).toBe(0);
+    expect(project.view.trackOrder).toHaveLength(1);
+  });
+
+  it('tells the page what an undo or redo changed, so it can select it', async () => {
+    const { project, trackId } = await withTrack();
+    const told: string[] = [];
+    project.onHistory = (changes) => told.push(changes.map((c) => c.type).join(','));
+    await project.edit({ type: 'track.rename', trackId, name: 'Kit' });
+    await project.undo();
+    await project.redo();
+    // Undo makes the session's exact inverse of the edit, and redo the inverse of that.
+    expect(told).toEqual(['track.patch', 'track.patch']);
+  });
+
+  it('does not undo a batch someone else changed part of, says why, and undoes the edit before on the next undo', async () => {
+    // A file saved by member `other`, whose last edit, two clips added as one batch, member
+    // `bob` changed afterwards by moving one of them.
+    const other = new Replica({ author: 'other', nextOpId: opIdSource('other:r:'), session: Session.empty('p-undo') });
+    const order = new Sequencer();
+    const edit = (change: Parameters<Replica['submit']>[0]): void => {
+      const result = other.submit(change);
+      if (!result.applied) throw new Error(result.reason);
+      for (const op of result.send) other.receive(order.next(op));
+    };
+    const verifier = { scheme: 'sha256', value: hex(7) } as const;
+    edit({ type: 'member.add', member: { id: 'other', name: 'Alex', colour: MEMBER_COLOURS[0]!, verifier } });
+    edit({ type: 'track.add', track: { id: 't1', name: 'Drums', position: 'i' } });
+    edit({ type: 'track.rename', trackId: 't1', name: 'Kit' });
+    const clip = (id: string, start: number) => ({
+      id,
+      sample: { fileHash: hex(1), name: 'kick.wav' },
+      trackId: 't1',
+      start,
+      length: 960,
+      offset: 0,
+      gain: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+    });
+    edit({
+      type: 'batch',
+      changes: [
+        { type: 'clip.add', clip: clip('c1', 0) },
+        { type: 'clip.add', clip: clip('c2', 960) },
+      ],
+    });
+    const batchId = other.history.undo.at(-1)?.opId ?? '';
+    other.receive(
+      order.next({
+        id: 'bob:r:1',
+        author: 'bob',
+        change: { type: 'clip.move', clipId: 'c2', trackId: 't1', start: 9600 },
+      }),
+    );
+    const { app, project } = setup();
+    app.files.set('/p.collabgod', saveProject(projectOf(other)));
+    app.table.set('p-undo', ['other']);
+    app.pick.push('/p.collabgod');
+    expect(await project.open()).toBe(true);
+    const notices: string[] = [];
+    project.onNotice = (text) => notices.push(text);
+
+    // The batch is not undone, in part or at all, and nothing older is undone in its place.
+    expect(await project.undo()).toBe(false);
+    expect(notices).toEqual([stoppedNotice('undo')]);
+    expect([...project.view.clips.keys()].sort()).toEqual(['c1', 'c2']);
+    expect(project.view.tracks.get('t1')?.name).toBe('Kit');
+    // The batch has gone from the history, which is saved with the project, so the project has
+    // changed: saved and opened again, the next undo does not stop at it again.
+    expect(project.unsaved).toBe(true);
+    expect(project.history.undo.map((entry) => entry.opId)).not.toContain(batchId);
+    expect(await project.save()).toBe(true);
+    expect(await project.openPath('/p.collabgod')).toBe(true);
+    expect(project.history.undo.map((entry) => entry.opId)).not.toContain(batchId);
+    // The next undo takes back the rename before it.
+    expect(await project.undo()).toBe(true);
+    expect(notices).toHaveLength(1);
+    expect([...project.view.clips.keys()].sort()).toEqual(['c1', 'c2']);
+    expect(project.view.tracks.get('t1')?.name).toBe('Drums');
+  });
+
+  it('imports what the dialog picks', async () => {
+    const { app, project } = setup();
+    await project.start();
+    const trackId = (await project.addTrack()) ?? '';
+    app.audio.set('/music/kick.wav', audioFile('/music/kick.wav', 1));
+    app.audioPicks = ['/music/kick.wav'];
+    expect(await project.importAudio({ trackId, start: 0 })).toBe(1);
+    app.audioPicks = [];
+    expect(await project.importAudio({ trackId, start: 0 })).toBe(0);
+  });
+
+  it('tells the person when an edit had no effect because its target was gone, and makes no undo step', async () => {
+    const { project, trackId } = await withTrack();
+    const notices: string[] = [];
+    project.onNotice = (text) => notices.push(text);
+    expect(await project.edit({ type: 'clip.gain', clipId: 'gone', gain: 3 })).toBe(false);
+    expect(await project.edit({ type: 'track.rename', trackId, name: 'Drums' })).toBe(false);
+    expect(notices).toEqual(['The gain change had no effect: the clip is no longer there.']);
+    expect(project.history.undo).toHaveLength(1);
+  });
+
+  it('keeps sample names to what the session allows', () => {
+    expect(sampleName('/a/b/kick.wav')).toBe('kick.wav');
+    expect(sampleName('C:\\Samples\\snare.aif')).toBe('snare.aif');
+    expect(sampleName('   ')).toBe('audio');
+    expect(sampleName('x'.repeat(300))).toHaveLength(255);
   });
 });
 

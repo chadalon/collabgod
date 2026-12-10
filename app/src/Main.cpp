@@ -18,17 +18,38 @@
 #include "ProjectHost.h"
 #include "RealtimeCheck.h"
 #include "RealtimeTests.h"
+#include "Samples.h"
 #include "SimulatedAudio.h"
 #include "SmokeTest.h"
 #include "WebUi.h"
 #include "WebViewBackground.h"
 
 #include <iostream>
+#include <vector>
 
 namespace collabgod
 {
     namespace
     {
+        /** Two seconds of a quiet 220 Hz tone, for the bridge check to import as a person would a sample. */
+        bool writeCheckTone (const juce::File& file)
+        {
+            if (! file.getParentDirectory().createDirectory())
+                return false;
+            constexpr double rate = 44100;
+            std::vector<float> tone (88200);
+            for (size_t i = 0; i < tone.size(); ++i)
+                tone[i] = 0.25f * (float) std::sin (juce::MathConstants<double>::twoPi * 220.0 * (double) i / rate);
+            const float* channels[] { tone.data() };
+            file.deleteFile();
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (file);
+            juce::WavAudioFormat wav;
+            const auto writer = wav.createWriterFor (
+                stream,
+                juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (1).withBitsPerSample (16));
+            return writer != nullptr && writer->writeFromFloatArrays (channels, 1, (int) tone.size());
+        }
+
         juce::String usage()
         {
             return "Usage: CollabGod [options]\n"
@@ -57,6 +78,7 @@ namespace collabgod
                    "  --project-file-test          Run the project file tests (atomic saves, crashes, backups, "
                    "memberships)\n"
                    "                               without a window\n"
+                   "  --sample-test                Run the sample tests (hashes, formats, peaks) without a window\n"
                    "  --projection-test            Run the engine projection tests (#29) on simulated sound cards, "
                    "without a window\n"
                    "  --engine-bench               Measure the engine projection: graph rebuilds at 100, 1,000 and "
@@ -239,6 +261,12 @@ namespace collabgod
                 return;
             }
 
+            if (args.contains ("--sample-test"))
+            {
+                quitWith (runSampleTests());
+                return;
+            }
+
             if (args.contains ("--projection-test"))
             {
                 quitWith (runProjectionTests());
@@ -358,6 +386,24 @@ namespace collabgod
             host->setProjects (projects.get());
             log ("Data folder: " + dataFolder.getFullPathName());
 
+            // Samples (#32), read on a thread of their own so hashing a long file never holds up a save.
+            // The bridge check imports a tone the app writes, with no dialog to answer.
+            sampleFiles =
+                std::make_unique<BackgroundThread> ("CollabGod samples", BackgroundThread::AtQuit::dropWaitingWork);
+            if (hostSettings.selfCheck)
+            {
+                const auto tone = checkFolder->getFile().getChildFile ("samples").getChildFile ("check tone.wav");
+                if (! writeCheckTone (tone))
+                    log ("Bridge check: could not write " + tone.getFullPathName());
+                samples = std::make_unique<SampleHost> (sampleFiles->background(),
+                                                        fixedAudioFileDialogs ({ tone.getFullPathName() }));
+            }
+            else
+            {
+                samples = std::make_unique<SampleHost> (sampleFiles->background(), systemAudioFileDialogs());
+            }
+            host->setSamples (samples.get());
+
             host->onProjectState = [this] (const bridge::ProjectState& state)
             {
                 if (mainWindow != nullptr)
@@ -406,6 +452,10 @@ namespace collabgod
 
             mainWindow.reset();
             host->setProjects (nullptr);
+            host->setSamples (nullptr);
+            // The host first: it tells a file being read to stop, so the thread need not wait for it.
+            samples.reset();
+            sampleFiles.reset();
             files.reset(); // finishes any save in progress
             projects.reset();
             host.reset();
@@ -464,6 +514,8 @@ namespace collabgod
         std::unique_ptr<EngineProjection> projection;
         std::unique_ptr<BackgroundThread> files;
         std::unique_ptr<ProjectHost> projects;
+        std::unique_ptr<BackgroundThread> sampleFiles;
+        std::unique_ptr<SampleHost> samples;
         std::unique_ptr<BridgeHost> host;
         std::unique_ptr<MainWindow> mainWindow;
     };

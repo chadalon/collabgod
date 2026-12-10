@@ -104,4 +104,179 @@ describe('the shell', () => {
     expect(shell.projector.session).toBe(shell.project.view);
     await vi.waitFor(() => expect(commandsSince(host, from).sort()).toEqual(['trackRemove t1', 'trackRemove t2']));
   });
+
+  it('makes one undo step of a drag that switched between copy and move, whichever it ended as', async () => {
+    const file = othersFile();
+    const host = new FakeHost({
+      handlers: {
+        readProjectFile: () => ({ text: file, backupPath: '' }),
+        engineReadback: () => ({ ...functions.engineReadback.example.result, tracks: [] }),
+      },
+    });
+    const surface = { gl: null, canvas: {}, setPainter: () => undefined } as unknown as Surface;
+    const panel = { hidden: true, textContent: '' } as unknown as HTMLElement;
+    const shell = new Shell(host, surface, panel, undefined, {
+      prompts: {
+        unsavedChanges: () => Promise.resolve('discard'),
+        cannotOpen: () => Promise.resolve(false),
+        tell: () => Promise.resolve(),
+      },
+    });
+    await shell.start();
+    expect(await shell.project.openPath('/songs/theirs.collabgod')).toBe(true);
+    const clip = {
+      id: 'c1',
+      trackId: 't1',
+      start: 0,
+      length: 960,
+      offset: 0,
+      gain: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+      sample: { fileHash: hex(1), name: 'kick.wav' },
+    };
+    expect(await shell.project.edit({ type: 'clip.add', clip })).toBe(true);
+    const undoSteps = shell.project.history.undo.length;
+    const view = () => shell.project.view;
+    const made = () => vi.waitFor(() => expect(shell.editor.busy).toBe(false));
+    const alt = { shift: false, alt: true };
+    const none = { shift: false, alt: false };
+    // With no timeline the editor's camera is a tick to a pixel and 72 pixels a track.
+
+    // Begun as a move; move, copy, move, copy: let go as a copy.
+    shell.editor.down(100, 36, none);
+    shell.editor.move(2100, 36, none);
+    shell.editor.move(3100, 36, alt);
+    shell.editor.move(3600, 36, none);
+    shell.editor.move(4100, 36, alt);
+    shell.editor.up(4100, 36, alt);
+    await made();
+    expect(view().clips.size).toBe(2);
+    expect(view().clips.get('c1')?.start).toBe(0);
+    expect(shell.project.history.undo).toHaveLength(undoSteps + 1);
+    expect(await shell.project.undo()).toBe(true);
+    expect([...view().clips.keys()]).toEqual(['c1']);
+    expect(view().clips.get('c1')?.start).toBe(0);
+
+    // Begun as a copy; copy, move, copy, then Alt let go with the pointer still: a move.
+    shell.editor.down(100, 36, alt);
+    shell.editor.move(2100, 36, alt);
+    shell.editor.move(2600, 36, none);
+    shell.editor.move(3100, 36, alt);
+    expect(shell.editor.modifiersChanged(none)).toBe(true);
+    shell.editor.up(3100, 36, none);
+    await made();
+    expect([...view().clips.keys()]).toEqual(['c1']);
+    expect(view().clips.get('c1')?.start).toBe(3000);
+    expect(shell.project.history.undo).toHaveLength(undoSteps + 1);
+    expect(await shell.project.undo()).toBe(true);
+    expect(view().clips.get('c1')?.start).toBe(0);
+    expect(shell.project.history.undo).toHaveLength(undoSteps);
+  });
+
+  it('ignores the clip keys, undo and redo while a drag is under way or being made', async () => {
+    const listeners = new Map<string, (e: unknown) => void>();
+    vi.stubGlobal('window', { addEventListener: (type: string, f: (e: unknown) => void) => listeners.set(type, f) });
+    const file = othersFile();
+    const host = new FakeHost({
+      handlers: {
+        readProjectFile: () => ({ text: file, backupPath: '' }),
+        engineReadback: () => ({ ...functions.engineReadback.example.result, tracks: [] }),
+      },
+    });
+    const surface = { gl: null, canvas: {}, setPainter: () => undefined } as unknown as Surface;
+    const panel = { hidden: true, textContent: '' } as unknown as HTMLElement;
+    const shell = new Shell(host, surface, panel, undefined, {
+      prompts: {
+        unsavedChanges: () => Promise.resolve('discard'),
+        cannotOpen: () => Promise.resolve(false),
+        tell: () => Promise.resolve(),
+      },
+    });
+    await shell.start();
+    expect(await shell.project.openPath('/songs/theirs.collabgod')).toBe(true);
+    const clip = {
+      id: 'c1',
+      trackId: 't1',
+      start: 0,
+      length: 960,
+      offset: 0,
+      gain: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+      sample: { fileHash: hex(1), name: 'kick.wav' },
+    };
+    expect(await shell.project.edit({ type: 'clip.add', clip })).toBe(true);
+    expect(await shell.project.edit({ type: 'track.rename', trackId: 't1', name: 'Kit' })).toBe(true);
+    shell.editor.select('c1');
+
+    const keydown = listeners.get('keydown');
+    if (keydown === undefined) throw new Error('the shell listens for no keys');
+    const press = (key: string, mods: { ctrl?: boolean; shift?: boolean } = {}): boolean => {
+      let prevented = false;
+      keydown({
+        key,
+        ctrlKey: mods.ctrl === true,
+        metaKey: false,
+        altKey: false,
+        shiftKey: mods.shift === true,
+        target: null,
+        preventDefault: () => (prevented = true),
+      });
+      return prevented;
+    };
+    const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+    const busy = vi.spyOn(shell.editor, 'busy', 'get').mockReturnValue(true);
+    // Each key is taken, so the web view does nothing with it either, and does nothing.
+    for (const [key, mods] of [
+      ['Delete', {}],
+      ['s', {}],
+      ['d', { ctrl: true }],
+      ['t', { ctrl: true }],
+      ['z', { ctrl: true }],
+      ['y', { ctrl: true }],
+    ] as const)
+      expect(press(key, mods)).toBe(true);
+    await settled();
+    expect(shell.project.view.clips.has('c1')).toBe(true);
+    expect(shell.project.view.clips.size).toBe(1);
+    expect(shell.project.view.trackOrder).toEqual(['t1']);
+    expect(shell.project.view.tracks.get('t1')?.name).toBe('Kit');
+
+    // Once it has ended, they work again.
+    busy.mockReturnValue(false);
+    expect(press('z', { ctrl: true })).toBe(true);
+    await vi.waitFor(() => expect(shell.project.view.tracks.get('t1')?.name).toBe('Drums'));
+    expect(press('Delete')).toBe(true);
+    await vi.waitFor(() => expect(shell.project.view.clips.has('c1')).toBe(false));
+
+    // Alt (Option) going down or up reaches a drag with the pointer still, and is taken from the
+    // web view; with no drag, it is left alone.
+    const keyup = listeners.get('keyup');
+    if (keyup === undefined) throw new Error('the shell listens for no key going up');
+    const changed = vi.spyOn(shell.editor, 'modifiersChanged');
+    const alt = (listener: (e: unknown) => void, down: boolean): boolean => {
+      let prevented = false;
+      listener({
+        key: 'Alt',
+        ctrlKey: false,
+        metaKey: false,
+        altKey: down,
+        shiftKey: false,
+        target: null,
+        preventDefault: () => (prevented = true),
+      });
+      return prevented;
+    };
+    expect(alt(keyup, false)).toBe(false);
+    changed.mockReturnValue(true);
+    expect(alt(keydown, true)).toBe(true);
+    expect(alt(keyup, false)).toBe(true);
+    expect(changed.mock.calls).toEqual([
+      [{ shift: false, alt: false }],
+      [{ shift: false, alt: true }],
+      [{ shift: false, alt: false }],
+    ]);
+  });
 });

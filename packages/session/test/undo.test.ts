@@ -223,7 +223,9 @@ describe('undo and redo in a lobby', () => {
     const trimmed = sim.client(A).view.clips.get('k1');
     expect(trimmed?.start).toBe(35);
     // The start is 35 again, the value my first move left, but the other person wrote it.
-    expect(sim.undo(A)).toEqual({ applied: false, skipped: [back, there] });
+    // Each undo stops at the edit it cannot take back.
+    expect(sim.undo(A)).toEqual({ applied: false, skipped: [back] });
+    expect(sim.undo(A)).toEqual({ applied: false, skipped: [there] });
     expectSame(sim);
     expect(sim.client(A).view.clips.get('k1')).toEqual(trimmed);
   });
@@ -264,14 +266,17 @@ describe('undo and redo in a lobby', () => {
     expect(sim.client(A).view.clips.get('k2')?.start).toBe(1920);
   });
 
-  it('skips my edit the other person has since changed, and undoes my older edit still in effect', () => {
+  it('stops at my edit the other person has since changed, and undoes my older edit on the next undo', () => {
     const sim = new Sim(2);
     const rename = edit(sim, A, { type: 'track.rename', trackId: 't2', name: 'Sub' });
     const move = edit(sim, A, { type: 'clip.move', clipId: 'k1', trackId: 't1', start: 480 });
     sim.drain();
     edit(sim, B, { type: 'clip.move', clipId: 'k1', trackId: 't1', start: 960 });
     sim.drain();
-    expect(sim.undo(A)).toMatchObject({ applied: true, reverses: rename, skipped: [move] });
+    // The first undo does nothing, so the person can be told why before anything older is undone.
+    expect(sim.undo(A)).toEqual({ applied: false, skipped: [move] });
+    expect(sim.client(A).view.tracks.get('t2')?.name).toBe('Sub');
+    expect(sim.undo(A)).toMatchObject({ applied: true, reverses: rename, skipped: [] });
     expectSame(sim);
     expect(sim.client(B).view.tracks.get('t2')?.name).toBe('Bass');
     expect(sim.client(B).view.clips.get('k1')?.start).toBe(960);
@@ -293,14 +298,15 @@ describe('undo and redo in a lobby', () => {
 });
 
 describe('undoing an edit to something the other person has since removed', () => {
-  it('skips my edit to a clip they removed, and undoes my older edit still in effect', () => {
+  it('stops at my edit to a clip they removed, and undoes my older edit on the next undo', () => {
     const sim = new Sim(2);
     const rename = edit(sim, A, { type: 'track.rename', trackId: 't2', name: 'Sub' });
     const move = edit(sim, A, { type: 'clip.move', clipId: 'k1', trackId: 't1', start: 480 });
     sim.drain();
     edit(sim, B, { type: 'clip.remove', clipId: 'k1' });
     sim.drain();
-    expect(sim.undo(A)).toMatchObject({ applied: true, reverses: rename, skipped: [move] });
+    expect(sim.undo(A)).toEqual({ applied: false, skipped: [move] });
+    expect(sim.undo(A)).toMatchObject({ applied: true, reverses: rename, skipped: [] });
     expectSame(sim);
     expect(sim.client(A).view.clips.has('k1')).toBe(false);
   });
@@ -610,5 +616,63 @@ describe('undo history belongs to the member, not the connection', () => {
     applied(sim.undo(1));
     expectSame(sim);
     expect(sim.client(0).view.clips.get('k1')).toMatchObject({ trackId: 't2', start: 960, gain: 0, fadeIn: 120 });
+  });
+});
+
+describe('undoing a batch', () => {
+  it('undoes and redoes a new track with its clip as one step', () => {
+    const { me, edit: make, undo, redo } = alone();
+    const empty = canonical(me.view);
+    make({
+      type: 'batch',
+      changes: [
+        { type: 'track.add', track: { id: 't', name: 'Drums', position: 'i' } },
+        {
+          type: 'clip.add',
+          clip: {
+            id: 'c',
+            trackId: 't',
+            start: 0,
+            length: 960,
+            offset: 0,
+            gain: 0,
+            fadeIn: 0,
+            fadeOut: 0,
+            sample: { fileHash: 'a'.repeat(64), name: 'kick.wav' },
+          },
+        },
+      ],
+    });
+    const full = canonical(me.view);
+    applied(undo());
+    expect(canonical(me.view)).toBe(empty);
+    applied(redo());
+    expect(canonical(me.view)).toBe(full);
+  });
+
+  it('does not undo a batch the other person has since changed part of, in part or at all, and stops there', () => {
+    const sim = new Sim(2);
+    const rename = edit(sim, A, { type: 'track.rename', trackId: 't2', name: 'Sub' });
+    const batch = edit(sim, A, {
+      type: 'batch',
+      changes: [
+        { type: 'clip.gain', clipId: 'k1', gain: 3 },
+        { type: 'clip.move', clipId: 'k2', trackId: 't1', start: 4800 },
+      ],
+    });
+    sim.drain();
+    edit(sim, B, { type: 'clip.move', clipId: 'k2', trackId: 't1', start: 960 });
+    sim.drain();
+    expect(sim.undo(A)).toEqual({ applied: false, skipped: [batch] });
+    expectSame(sim);
+    // Neither part of the batch was undone: the gain stays, as well as their move, and so does my older rename.
+    expect(sim.client(B).view.clips.get('k1')?.gain).toBe(3);
+    expect(sim.client(B).view.clips.get('k2')?.start).toBe(960);
+    expect(sim.client(B).view.tracks.get('t2')?.name).toBe('Sub');
+    // The batch is forgotten; the next undo takes back the rename.
+    expect(sim.undo(A)).toMatchObject({ applied: true, reverses: rename, skipped: [] });
+    sim.drain();
+    expectSame(sim);
+    expect(sim.client(B).view.tracks.get('t2')?.name).toBe('Bass');
   });
 });
