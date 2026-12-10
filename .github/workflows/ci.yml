@@ -262,7 +262,8 @@ jobs:
           name="ccache-$CCACHE_VERSION-windows-x86_64"
           curl -sSfL -o "$RUNNER_TEMP/ccache.zip" "https://github.com/ccache/ccache/releases/download/v$CCACHE_VERSION/$name.zip"
           echo "$CCACHE_SHA256  $RUNNER_TEMP/ccache.zip" | sha256sum --check
-          unzip -q "$RUNNER_TEMP/ccache.zip" -d "$RUNNER_TEMP"
+          # Not unzip: the windows-2025-vs2026 image of 2026-12-07 no longer has it in Git Bash.
+          pwsh -NoProfile -Command "Expand-Archive -LiteralPath '$RUNNER_TEMP/ccache.zip' -DestinationPath '$RUNNER_TEMP'"
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/$name/ccache.exe" --version | head -1
           for lang in C CXX; do echo "CMAKE_${lang}_COMPILER_LAUNCHER=ccache"; done >> "$GITHUB_ENV"
