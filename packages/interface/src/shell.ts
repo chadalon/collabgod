@@ -110,6 +110,8 @@ export class Shell {
    * the engine holds: a batch sent before that could add tracks an earlier page left there.
    */
   private engineFollows = false;
+  /** The project the transport was last put at the start for, as `projectsOpened` counts them. */
+  private transportProject = -1;
   /** The open project (#161). */
   readonly project: ProjectController;
   private closeRequests = 0;
@@ -300,7 +302,7 @@ export class Shell {
     this.engineFollows = true;
     this.projector.setSession(this.project.view);
     // The engine may still play what an earlier page asked for: put it as this page has it.
-    this.transport.reset(this.project.view.timeline);
+    this.resetTransport();
     await this.projector.reconcile('start').catch((e: unknown) => this.report('error', `Engine: ${message(e)}`));
     setInterval(
       () => void this.projector.check().catch((e: unknown) => this.report('warning', `Engine check: ${message(e)}`)),
@@ -462,8 +464,10 @@ export class Shell {
     if (projectChanged) this.editor.projectChanged();
     const view = this.editor.preview ?? this.project.view;
     if (this.benchmarkOnScreen) return;
-    // Another project starts stopped at the start; the same one keeps its place in the music.
-    if (this.projector.session !== view && this.engineFollows) this.transport.reset(view.timeline);
+    // Another project, opened or new, starts stopped at the start; the same one keeps its
+    // place in the music through an edit, a drag's preview, undo, a save and a save as a new
+    // project (#187).
+    if (this.engineFollows && this.project.projectsOpened !== this.transportProject) this.resetTransport();
     else this.transport.setTimeline(view.timeline);
     if (this.timeline !== undefined) {
       if (this.timeline.session === view) this.timeline.sessionChanged();
@@ -472,6 +476,12 @@ export class Shell {
     if (!this.engineFollows) return;
     if (this.projector.session === view) this.projector.sessionChanged();
     else this.projector.setSession(view, this.projector.session?.projectId === view.projectId);
+  }
+
+  /** Stopped at the start with no loop, for the project open now. */
+  private resetTransport(): void {
+    this.transportProject = this.project.projectsOpened;
+    this.transport.reset(this.project.view.timeline);
   }
 
   private receive(frame: Parameters<FrameFeed['receive']>[0]): void {

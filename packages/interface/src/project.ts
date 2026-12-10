@@ -230,7 +230,10 @@ export class ProjectController {
   /** Edits made, and how many there were at the last save, to tell whether anything is unsaved. */
   private edits = 0;
   private savedAt = 0;
-  /** Counts the projects opened or made here, so an import knows if its project is still the one open. */
+  /**
+   * Counts the projects opened or made here, so an import knows if its project is still the
+   * one open, and the transport when to stop at the start (#187).
+   */
   private generation = 0;
   /** Opened from its backup: unsaved until saved to the project's own path. */
   private fromBackup = false;
@@ -271,6 +274,11 @@ export class ProjectController {
   /** What the timeline draws. */
   get view(): SessionView {
     return this.replica.view;
+  }
+
+  /** Goes up on every Open and New, never on an edit or a save: tells another project from a change to this one. */
+  get projectsOpened(): number {
+    return this.generation;
   }
 
   get state(): ProjectState {

@@ -192,6 +192,66 @@ describe('the shell', () => {
     expect(shell.project.history.undo).toHaveLength(undoSteps);
   });
 
+  it('keeps playing where it is through a drag on a clip, the edit it makes and a save as a new project (#187)', async () => {
+    const file = othersFile();
+    const host = new FakeHost({
+      handlers: {
+        readProjectFile: () => ({ text: file, backupPath: '' }),
+        engineReadback: () => ({ ...functions.engineReadback.example.result, tracks: [] }),
+      },
+    });
+    const surface = { gl: null, canvas: {}, setPainter: () => undefined } as unknown as Surface;
+    const panel = { hidden: true, textContent: '' } as unknown as HTMLElement;
+    const shell = new Shell(host, surface, panel, undefined, {
+      prompts: {
+        unsavedChanges: () => Promise.resolve('discard'),
+        cannotOpen: () => Promise.resolve(false),
+        tell: () => Promise.resolve(),
+      },
+    });
+    await shell.start();
+    expect(await shell.project.openPath('/songs/theirs.collabgod')).toBe(true);
+    // Opening it stops the transport at the start; that batch goes before the drag's.
+    await vi.waitFor(() => expect(engineCommandsSince(host, 0)).toContain('trackAdd t1'));
+    const clip = {
+      id: 'c1',
+      trackId: 't1',
+      start: 0,
+      length: 960,
+      offset: 0,
+      gain: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+      sample: { fileHash: hex(1), name: 'kick.wav' },
+    };
+    expect(await shell.project.edit({ type: 'clip.add', clip })).toBe(true);
+    const none = { shift: false, alt: false };
+    // With no timeline the editor's camera is a tick to a pixel and 72 pixels a track.
+
+    const from = host.batches.length;
+    // A drag shows, and plays, a preview of the session: another view of the same project,
+    // not another project, so the playhead neither stops nor goes back to the start.
+    shell.editor.down(100, 36, none);
+    shell.editor.move(2100, 36, none);
+    expect(shell.editor.preview).toBeDefined();
+    shell.editor.move(3100, 36, none);
+    shell.editor.up(3100, 36, none);
+    await vi.waitFor(() => expect(shell.editor.busy).toBe(false));
+    expect(shell.project.view.clips.get('c1')?.start).toBe(3000);
+    // Saved as a new project: a new id, but the same music, playing on.
+    const id = shell.project.view.projectId;
+    expect(await shell.project.saveAsNewProject()).toBe(true);
+    expect(shell.project.view.projectId).not.toBe(id);
+
+    // The clip's sample is on no machine, so the engine hears of it no further. An edit after
+    // it shows that every batch before it has gone.
+    expect(await shell.project.edit({ type: 'track.add', track: { id: 't2', name: 'Bass', position: 'r' } })).toBe(
+      true,
+    );
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toContain('trackAdd t2'));
+    expect(transportCommandsSince(host, from)).toEqual([]);
+  });
+
   it('ignores the clip keys, undo and redo while a drag is under way or being made', async () => {
     const listeners = new Map<string, (e: unknown) => void>();
     vi.stubGlobal('window', { addEventListener: (type: string, f: (e: unknown) => void) => listeners.set(type, f) });
