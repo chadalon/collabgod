@@ -5,9 +5,25 @@
 #include "Log.h"
 #include "WebViewBackground.h"
 #include "WebViewDrop.h"
+#include "WebViewFocus.h"
 
 namespace collabgod
 {
+    class WebUi::PageView final : public juce::WebBrowserComponent
+    {
+    public:
+        using WebBrowserComponent::WebBrowserComponent;
+
+        /** WebView2 starts after the window opens, so the page cannot have the keyboard until here. */
+        std::function<void()> onPageLoaded;
+
+        void pageFinishedLoading (const juce::String&) override
+        {
+            if (onPageLoaded != nullptr)
+                onPageLoaded();
+        }
+    };
+
     juce::File webViewDataFolder()
     {
         return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
@@ -20,7 +36,8 @@ namespace collabgod
         setOpaque (true);
 
         beforeCreatingWebView (juce::Colour (bridge::backgroundArgb));
-        browser = std::make_unique<juce::WebBrowserComponent> (makeOptions());
+        browser = std::make_unique<PageView> (makeOptions());
+        browser->onPageLoaded = [this] { focusPage(); };
         matchWebViewBackground (*browser, juce::Colour (bridge::backgroundArgb));
         takeFileDrops (*browser,
                        // A drop runs a moment later, so it may come after this is gone.
@@ -71,6 +88,8 @@ namespace collabgod
         host.onCloseRequested = nullptr;
         host.onFilesDropped = nullptr;
         stopTimer();
+        cancelPendingUpdate();
+        browser->onPageLoaded = nullptr;
         vblank.reset();
     }
 
@@ -121,6 +140,22 @@ namespace collabgod
     {
         if (host.shouldPush())
             bridge::emitFrame (*browser, host.buildFrame());
+    }
+
+    void WebUi::focusPage()
+    {
+        // Later, not now: the window calls this while JUCE is still moving the keyboard to it,
+        // and on macOS while the window is becoming key.
+        triggerAsyncUpdate();
+    }
+
+    void WebUi::handleAsyncUpdate()
+    {
+        // Only into the active window: giving the keyboard to an inactive one would bring it
+        // forward over the app the person is using.
+        const auto* window = findParentComponentOfClass<juce::TopLevelWindow>();
+        if (window != nullptr && window->isActiveWindow() && browser->isShowing())
+            focusWebView (*browser);
     }
 
     void WebUi::timerCallback()
