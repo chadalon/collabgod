@@ -94,6 +94,7 @@ const CLIP_FIELDS: readonly ClipField[] = [
   'fadeOutCurve',
 ];
 const SPLIT_FIELDS: readonly SplitField[] = ['length', 'fadeOut', 'fadeOutCurve'];
+const FADE_LENGTH_FIELDS = ['fadeIn', 'fadeOut'] as const;
 const FADE_CURVE_FIELDS = ['fadeInCurve', 'fadeOutCurve'] as const;
 
 /** Seconds. A trim that lands this close to the start of the file is at the start of the file. */
@@ -694,16 +695,21 @@ export class Session implements SessionView {
           ? this.editClip(change['clipId'], { gain: change['gain'] }, stamp)
           : no('invalid');
       case 'clip.fade': {
-        const { fadeIn, fadeOut } = change;
-        if (!isTick(fadeIn) || !isTick(fadeOut)) return no('invalid');
-        // A curve not given stays as it is.
-        const target: { -readonly [K in ClipField]?: ClipValues[K] } = { fadeIn, fadeOut };
+        // A field not given stays as it is; one that names nothing is not an edit.
+        const target: { -readonly [K in ClipField]?: ClipValues[K] } = {};
+        for (const length of FADE_LENGTH_FIELDS) {
+          if (!has(change, length)) continue;
+          const value = change[length];
+          if (!isTick(value)) return no('invalid');
+          target[length] = value;
+        }
         for (const curve of FADE_CURVE_FIELDS) {
           if (!has(change, curve)) continue;
           const value = change[curve];
           if (!isFadeCurve(value)) return no('invalid');
           target[curve] = value;
         }
+        if (Object.keys(target).length === 0) return no('invalid');
         return this.editClip(change['clipId'], target, stamp);
       }
       case 'clip.split':

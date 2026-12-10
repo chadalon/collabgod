@@ -300,18 +300,22 @@ export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureC
     // play and are drawn, so neither handle would stay under the pointer. The other fade is
     // kept as it is heard, which also mends fades that overlap from before.
     //
-    // Up and down bends the fade's curve; only a curve that changes is in the operation, so one
-    // made at the same time by someone else to the other fade stays.
+    // Up and down bends the fade's curve. Only what this drag changes is in the operation: a
+    // length only once the pointer has gone past the sideways slack, and the other fade's length
+    // only when it is mended. Whatever else someone changes meanwhile, a length included, stays.
     case 'fadeIn':
     case 'fadeOut': {
-      let { fadeIn, fadeOut } = clip;
+      const lengths: { fadeIn?: number; fadeOut?: number } = {};
       if (Math.abs(at.x - gesture.downX) > FADE_AXIS_SLACK_PX) {
+        const heard = effectiveFades(clip);
         if (gesture.kind === 'fadeIn') {
-          fadeOut = effectiveFades(clip).fadeOut;
-          fadeIn = clamp(snap(at.tick) - clip.start, 0, clip.length - fadeOut);
+          const fadeIn = clamp(snap(at.tick) - clip.start, 0, clip.length - heard.fadeOut);
+          if (fadeIn !== clip.fadeIn) lengths.fadeIn = fadeIn;
+          if (heard.fadeOut !== clip.fadeOut) lengths.fadeOut = heard.fadeOut;
         } else {
-          fadeIn = effectiveFades(clip).fadeIn;
-          fadeOut = clamp(end - snap(at.tick), 0, clip.length - fadeIn);
+          const fadeOut = clamp(end - snap(at.tick), 0, clip.length - heard.fadeIn);
+          if (fadeOut !== clip.fadeOut) lengths.fadeOut = fadeOut;
+          if (heard.fadeIn !== clip.fadeIn) lengths.fadeIn = heard.fadeIn;
         }
       }
       const up = gesture.downY - at.y;
@@ -321,8 +325,8 @@ export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureC
           : { fadeOutCurve: fadeCurveAfter(clip.fadeOutCurve, up, at.fine) };
       const curveChanged =
         'fadeInCurve' in curve ? curve.fadeInCurve !== clip.fadeInCurve : curve.fadeOutCurve !== clip.fadeOutCurve;
-      if (fadeIn === clip.fadeIn && fadeOut === clip.fadeOut && !curveChanged) return undefined;
-      return { type: 'clip.fade', clipId: clip.id, fadeIn, fadeOut, ...(curveChanged ? curve : {}) };
+      if (Object.keys(lengths).length === 0 && !curveChanged) return undefined;
+      return { type: 'clip.fade', clipId: clip.id, ...lengths, ...(curveChanged ? curve : {}) };
     }
     case 'gain': {
       const step = at.fine ? FINE_GAIN_DB_PER_PX : GAIN_DB_PER_PX;
@@ -450,14 +454,7 @@ export function straightenFade(clip: Clip, which: 'fadeIn' | 'fadeOut' | 'both')
   const fadeInCurve = which !== 'fadeOut' && clip.fadeInCurve !== 0 ? { fadeInCurve: 0 } : {};
   const fadeOutCurve = which !== 'fadeIn' && clip.fadeOutCurve !== 0 ? { fadeOutCurve: 0 } : {};
   if (!('fadeInCurve' in fadeInCurve) && !('fadeOutCurve' in fadeOutCurve)) return undefined;
-  return {
-    type: 'clip.fade',
-    clipId: clip.id,
-    fadeIn: clip.fadeIn,
-    fadeOut: clip.fadeOut,
-    ...fadeInCurve,
-    ...fadeOutCurve,
-  };
+  return { type: 'clip.fade', clipId: clip.id, ...fadeInCurve, ...fadeOutCurve };
 }
 
 /**

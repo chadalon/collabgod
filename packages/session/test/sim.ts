@@ -266,11 +266,14 @@ export function randomChange(
     case 'clip.fade': {
       if (clip === undefined) return undefined;
       const lengths = { type: 'clip.fade', clipId: clip.id, fadeIn: (d % 5) * 120, fadeOut: (e % 5) * 120 } as const;
-      // A length alone, a curve with it, or both curves: as a drag of one handle, or a reset, makes them.
+      // Lengths alone, a curve with them, a curve alone, one length alone, or both curves alone:
+      // as a drag of one handle sideways, up or down, or a reset, makes them.
       const curve = (((c + d) % 9) - 4) / 4;
-      if (c % 3 === 0) return lengths;
-      if (c % 3 === 1) return { ...lengths, fadeInCurve: curve };
-      return { ...lengths, fadeInCurve: curve, fadeOutCurve: -curve };
+      if (c % 5 === 0) return lengths;
+      if (c % 5 === 1) return { ...lengths, fadeInCurve: curve };
+      if (c % 5 === 2) return { type: 'clip.fade', clipId: clip.id, fadeOutCurve: curve };
+      if (c % 5 === 3) return { type: 'clip.fade', clipId: clip.id, fadeIn: lengths.fadeIn };
+      return { type: 'clip.fade', clipId: clip.id, fadeInCurve: curve, fadeOutCurve: -curve };
     }
     case 'clip.remove':
       return clip === undefined ? undefined : { type: 'clip.remove', clipId: clip.id };

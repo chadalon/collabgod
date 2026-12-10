@@ -30,8 +30,12 @@ function linear(change: Change): Change {
       return { ...change, changes: change.changes.map((part) => linear(part) as typeof part) };
     case 'clip.add':
       return { ...change, clip: { ...change.clip, fadeInCurve: 0, fadeOutCurve: 0 } };
-    case 'clip.fade':
-      return { type: 'clip.fade', clipId: change.clipId, fadeIn: change.fadeIn, fadeOut: change.fadeOut };
+    case 'clip.fade': {
+      // Its lengths without its curves. A curve bent on its own, which version 1 could not make,
+      // is left with nothing to set, and is refused.
+      const { fadeInCurve: _in, fadeOutCurve: _out, ...lengths } = change;
+      return lengths;
+    }
     default:
       return change;
   }

@@ -146,7 +146,7 @@ describe('extreme numbers', () => {
         fadeInCurve: extreme,
         fadeOutCurve: extreme,
       },
-      { requiredKeys: ['type', 'clipId', 'fadeIn', 'fadeOut'] },
+      { requiredKeys: ['type', 'clipId'] },
     ),
     fc.record({ type: fc.constant('tempo.set' as const), tempo: extreme }),
     fc

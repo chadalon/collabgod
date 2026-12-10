@@ -354,15 +354,15 @@ export type SingleChange =
   | ({ readonly type: 'clip.resplit' } & SplitParts)
   | { readonly type: 'clip.gain'; readonly clipId: ClipId; readonly gain: number }
   /**
-   * Set a clip's fade lengths, and a fade's curve where one is given. A curve not given stays
-   * as it is. Only the fields whose value changes are written, so a fade's length and someone
-   * else's change to its curve do not overwrite each other.
+   * Set a clip's fade lengths and curves: any of the four, at least one. A field not given stays
+   * as it is, so bending a curve leaves the lengths, and someone else's change to them, alone.
+   * Of those given, only the fields whose value changes are written.
    */
   | {
       readonly type: 'clip.fade';
       readonly clipId: ClipId;
-      readonly fadeIn: number;
-      readonly fadeOut: number;
+      readonly fadeIn?: number;
+      readonly fadeOut?: number;
       readonly fadeInCurve?: number;
       readonly fadeOutCurve?: number;
     }

@@ -461,7 +461,22 @@ describe('audio clips', () => {
       reason(session.apply(op({ type: 'clip.fade', clipId: 'k1', fadeIn: 240, fadeOut: 0, fadeInCurve: 0.5 }))),
     ).toBe('no-change');
 
+    // A length not given stays too: a curve bent on its own leaves the lengths to whoever set them.
+    must(session, { type: 'clip.fade', clipId: 'k1', fadeOut: 120 }, 'm2', 'length-2');
+    const k1During = (change: Change): Clip | undefined =>
+      (JSON.parse(roundTrip(session, change)) as { clips: Clip[] }).clips.find((c) => c.id === 'k1');
+    const bent = k1During({ type: 'clip.fade', clipId: 'k1', fadeInCurve: -0.25 });
+    expect(bent).toMatchObject({ fadeIn: 240, fadeOut: 120, fadeInCurve: -0.25 });
+    expect(bent?.rev).toMatchObject({ fadeOut: 'length-2' });
+    expect(k1During({ type: 'clip.fade', clipId: 'k1', fadeIn: 360 })).toMatchObject({ fadeIn: 360, fadeOut: 120 });
+
     unchanged(session, () => {
+      // One that names no fade at all is not an edit; a length given must be a tick.
+      expect(reason(session.apply(op({ type: 'clip.fade', clipId: 'k1' })))).toBe('invalid');
+      for (const length of [-1, 1.5, '0', null, undefined]) {
+        const change = { type: 'clip.fade', clipId: 'k1', fadeIn: length, fadeInCurve: 0 };
+        expect(reason(session.apply(op(change as unknown as Change)))).toBe('invalid');
+      }
       for (const curve of [1.0001, -1.5, Number.NaN, Number.POSITIVE_INFINITY, '0', null, undefined]) {
         const change = { type: 'clip.fade', clipId: 'k1', fadeIn: 0, fadeOut: 0, fadeOutCurve: curve };
         expect(reason(session.apply(op(change as unknown as Change)))).toBe('invalid');
