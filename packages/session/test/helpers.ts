@@ -31,7 +31,20 @@ export function newClip(
   length: number,
   extra: Partial<NewClip> = {},
 ): NewClip {
-  return { id, trackId, start, length, offset: 0, gain: 0, fadeIn: 0, fadeOut: 0, sample: sample(1), ...extra };
+  return {
+    id,
+    trackId,
+    start,
+    length,
+    offset: 0,
+    gain: 0,
+    fadeIn: 0,
+    fadeOut: 0,
+    fadeInCurve: 0,
+    fadeOutCurve: 0,
+    sample: sample(1),
+    ...extra,
+  };
 }
 
 let counter = 0;

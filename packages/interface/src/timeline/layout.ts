@@ -10,7 +10,7 @@
 //   - The grid, the ruler, the track headers, the playhead and their labels are rebuilt
 //     every frame by `layoutFrame`, in CSS pixels. They are a few hundred rectangles.
 
-import { effectiveFades, type SessionView, type TimeSignature, type TrackId } from '@collabgod/session';
+import { effectiveFades, fadeExponent, type SessionView, type TimeSignature, type TrackId } from '@collabgod/session';
 import { type Camera, rowToY, tickToX, xToTick } from './camera';
 import { gridLines, gridStep, rulerLabels } from './grid';
 import type { AtlasRect } from './labels';
@@ -55,8 +55,8 @@ export class FloatList {
 export const RECT_FLOATS = 8;
 /** anchor (4), place in the label texture (4), straight RGBA (4). See `labelProgram`. */
 export const LABEL_FLOATS = 12;
-/** place (4), look (4), peaks (4), shape (4). See `clipProgram`. */
-export const CLIP_FLOATS = 16;
+/** place (4), look (4), peaks (4), shape (4), curve (4). See `clipProgram`. */
+export const CLIP_FLOATS = 20;
 
 /** What a clip's peaks are, as the clip shader reads `a_look.a`. */
 export const ClipState = { loading: 0, ready: 1, missing: 2, unavailable: 3 } as const;
@@ -171,6 +171,10 @@ export function layoutClips(view: SessionView, deps: ClipLayoutDeps, into?: Clip
         fades.fadeIn,
         fades.fadeOut,
         1,
+        fadeExponent(clip.fadeInCurve),
+        fadeExponent(clip.fadeOutCurve),
+        0,
+        0,
       ]);
       endTick = Math.max(endTick, clip.start + clip.length);
 

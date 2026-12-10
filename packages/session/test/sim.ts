@@ -235,6 +235,8 @@ export function randomChange(
               gain: (e % 13) - 6,
               fadeIn: (d % 3) * 120,
               fadeOut: (e % 3) * 120,
+              fadeInCurve: ((c % 5) - 2) / 2,
+              fadeOutCurve: ((d % 5) - 2) / 2,
               sample:
                 e % 2 === 0
                   ? { fileHash: hash(d % 7), name: `s${d % 7}.wav` }
@@ -261,10 +263,18 @@ export function randomChange(
         : { type: 'clip.split', clipId: clip.id, newClipId: freshId(), at: 1 + (d % (clip.length - 1)) };
     case 'clip.gain':
       return clip === undefined ? undefined : { type: 'clip.gain', clipId: clip.id, gain: (d % 25) - 12 };
-    case 'clip.fade':
-      return clip === undefined
-        ? undefined
-        : { type: 'clip.fade', clipId: clip.id, fadeIn: (d % 5) * 120, fadeOut: (e % 5) * 120 };
+    case 'clip.fade': {
+      if (clip === undefined) return undefined;
+      const lengths = { type: 'clip.fade', clipId: clip.id, fadeIn: (d % 5) * 120, fadeOut: (e % 5) * 120 } as const;
+      // Lengths alone, a curve with them, a curve alone, one length alone, or both curves alone:
+      // as a drag of one handle sideways, up or down, or a reset, makes them.
+      const curve = (((c + d) % 9) - 4) / 4;
+      if (c % 5 === 0) return lengths;
+      if (c % 5 === 1) return { ...lengths, fadeInCurve: curve };
+      if (c % 5 === 2) return { type: 'clip.fade', clipId: clip.id, fadeOutCurve: curve };
+      if (c % 5 === 3) return { type: 'clip.fade', clipId: clip.id, fadeIn: lengths.fadeIn };
+      return { type: 'clip.fade', clipId: clip.id, fadeInCurve: curve, fadeOutCurve: -curve };
+    }
     case 'clip.remove':
       return clip === undefined ? undefined : { type: 'clip.remove', clipId: clip.id };
     case 'track.add':

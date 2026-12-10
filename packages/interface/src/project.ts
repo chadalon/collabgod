@@ -560,7 +560,19 @@ export class ProjectController {
       };
       changes.push({
         type: 'clip.add',
-        clip: { id: newId('clip'), trackId, start, length, offset: 0, gain: 0, fadeIn: 0, fadeOut: 0, sample: ref },
+        clip: {
+          id: newId('clip'),
+          trackId,
+          start,
+          length,
+          offset: 0,
+          gain: 0,
+          fadeIn: 0,
+          fadeOut: 0,
+          fadeInCurve: 0,
+          fadeOutCurve: 0,
+          sample: ref,
+        },
       });
       start += length;
     }

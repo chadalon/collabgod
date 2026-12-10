@@ -13,7 +13,9 @@
 //   drag a clip                move it, along its track or to another; snapped unless Shift
 //   Alt+drag a clip            a copy of it, where it is let go
 //   drag a clip's edge         trim it; the left edge keeps the audio that stays where it was
-//   drag a top corner handle   fade in or out
+//   drag a top corner handle   fade in or out: sideways its length, up and down its curve,
+//                              finely with Shift (#198)
+//   double-click a fade handle its curve back to a straight line; where the handles meet, both
 //   drag the top centre handle clip gain, up louder and down quieter; Shift for fine steps
 //   Escape while dragging      the drag has no effect
 // Keys, with a clip selected:
@@ -30,6 +32,7 @@ import {
   cursorFor,
   describeGesture,
   duplicateChange,
+  FADE_AXIS_SLACK_PX,
   fadeHandlesMeet,
   type Gesture,
   gestureChange,
@@ -38,6 +41,7 @@ import {
   type PointerAt,
   Preview,
   splitChange,
+  straightenFade,
 } from './editing';
 
 /** What the editor needs from the page. */
@@ -114,6 +118,12 @@ export class ClipEditor {
   private statusText: string | undefined;
   /** Where dragged files would land, in the arrangement. */
   private dropHint: { x: number; y: number } | undefined;
+  /**
+   * The fade handle each of the last two presses was on, as `clipId fadeIn`, or undefined for
+   * a press anywhere else. A double click acts only if both of its presses were on a handle: a
+   * clip's handles appear when its first press selects it, and the person never saw one there.
+   */
+  private pressedHandles: [string | undefined, string | undefined] = [undefined, undefined];
 
   constructor(private readonly host: ClipEditorHost) {}
 
@@ -164,10 +174,13 @@ export class ClipEditor {
     // While the last drag is being made, what is drawn is its preview, not the session: a press
     // would grab a clip where it is not drawn. The pointer is taken so that the timeline does
     // nothing either, and the person presses again once it is made.
-    if (this.drag !== undefined || this.committing !== undefined) return true;
+    const busy = this.drag !== undefined || this.committing !== undefined;
     const view = this.host.view;
     const camera = this.host.camera();
-    const hit = hitClip(view, camera, x, y, this.selectedId);
+    const hit = busy ? undefined : hitClip(view, camera, x, y, this.selectedId);
+    const handle = hit?.part === 'fadeIn' || hit?.part === 'fadeOut' ? `${hit.clipId} fade` : undefined;
+    this.pressedHandles = [this.pressedHandles[1], handle];
+    if (busy) return true;
     if (hit === undefined) {
       this.select(undefined);
       return false;
@@ -186,7 +199,9 @@ export class ClipEditor {
           }
         : hit.part === 'gain'
           ? { kind: 'gain', clip, downY: y }
-          : { kind: hit.part, clip };
+          : hit.part === 'fadeIn' || hit.part === 'fadeOut'
+            ? { kind: hit.part, clip, downX: x, downY: y }
+            : { kind: hit.part, clip };
     const eitherFade =
       (hit.part === 'fadeIn' || hit.part === 'fadeOut') &&
       fadeHandlesMeet(clipBox(clip, view.trackOrder.indexOf(clip.trackId), camera));
@@ -215,9 +230,20 @@ export class ClipEditor {
     this.copyIf(drag, mods.alt);
     if (!drag.started) {
       if (Math.hypot(x - drag.downX, y - drag.downY) < DRAG_THRESHOLD) return;
+      // Where the fade handles meet, the drag waits until it has clearly gone sideways, or up or
+      // down: a hand dragging straight up drifts a pixel or two sideways.
+      const leftwards = drag.downX - x;
+      if (drag.eitherFade && Math.max(Math.abs(leftwards), Math.abs(y - drag.downY)) <= FADE_AXIS_SLACK_PX) return;
       drag.started = true;
-      // Leftwards shortens the fade in; rightwards shortens the fade out.
-      if (drag.eitherFade) drag.gesture = { kind: x < drag.downX ? 'fadeIn' : 'fadeOut', clip: drag.gesture.clip };
+      // Leftwards shortens the fade in; rightwards, or up or down, the fade out.
+      if (drag.eitherFade) {
+        drag.gesture = {
+          kind: leftwards > FADE_AXIS_SLACK_PX ? 'fadeIn' : 'fadeOut',
+          clip: drag.gesture.clip,
+          downX: drag.downX,
+          downY: drag.downY,
+        };
+      }
     }
     drag.change = gestureChange(drag.gesture, this.pointerAt(x, y, mods), {
       view: this.host.view,
@@ -256,6 +282,27 @@ export class ClipEditor {
     void this.submit(change).finally(() => {
       if (this.committing === drag.preview) this.endPreview(drag.preview);
     });
+  }
+
+  /**
+   * A double click of the main button. On a fade handle of the selected clip, its curve goes back
+   * to a straight line, as one operation; where the two handles meet, both curves do. True if it
+   * was on a fade handle.
+   */
+  doubleClick(x: number, y: number): boolean {
+    if (this.busy) return false;
+    const view = this.host.view;
+    const camera = this.host.camera();
+    const hit = hitClip(view, camera, x, y, this.selectedId);
+    if (hit === undefined || (hit.part !== 'fadeIn' && hit.part !== 'fadeOut')) return false;
+    const key = `${hit.clipId} fade`;
+    if (this.pressedHandles[0] !== key || this.pressedHandles[1] !== key) return false;
+    const clip = view.clips.get(hit.clipId);
+    if (clip === undefined) return false;
+    const both = fadeHandlesMeet(clipBox(clip, view.trackOrder.indexOf(clip.trackId), camera));
+    const change = straightenFade(clip, both ? 'both' : hit.part);
+    if (change !== undefined) void this.submit(change);
+    return true;
   }
 
   /** The drag ends with no effect: Escape, or the pointer was lost. */
@@ -385,7 +432,7 @@ export class ClipEditor {
 
   private pointerAt(x: number, y: number, mods: Modifiers): PointerAt {
     const camera = this.host.camera();
-    return { tick: xToTick(camera, x), row: yToRow(camera, y), y, fine: mods.shift };
+    return { tick: xToTick(camera, x), row: yToRow(camera, y), x, y, fine: mods.shift };
   }
 
   private fileSecondsOf(clip: Clip): { fileSeconds?: number } {

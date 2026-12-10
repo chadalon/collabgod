@@ -18,7 +18,7 @@ import {
   type SampleResolver,
 } from '../src/engine/document';
 import { EngineProjector, holdsEngineCommands, MAX_REFUSALS_IN_A_ROW } from '../src/engine/projector';
-import { applyCommands } from '../src/engine/reference';
+import { applyCommands, fadeLevel } from '../src/engine/reference';
 import {
   env,
   exampleTexts,
@@ -54,7 +54,7 @@ function smallSession(): Session {
   };
   apply({ type: 'track.add', track: { id: 'drums', name: 'Drums', position: 'i' } });
   apply({ type: 'track.add', track: { id: 'bass', name: 'Bass', position: 'r' } });
-  const clip = { offset: 0.5, gain: -6, fadeIn: 0, fadeOut: 0 };
+  const clip = { offset: 0.5, gain: -6, fadeIn: 0, fadeOut: 0, fadeInCurve: 0, fadeOutCurve: 0 };
   apply({
     type: 'clip.add',
     clip: { id: 'k', trackId: 'drums', start: 960, length: 1920, sample: sample(1), ...clip },
@@ -79,6 +79,8 @@ describe('project', () => {
       gainDb: -6,
       fadeIn: 0,
       fadeOut: 0,
+      fadeInCurve: 0,
+      fadeOutCurve: 0,
       sampleHash: hash(1),
       file: '${samples}/a.wav',
     });
@@ -111,6 +113,25 @@ describe('project', () => {
     expect(b?.fadeOut).toBeCloseTo(0.125, 9);
     expect((b?.fadeIn ?? 0) + (b?.fadeOut ?? 0)).toBeLessThanOrEqual(b?.length ?? 0);
   });
+
+  it('sends each fade’s curve, and a change of curve alone as a clipSet', () => {
+    const session = smallSession();
+    const change = {
+      type: 'clip.fade',
+      clipId: 'b',
+      fadeIn: 120,
+      fadeOut: 0,
+      fadeInCurve: -0.5,
+      fadeOutCurve: 1,
+    } as const;
+    session.apply({ id: 'f', author: 'm1', change });
+    const before = project(session, resolver).document;
+    expect(before.tracks[1]?.clips[0]).toMatchObject({ fadeIn: 0.0625, fadeInCurve: -0.5, fadeOutCurve: 1 });
+    const curve = { type: 'clip.fade', clipId: 'b', fadeIn: 120, fadeOut: 0, fadeInCurve: 0.25 } as const;
+    session.apply({ id: 'g', author: 'm1', change: curve });
+    const commands = diff(before, project(session, resolver).document);
+    expect(commands).toEqual([{ type: 'clipSet', args: expect.objectContaining({ id: 'b', fadeInCurve: 0.25 }) }]);
+  });
 });
 
 // ---------------------------------------------------------------------------- random documents
@@ -126,6 +147,8 @@ const clipArb = (trackIds: readonly string[]) =>
     gainDb: fc.integer({ min: -96, max: 24 }),
     fadeIn: fc.constant(0),
     fadeOut: fc.integer({ min: 0, max: 1 }).map((n) => n / 16),
+    fadeInCurve: fc.constant(0),
+    fadeOutCurve: fc.integer({ min: -2, max: 2 }).map((n) => n / 2),
     sampleHash: fc.constantFrom(hash(1), hash(2)),
     file: fc.constantFrom('/s/a.wav', '/s/b.wav'),
   });
@@ -183,6 +206,8 @@ describe('diff', () => {
       gainDb: 0,
       fadeIn: 0,
       fadeOut: 0,
+      fadeInCurve: 0,
+      fadeOutCurve: 0,
       sampleHash: hash(1),
       file: '/s/a.wav',
     };
@@ -191,7 +216,18 @@ describe('diff', () => {
     expect(diff(from, to)).toEqual([
       {
         type: 'clipSet',
-        args: { id: 'a', trackId: 't1', start: 2, length: 1, offset: 0, gainDb: 0, fadeIn: 0, fadeOut: 0 },
+        args: {
+          id: 'a',
+          trackId: 't1',
+          start: 2,
+          length: 1,
+          offset: 0,
+          gainDb: 0,
+          fadeIn: 0,
+          fadeOut: 0,
+          fadeInCurve: 0,
+          fadeOutCurve: 0,
+        },
       },
     ]);
   });
@@ -261,6 +297,15 @@ describe('the examples the app also runs through Tracktion', () => {
           const outcome = applyCommands(base, refusal.commands);
           expect(outcome.failedAt, refusal.what).toBe(0);
           expect(firstDifference(outcome.document, example.readback), refusal.what).toBeUndefined();
+        }
+      }
+      if (example.levels !== undefined) {
+        // The formula, in the page's model and in the reference engine, against the numbers the app is held to.
+        const clips = new Map(example.readback.tracks.flatMap((t) => t.clips).map((c) => [c.id, c]));
+        for (const { clip: id, at, level } of example.levels) {
+          const clip = clips.get(id);
+          if (clip === undefined) throw new Error(`${example.name}: no clip ${id}`);
+          expect(fadeLevel(clip, at), `${id} at ${at} s`).toBeCloseTo(level, 12);
         }
       }
       if (example.batches !== undefined && example.rebuild !== undefined) {

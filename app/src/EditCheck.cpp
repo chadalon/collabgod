@@ -387,7 +387,8 @@ namespace collabgod
             {
                 return { { "id", c.id },         { "trackId", c.trackId }, { "start", c.start },
                          { "length", c.length }, { "offset", c.offset },   { "gainDb", c.gainDb },
-                         { "fadeIn", clipFade }, { "fadeOut", clipFade } };
+                         { "fadeIn", clipFade }, { "fadeOut", clipFade },  { "fadeInCurve", 0.0 },
+                         { "fadeOutCurve", 0.0 } };
             }
 
             static juce::var command (const juce::String& type, const Args& args)

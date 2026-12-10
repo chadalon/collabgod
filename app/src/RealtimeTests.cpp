@@ -10,6 +10,7 @@
 
 #include "EditCheck.h"
 #include "EngineHost.h"
+#include "EngineProjection.h"
 #include "Log.h"
 #include "RealtimeCheck.h"
 #include "RealtimeQueue.h"
@@ -725,7 +726,19 @@ namespace collabgod
                 if (auto* track = randomTrack())
                     if (auto clip = track->insertWaveClip ("clip", files[random.nextInt (files.size())],
                                                            randomPosition(), false))
+                    {
                         clip->setUsesProxy (usesProxies);
+                        // Fades as the projection writes them, curved both ways and straight in
+                        // turn, so the rule check covers the fade curve patch (#198).
+                        static constexpr double curves[] = { 1.0, -1.0, 0.0 };
+                        const auto curve = curves[clipsAdded++ % 3];
+                        clip->state.setProperty (EngineProjection::fadeInPowerProperty,
+                                                 EngineProjection::fadePower (curve), nullptr);
+                        clip->state.setProperty (EngineProjection::fadeOutPowerProperty,
+                                                 EngineProjection::fadePower (-curve), nullptr);
+                        clip->setFadeIn (te::TimeDuration::fromSeconds (0.03));
+                        clip->setFadeOut (te::TimeDuration::fromSeconds (0.03));
+                    }
             }
 
             juce::Array<te::Clip*> allClips() const
@@ -791,6 +804,7 @@ namespace collabgod
 
             te::Edit& edit;
             const bool usesProxies;
+            int clipsAdded = 0;
             juce::Random random;
             juce::Array<juce::File> files;
         };

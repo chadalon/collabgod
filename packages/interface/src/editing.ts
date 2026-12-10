@@ -18,7 +18,9 @@ import {
   effectiveFades,
   fileTimeAt,
   MAX_CLIP_GAIN_DB,
+  MAX_FADE_CURVE,
   MIN_CLIP_GAIN_DB,
+  MIN_FADE_CURVE,
   type NewClip,
   type RejectReason,
   Session,
@@ -154,7 +156,8 @@ export function cursorFor(part: ClipPart | undefined): string {
       return 'ew-resize';
     case 'fadeIn':
     case 'fadeOut':
-      return 'col-resize';
+      // Sideways for its length, up and down for its curve.
+      return 'move';
     case 'gain':
       return 'ns-resize';
     case 'body':
@@ -181,7 +184,12 @@ export type Gesture =
       readonly copyId?: ClipId;
       readonly newTrackId?: TrackId;
     }
-  | { readonly kind: 'left' | 'right' | 'fadeIn' | 'fadeOut'; readonly clip: Clip }
+  | { readonly kind: 'left' | 'right'; readonly clip: Clip }
+  /**
+   * A fade: sideways sets its length, up and down its curve (#198), from where the pointer went
+   * down, `downX` and `downY`. Either, or both, in one drag.
+   */
+  | { readonly kind: 'fadeIn' | 'fadeOut'; readonly clip: Clip; readonly downX: number; readonly downY: number }
   /** Clip gain, by dragging up and down from `downY`. */
   | { readonly kind: 'gain'; readonly clip: Clip; readonly downY: number };
 
@@ -193,9 +201,10 @@ export interface PointerAt {
   readonly tick: number;
   /** The track row under it: may be above the first track or below the last. */
   readonly row: number;
-  /** CSS pixels down the arrangement. */
+  /** CSS pixels along and down the arrangement. */
+  readonly x: number;
   readonly y: number;
-  /** Shift: no snapping to the grid, and fine steps for gain. */
+  /** Shift: no snapping to the grid, and fine steps for gain and fade curves. */
   readonly fine: boolean;
 }
 
@@ -210,6 +219,34 @@ export interface GestureContext {
 /** Decibels of clip gain per CSS pixel dragged, and with Shift held. */
 export const GAIN_DB_PER_PX = 0.25;
 export const FINE_GAIN_DB_PER_PX = 0.05;
+
+/**
+ * A fade's curve per CSS pixel a fade handle is dragged up, and with Shift held: 100 pixels from a
+ * straight line to the most bowed. Curves go in steps of `FADE_CURVE_STEP`.
+ */
+export const CURVE_PER_PX = 0.01;
+export const FINE_CURVE_PER_PX = 0.002;
+export const FADE_CURVE_STEP = 0.01;
+/**
+ * How far a fade handle moves one way before that way counts, in CSS pixels: a hand dragging it
+ * sideways never moves quite level, nor quite straight up, so a drag sideways keeps the curve
+ * and one up or down keeps the length, which would otherwise jump to the grid.
+ */
+export const FADE_AXIS_SLACK_PX = 4;
+
+/** A fade's curve after the pointer moved `up` CSS pixels from where it went down. */
+export function fadeCurveAfter(curve: number, up: number, fine: boolean): number {
+  const travel = Math.sign(up) * Math.max(0, Math.abs(up) - FADE_AXIS_SLACK_PX);
+  if (travel === 0) return curve;
+  const step = fine ? FINE_CURVE_PER_PX : CURVE_PER_PX;
+  const next = clamp(
+    Math.round((curve + travel * step) / FADE_CURVE_STEP) * FADE_CURVE_STEP,
+    MIN_FADE_CURVE,
+    MAX_FADE_CURVE,
+  );
+  // Rounded to the step exactly as it is written (0.29, not 0.29000000000000004), and never -0.
+  return Number(next.toFixed(2)) || 0;
+}
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
@@ -262,17 +299,34 @@ export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureC
     // A fade stops where the other begins: fades that overlap are scaled down to fit when they
     // play and are drawn, so neither handle would stay under the pointer. The other fade is
     // kept as it is heard, which also mends fades that overlap from before.
-    case 'fadeIn': {
-      const fadeOut = effectiveFades(clip).fadeOut;
-      const fadeIn = clamp(snap(at.tick) - clip.start, 0, clip.length - fadeOut);
-      if (fadeIn === clip.fadeIn && fadeOut === clip.fadeOut) return undefined;
-      return { type: 'clip.fade', clipId: clip.id, fadeIn, fadeOut };
-    }
+    //
+    // Up and down bends the fade's curve. Only what this drag changes is in the operation: a
+    // length only once the pointer has gone past the sideways slack, and the other fade's length
+    // only when it is mended. Whatever else someone changes meanwhile, a length included, stays.
+    case 'fadeIn':
     case 'fadeOut': {
-      const fadeIn = effectiveFades(clip).fadeIn;
-      const fadeOut = clamp(end - snap(at.tick), 0, clip.length - fadeIn);
-      if (fadeIn === clip.fadeIn && fadeOut === clip.fadeOut) return undefined;
-      return { type: 'clip.fade', clipId: clip.id, fadeIn, fadeOut };
+      const lengths: { fadeIn?: number; fadeOut?: number } = {};
+      if (Math.abs(at.x - gesture.downX) > FADE_AXIS_SLACK_PX) {
+        const heard = effectiveFades(clip);
+        if (gesture.kind === 'fadeIn') {
+          const fadeIn = clamp(snap(at.tick) - clip.start, 0, clip.length - heard.fadeOut);
+          if (fadeIn !== clip.fadeIn) lengths.fadeIn = fadeIn;
+          if (heard.fadeOut !== clip.fadeOut) lengths.fadeOut = heard.fadeOut;
+        } else {
+          const fadeOut = clamp(end - snap(at.tick), 0, clip.length - heard.fadeIn);
+          if (fadeOut !== clip.fadeOut) lengths.fadeOut = fadeOut;
+          if (heard.fadeIn !== clip.fadeIn) lengths.fadeIn = heard.fadeIn;
+        }
+      }
+      const up = gesture.downY - at.y;
+      const curve =
+        gesture.kind === 'fadeIn'
+          ? { fadeInCurve: fadeCurveAfter(clip.fadeInCurve, up, at.fine) }
+          : { fadeOutCurve: fadeCurveAfter(clip.fadeOutCurve, up, at.fine) };
+      const curveChanged =
+        'fadeInCurve' in curve ? curve.fadeInCurve !== clip.fadeInCurve : curve.fadeOutCurve !== clip.fadeOutCurve;
+      if (Object.keys(lengths).length === 0 && !curveChanged) return undefined;
+      return { type: 'clip.fade', clipId: clip.id, ...lengths, ...(curveChanged ? curve : {}) };
     }
     case 'gain': {
       const step = at.fine ? FINE_GAIN_DB_PER_PX : GAIN_DB_PER_PX;
@@ -310,6 +364,8 @@ export function newClipOf(clip: Clip, id: ClipId): NewClip {
     gain: clip.gain,
     fadeIn: clip.fadeIn,
     fadeOut: clip.fadeOut,
+    fadeInCurve: clip.fadeInCurve,
+    fadeOutCurve: clip.fadeOutCurve,
     sample: clip.sample,
   };
 }
@@ -367,15 +423,38 @@ export function describeGesture(gesture: Gesture, change: Change | undefined, te
       return 'Trimming the start';
     case 'right':
       return 'Trimming the end';
-    case 'fadeIn':
-      return `Fade in ${seconds(change?.type === 'clip.fade' ? change.fadeIn : gesture.clip.fadeIn)}`;
-    case 'fadeOut':
-      return `Fade out ${seconds(change?.type === 'clip.fade' ? change.fadeOut : gesture.clip.fadeOut)}`;
+    case 'fadeIn': {
+      const fade = change?.type === 'clip.fade' ? change : undefined;
+      const curve = fade?.fadeInCurve ?? gesture.clip.fadeInCurve;
+      return `Fade in ${seconds(fade?.fadeIn ?? gesture.clip.fadeIn)}, ${describeCurve(curve)}`;
+    }
+    case 'fadeOut': {
+      const fade = change?.type === 'clip.fade' ? change : undefined;
+      const curve = fade?.fadeOutCurve ?? gesture.clip.fadeOutCurve;
+      return `Fade out ${seconds(fade?.fadeOut ?? gesture.clip.fadeOut)}, ${describeCurve(curve)}`;
+    }
     case 'gain': {
       const gain = change?.type === 'clip.gain' ? change.gain : gesture.clip.gain;
       return `Gain ${gain > 0 ? '+' : ''}${gain.toFixed(1)} dB`;
     }
   }
+}
+
+/** A fade's curve for the status line: its value, and which way it bows. */
+export function describeCurve(curve: number): string {
+  if (curve === 0) return 'curve 0 (straight)';
+  return `curve ${curve > 0 ? '+' : ''}${curve.toFixed(2)} (${curve > 0 ? 'bowed up' : 'bowed down'})`;
+}
+
+/**
+ * A double click on a fade handle: its curve back to a straight line, or both curves where the
+ * handles meet. Undefined if they are straight already.
+ */
+export function straightenFade(clip: Clip, which: 'fadeIn' | 'fadeOut' | 'both'): Change | undefined {
+  const fadeInCurve = which !== 'fadeOut' && clip.fadeInCurve !== 0 ? { fadeInCurve: 0 } : {};
+  const fadeOutCurve = which !== 'fadeIn' && clip.fadeOutCurve !== 0 ? { fadeOutCurve: 0 } : {};
+  if (!('fadeInCurve' in fadeInCurve) && !('fadeOutCurve' in fadeOutCurve)) return undefined;
+  return { type: 'clip.fade', clipId: clip.id, ...fadeInCurve, ...fadeOutCurve };
 }
 
 /**

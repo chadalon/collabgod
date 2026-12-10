@@ -34,7 +34,7 @@ function session(): Session {
   };
   apply({ type: 'track.add', track: { id: 'a', name: 'Drums', position: trackPositionAt(s, 0) } });
   apply({ type: 'track.add', track: { id: 'b', name: '', position: trackPositionAt(s, 1) } });
-  const clip = { offset: 0.5, gain: -6, fadeIn: 960, fadeOut: 0 };
+  const clip = { offset: 0.5, gain: -6, fadeIn: 960, fadeOut: 0, fadeInCurve: 0, fadeOutCurve: 0 };
   apply({
     type: 'clip.add',
     clip: {
@@ -43,6 +43,8 @@ function session(): Session {
       trackId: 'a',
       start: 0,
       length: 3840,
+      fadeInCurve: 1,
+      fadeOutCurve: -0.5,
       sample: { fileHash: 'a'.repeat(64), name: 'Kick.wav' },
     },
   });
@@ -133,6 +135,11 @@ describe('the clip buffers', () => {
     expect([fadeIn, fadeOut]).toEqual([960, 0]);
     // 960 of fade in a clip of 480: as effectiveFades shrinks it.
     expect(record(2).slice(13, 15)).toEqual([480, 0]);
+  });
+
+  it('carries each fade’s curve as the exponent the shader raises it to, as the engine plays it (#198)', () => {
+    expect(record(0).slice(16, 20)).toEqual([0.125, Math.fround(2 ** 1.5), 0, 0]);
+    expect(record(1).slice(16, 18)).toEqual([1, 1]);
   });
 
   it('names every clip, and says when its sample is missing here', () => {

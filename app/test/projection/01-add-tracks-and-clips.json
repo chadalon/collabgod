@@ -33,6 +33,8 @@
         "gainDb": -6,
         "fadeIn": 0.01,
         "fadeOut": 0.05,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
         "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "file": "${samples}/a.wav"
       }
@@ -48,6 +50,8 @@
         "gainDb": 0,
         "fadeIn": 0,
         "fadeOut": 0,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
         "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "file": "${samples}/b.wav"
       }
@@ -63,6 +67,8 @@
         "gainDb": 3,
         "fadeIn": 0,
         "fadeOut": 0.25,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
         "sampleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
         "file": "${samples}/c.wav"
       }
@@ -82,6 +88,8 @@
             "gainDb": -6,
             "fadeIn": 0.01,
             "fadeOut": 0.05,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "file": "${samples}/a.wav"
           },
@@ -94,6 +102,8 @@
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "file": "${samples}/b.wav"
           }
@@ -115,6 +125,8 @@
             "gainDb": 3,
             "fadeIn": 0,
             "fadeOut": 0.25,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
             "file": "${samples}/c.wav"
           }

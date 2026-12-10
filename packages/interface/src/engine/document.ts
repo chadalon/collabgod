@@ -5,7 +5,8 @@
 //
 // `project` is a pure function from the session to this document, and the only code
 // that knows how the model maps onto the engine: ticks become seconds at the project's
-// tempo, fades become what `effectiveFades` says should sound, and each sample becomes
+// tempo, fades become what `effectiveFades` says should sound, each with its curve
+// (#198), and each sample becomes
 // a file on this machine. A clip whose sample is not on this machine is left out and
 // listed as missing (engine-projection finding 9). Everything after it, the diff, the
 // commands and the readback, works on documents and knows nothing of the model.
@@ -90,6 +91,8 @@ export function project(view: SessionView, resolve: SampleResolver): Projection 
         gainDb: clip.gain,
         fadeIn: seconds(fades.fadeIn),
         fadeOut: seconds(fades.fadeOut),
+        fadeInCurve: clip.fadeInCurve,
+        fadeOutCurve: clip.fadeOutCurve,
         sampleHash: clip.sample.fileHash,
         file,
       });
@@ -122,6 +125,8 @@ export function fromReadback(readback: Infer<typeof EngineReadback>): {
  */
 export const sameTime = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-6;
 export const sameGain = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-4;
+/** Curves within a millionth are the same curve: the app reads a curve back from the exponent it plays. */
+export const sameCurve = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-6;
 
 /** The values `clipSet` writes: where the clip is and how it sounds, not which file it plays. */
 export const sameValues = (a: EngineClip, b: EngineClip): boolean =>
@@ -131,7 +136,9 @@ export const sameValues = (a: EngineClip, b: EngineClip): boolean =>
   sameTime(a.offset, b.offset) &&
   sameGain(a.gainDb, b.gainDb) &&
   sameTime(a.fadeIn, b.fadeIn) &&
-  sameTime(a.fadeOut, b.fadeOut);
+  sameTime(a.fadeOut, b.fadeOut) &&
+  sameCurve(a.fadeInCurve, b.fadeInCurve) &&
+  sameCurve(a.fadeOutCurve, b.fadeOutCurve);
 
 /** Whether two clips play the same file: if not, one is removed and the other added. */
 export const sameSource = (a: EngineClip, b: EngineClip): boolean => a.sampleHash === b.sampleHash && a.file === b.file;
