@@ -76,6 +76,7 @@ jobs:
       projection: ${{ steps.decide.outputs.projection }}
       spikes: ${{ steps.decide.outputs.spikes }}
       app: ${{ steps.decide.outputs.app }}
+      gcc: ${{ steps.decide.outputs.gcc }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -98,6 +99,7 @@ jobs:
             echo "projection=true" >> "$GITHUB_OUTPUT"
             echo "spikes=true" >> "$GITHUB_OUTPUT"
             echo "app=true" >> "$GITHUB_OUTPUT"
+            echo "gcc=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "Changed since $base:"
@@ -147,6 +149,14 @@ jobs:
           else
             echo "Nothing the app's C++ build uses changed, so it is skipped."
             echo "app=false" >> "$GITHUB_OUTPUT"
+          fi
+          # The app with GCC: only when a JUCE or Tracktion Engine pin moves (#177). Every
+          # other change is covered by clang 15, and the weekly run catches a new Ubuntu GCC.
+          if grep -qE '^cmake/Dependencies\.cmake$' "$RUNNER_TEMP/changed.txt"; then
+            echo "gcc=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No engine pin moved, so the GCC build is skipped."
+            echo "gcc=false" >> "$GITHUB_OUTPUT"
           fi
 
   # Every spike's job, in their own file so that editing this one runs none of them (#168).
@@ -449,6 +459,111 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The app with Ubuntu's default GCC (#177), what a plain `npm run build` picks in a cloud
+  # session. It passes since #176, but app_realtime matches the engine's known real-time
+  # breaks by the first named frame of each stack, and GCC inlines differently from clang:
+  # four entries in knownEngineBreaks (app/src/RealtimeTests.cpp) are there only for GCC.
+  # Those frames move when Tracktion Engine or JUCE moves, or when Ubuntu's GCC does. A
+  # change to the app's own code is covered by clang 15 above, since the rule a piece of
+  # code breaks does not depend on the compiler. So this runs only when
+  # cmake/Dependencies.cmake changes, on the weekly run and when CI is started by hand,
+  # never on other pushes (#168). If a change to the app's code ever passes with clang and
+  # fails with GCC for another reason than frame names, that is the evidence to widen it.
+  #
+  # The same container and packages as app-clang-15, with g++ for clang. It restores
+  # app-clang-15's downloaded sources, which no compiler changes, and never saves them;
+  # its compiler cache is its own, saved by runs on main like the others. It runs rarely,
+  # so expect it cold: a pin change misses both caches anyway.
+  app-gcc:
+    name: App with GCC (Ubuntu's default compiler)
+    needs: changes
+    if: needs.changes.outputs.gcc == 'true'
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    env:
+      CC: gcc
+      CXX: g++
+      DEBIAN_FRONTEND: noninteractive
+      SAVE_CACHES: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - name: Install GCC, the build tools and JUCE's Linux dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git cmake make ccache zstd \
+            gcc g++ \
+            libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libglu1-mesa-dev mesa-common-dev ladspa-sdk xvfb xauth
+          g++ --version
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Point ccache into the workspace, and make the cache keys
+        run: |
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "SOURCES_KEY=app-sources-clang-15-${{ hashFiles('cmake/Dependencies.cmake', 'cmake/ShallowFetchCommit.cmake') }}" >> "$GITHUB_ENV"
+          echo "CCACHE_KEY=app-ccache-gcc-${{ hashFiles('cmake/Dependencies.cmake') }}" >> "$GITHUB_ENV"
+      - name: Restore the downloaded sources
+        id: sources
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            build/_deps/juce-src
+            build/_deps/tracktion-src
+          key: ${{ env.SOURCES_KEY }}
+      - name: Restore the compiler cache
+        id: ccache
+        uses: actions/cache/restore@v5
+        with:
+          path: .ccache
+          key: ${{ env.CCACHE_KEY }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ env.CCACHE_KEY }}-
+            app-ccache-gcc-
+      # Everything, as a cloud session does: the TypeScript packages, then the app.
+      - name: Build everything with GCC
+        id: build
+        run: |
+          ccache --zero-stats >/dev/null
+          npm run build
+      - name: Save the compiler cache
+        if: env.SAVE_CACHES == 'true' && steps.build.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: .ccache
+          key: ${{ env.CCACHE_KEY }}-${{ github.run_id }}
+      # Every test, as a cloud session runs them; the app's under xvfb-run, which
+      # scripts/test.mjs starts when there is no display.
+      - name: Test everything (the app's under xvfb-run)
+        run: npm test
+      - name: Record the compiler cache
+        if: always()
+        shell: bash
+        env:
+          CCACHE_RESTORED: ${{ steps.ccache.outputs.cache-matched-key }}
+        run: |
+          {
+            echo "### App with GCC"
+            echo ""
+            echo "- Compiler: $(g++ --version | head -1)"
+            echo "- Downloaded sources from the cache: ${{ steps.sources.outputs.cache-hit || 'false' }}"
+            echo "- Compiler cache restored from: ${CCACHE_RESTORED:-nothing (cold)}"
+            echo ""
+            echo '```'
+            ccache --show-stats
+            echo '```'
+            echo ""
+            echo '```'
+            grep -h -E 'Shaders:|Self-check from the page|FAIL' build/Testing/Temporary/LastTest*.log 2>/dev/null | tee /dev/stderr || echo "(no ctest log)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # clang-tidy on the app's C++ (#21), beside the app jobs rather than after one of them.
   # It needs no compiled code: only a configured build's compile_commands.json and the
   # header JUCE generates, which `npm run lint:tidy` makes (the collabgod_tidy_inputs
@@ -537,6 +652,7 @@ jobs:
       - lint
       - app
       - app-clang-15
+      - app-gcc
       - clang-tidy
     runs-on: ubuntu-latest
     steps:
@@ -561,4 +677,5 @@ jobs:
           must_pass spikes "${{ needs.spikes.result }}"
           may_skip app "${{ needs.app.result }}" "${{ needs.changes.outputs.app }}"
           may_skip app-clang-15 "${{ needs.app-clang-15.result }}" "${{ needs.changes.outputs.app }}"
+          may_skip app-gcc "${{ needs.app-gcc.result }}" "${{ needs.changes.outputs.gcc }}"
           may_skip clang-tidy "${{ needs.clang-tidy.result }}" "${{ needs.changes.outputs.app }}"
