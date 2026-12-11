@@ -9,6 +9,7 @@ This file is for anyone starting cold: an AI agent in a new session, a different
 3. [`docs/roadmap.md`](docs/roadmap.md): the six phases and the gate at the end of each.
 4. [`docs/adr`](docs/adr): why things are the way they are. A record marked Proposed is not settled.
 5. [`CONTRIBUTING.md`](CONTRIBUTING.md): workflow, issue types and the definition of done.
+6. [`docs/development.md`](docs/development.md): setting up a Windows or macOS machine, and troubleshooting the build. Keep it current when a prerequisite, a build step or a known pitfall changes.
 
 Do not rely on anything outside this repository. If you learned something a later contributor will need, put it in the repo: a finding on the issue, an ADR, or a doc.
 

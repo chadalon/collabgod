@@ -38,7 +38,7 @@ These are decisions recorded in [`docs/adr`](docs/adr). Phase 0 tested them with
 
 ## Building
 
-You need Node 22 or newer, CMake 3.22 or newer, git, and a C++20 compiler: Visual Studio 2022 or newer on Windows, Xcode 15 or newer on macOS 12 or newer. A full developer setup guide comes with #34.
+You need Node 22 or newer, CMake 3.22 or newer, git, and a C++20 compiler: Visual Studio 2022 or newer on Windows, Xcode 15 or newer on macOS 12 or newer. [`docs/development.md`](docs/development.md) says how to set up a Windows or macOS machine from scratch, and what to do when the build goes wrong.
 
 From the repository root:
 
@@ -84,6 +84,7 @@ Third-party code and its pinned versions are listed in [`THIRD_PARTY.md`](THIRD_
 - [Architecture decisions](docs/adr): one short record per decision
 - [Phase 0 review](docs/phase-0-review.md): what the spikes found, and what later phases inherit
 - [Ideas](docs/ideas.md): things deliberately not being designed yet
+- [Setting up a machine](docs/development.md): the tools to install on Windows and macOS, and troubleshooting
 - [Contributing](CONTRIBUTING.md): workflow, definition of done, engineering rules
 - [Working on CollabGod](AGENTS.md): the starting point for a new contributor or AI agent
 
