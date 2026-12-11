@@ -738,14 +738,6 @@ namespace collabgod
             r.expect (after > 5.9 && after < 6.5, "from the seek: " + juce::String (after, 3) + " ("
                                                       + juce::String (f.transport->state().resumes) + " resumes)");
 
-            // A seek, then a stop asked for before the audio thread has had a block: stopped at the seek.
-            f.transport->seek (9.0);
-            f.transport->stop();
-            r.expect (std::abs (f.transport->state().position - 9.0) < 1e-6,
-                      "stopped just after a seek, the playhead is at the seek: "
-                          + juce::String (f.transport->state().position, 3));
-            r.expect (f.start(), "and plays again");
-
             // Stopped, with the output not running, as while an output change or a MIDI rescan
             // settles: Tracktion's timer puts its own position back to an audible time only the
             // audio updates, 200 ms after the last change. Play still starts from the seek.
@@ -760,7 +752,14 @@ namespace collabgod
             const auto fromSeek = f.transport->state().position;
             r.expect (fromSeek >= 7.0 - 1e-6 && fromSeek < 7.1,
                       "from the seek, not where Tracktion last heard it: " + juce::String (fromSeek, 3));
+
+            // A seek, then a stop asked for before the audio thread has had a block: stopped at the seek.
             f.transport->seek (9.0);
+            f.transport->stop();
+            r.expect (std::abs (f.transport->state().position - 9.0) < 1e-6,
+                      "stopped just after a seek, the playhead is at the seek: "
+                          + juce::String (f.transport->state().position, 3));
+            r.expect (f.start(), "and plays again");
 
             // The audio plays on while the message thread is held up, as a MIDI device scan
             // holds it before Tracktion stops (#101): the poll timer never sees it. Play comes
@@ -806,6 +805,34 @@ namespace collabgod
             const auto afterChange = f.transport->state().position;
             r.expect (std::abs (afterChange - beforeChange) < 0.1, "from where it was: " + juce::String (afterChange, 3)
                                                                        + " against " + juce::String (beforeChange, 3));
+
+            // To an output at another rate, looping: it goes on from where it was, inside the
+            // loop, and moves at the new rate (Chad's Windows check, #187).
+            f.play (4);
+            const auto loopFrom = std::floor (f.transport->state().position);
+            f.transport->setLoop (true, loopFrom, loopFrom + 2.0);
+            f.play (8);
+            const auto beforeRate = f.transport->state().position;
+            f.host->choose ({ SimulatedAudioDeviceType::typeName,
+                              f.host->getDeviceManager().getCurrentAudioDevice()->getName() == "Simulated Output 1"
+                                  ? "Simulated Output 2"
+                                  : "Simulated Output 1",
+                              48000.0, 0, 0 });
+            r.expect (pumpUntil ([&] { return f.host->isSettled() && f.transport->state().playing; }, 10000),
+                      "after the output changes rate it is playing again");
+            const auto rate = f.host->getDeviceManager().getCurrentAudioDevice()->getCurrentSampleRate();
+            r.expect (std::abs (rate - 48000.0) < 1.0, "at 48 kHz: " + juce::String (rate));
+            const auto afterRate = f.transport->state().position;
+            r.expect (std::abs (afterRate - beforeRate) < 0.1 && afterRate >= loopFrom && afterRate < loopFrom + 2.0,
+                      "at another rate, from where it was, in the loop: " + juce::String (afterRate, 3) + " against "
+                          + juce::String (beforeRate, 3) + ", loop " + juce::String (loopFrom, 3));
+            const auto blockAtRate = f.host->getDeviceManager().getCurrentAudioDevice()->getCurrentBufferSizeSamples();
+            f.play (20);
+            const auto moved = f.transport->state().position - afterRate;
+            const auto expected = 20.0 * blockAtRate / rate;
+            r.expect (std::abs (moved - expected) < 0.03, "and moves at the new rate: " + juce::String (moved, 3)
+                                                              + " s in " + juce::String (expected, 3) + " s");
+            f.transport->setLoop (false, loopFrom, loopFrom + 2.0);
             f.render (4);
             f.transport->stop();
             pumpFor (300);

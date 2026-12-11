@@ -108,6 +108,8 @@ namespace collabgod
         double stoppedAt() const;
         /** Whether a seek made while playing is still on its way to the audio thread. */
         bool seekPending() const;
+        /** Whether the context's rate is not the one its playhead was counted at (knownRate). */
+        bool rateChanged() const;
         [[noreturn]] static void refuse (const juce::String&);
 
         EngineHost& host;
@@ -120,6 +122,10 @@ namespace collabgod
             not running, as while it changes or a MIDI rescan settles, it goes back to where the
             graph was last built or heard (#187). */
         double startFrom = 0.0;
+        /** The playback context's sample rate as of the last poll or play. Tracktion keeps its
+            playhead's count of samples when the output's rate changes, so read at the new rate
+            it is somewhere else: play would go on from there, out of the loop (#187). */
+        double knownRate = 0.0;
         /** The loop as the person set it; Tracktion's own loop follows the playhead (loopsFrom). */
         bool loopOn = false;
         double loopStart = 0.0, loopEnd = defaultLoopEnd;

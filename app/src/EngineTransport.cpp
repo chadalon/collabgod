@@ -103,6 +103,8 @@ namespace collabgod
             transport.looping = true;
         heardFrom = from;
         stoppedSince = -1.0;
+        if (auto* context = transport.getCurrentPlaybackContext())
+            knownRate = context->getSampleRate();
     }
 
     bool EngineTransport::loopsFrom (double seconds) const
@@ -256,7 +258,8 @@ namespace collabgod
         auto& transport = edit.getTransport();
         auto* context = transport.getCurrentPlaybackContext();
         // Stopped: where play starts. While it should play, where it is to play from, or again from.
-        if (context == nullptr || ! transport.isPlaying())
+        // After the output's rate changed, until the poll puts the playhead back: where it was.
+        if (context == nullptr || ! transport.isPlaying() || rateChanged())
             return wantPlaying ? lastPlaying : startFrom;
 
         // The playhead as of the latest audio block, less what has yet to come out of the
@@ -311,9 +314,29 @@ namespace collabgod
     }
 
     //==============================================================================
+    bool EngineTransport::rateChanged() const
+    {
+        auto* context = edit.getTransport().getCurrentPlaybackContext();
+        if (context == nullptr || knownRate <= 0.0)
+            return false;
+        return std::abs (context->getSampleRate() - knownRate) > 0.5;
+    }
+
     void EngineTransport::poll()
     {
         auto& transport = edit.getTransport();
+        if (rateChanged())
+        {
+            // The output restarted at another rate: put the playhead back where it was last heard,
+            // counted at the new rate. Stopped by the person, where play starts is in seconds already.
+            knownRate = transport.getCurrentPlaybackContext()->getSampleRate();
+            if (wantPlaying)
+            {
+                log ("The output's rate changed to " + juce::String (knownRate) + " Hz; going on from "
+                     + juce::String (lastPlaying, 3) + " s");
+                seek (lastPlaying);
+            }
+        }
         if (transport.isPlaying())
         {
             lastPlaying = audiblePosition();
