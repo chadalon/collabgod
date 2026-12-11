@@ -194,7 +194,7 @@ namespace collabgod
                 transport during it (a MIDI rescan, #101), whether or not it has played again yet: what was recorded
                 then holds a gap the measurement is not about. Playing again is tested on its own. */
             template<typename Attempt>
-            auto unstopped (Attempt attempt) const
+            auto unstopped (Attempt attempt, int resumesExpected = 0) const
             {
                 for (int tries = 1;; ++tries)
                 {
@@ -202,8 +202,10 @@ namespace collabgod
                     auto result = attempt();
                     // Every measurement ends playing. Still stopped means Tracktion stopped it and
                     // it has not played again yet, which happens on the message thread a little later.
+                    // A measurement that stops it on purpose expects that many plays again, and
+                    // fewer means Tracktion played again by itself, as its MIDI device rescan does.
                     const auto stopped = ! transport->state().playing;
-                    if ((transport->state().resumes == before && ! stopped) || tries == 3)
+                    if ((transport->state().resumes == before + resumesExpected && ! stopped) || tries == 3)
                         return result;
                     log ("Tracktion stopped the transport during a measurement; measuring again");
                     pumpUntil ([this] { return transport->state().playing; }, 3000);
@@ -743,22 +745,33 @@ namespace collabgod
                       "stopped just after a seek, the playhead is at the seek: "
                           + juce::String (f.transport->state().position, 3));
             r.expect (f.start(), "and plays again");
-            f.play (10);
 
             // The audio plays on while the message thread is held up, as a MIDI device scan
             // holds it before Tracktion stops (#101): the poll timer never sees it. Play comes
             // back from where the audio stopped, not from where the timer last saw it (macOS CI).
-            const auto timerSaw = f.transport->state().position;
-            if (auto* d = f.device())
+            // Measured again if Tracktion's own MIDI rescan stops or plays it meanwhile (macOS CI).
+            struct Held
             {
-                std::thread audio ([d] { d->render (40); });
-                audio.join();
-            }
-            const auto heard = f.transport->state().position;
-            f.host->getEdit().getTransport().stop (false, false);
-            r.expect (pumpUntil ([&] { return f.transport->state().playing; }, 3000),
-                      "stopped by Tracktion while the message thread was busy, it plays again");
-            const auto resumed = f.transport->state().position;
+                double timerSaw, heard, resumed;
+                bool playedAgain;
+            };
+            const auto [timerSaw, heard, resumed, playedAgain] = f.unstopped (
+                [&]
+                {
+                    f.play (10);
+                    const auto saw = f.transport->state().position;
+                    if (auto* d = f.device())
+                    {
+                        std::thread audio ([d] { d->render (40); });
+                        audio.join();
+                    }
+                    const auto at = f.transport->state().position;
+                    f.host->getEdit().getTransport().stop (false, false);
+                    const auto again = pumpUntil ([&] { return f.transport->state().playing; }, 3000);
+                    return Held { saw, at, f.transport->state().position, again };
+                },
+                1);
+            r.expect (playedAgain, "stopped by Tracktion while the message thread was busy, it plays again");
             r.expect (heard > timerSaw + 0.3 && std::abs (resumed - heard) < 0.1,
                       "from where the audio stopped: " + juce::String (resumed, 3) + " against "
                           + juce::String (heard, 3) + ", not where the timer last saw it, "
