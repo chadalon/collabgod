@@ -155,6 +155,7 @@ export class Shell {
         report: (level, text) => this.report(level, text),
         onSeek: (tick) => this.transport.seek(tick),
         onLoop: (range) => this.transport.setLoop(range),
+        onLoopToggle: () => this.transport.toggleLoop(),
       });
       this.timeline.attach(surface.canvas);
       surface.setPainter(this.timeline);

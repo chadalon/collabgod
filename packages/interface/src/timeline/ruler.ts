@@ -13,8 +13,9 @@
 //   drag follows the mouse's own movement with no edge; where it does not, holding the
 //   pointer at an edge of the screen keeps the drag going that way (`push`).
 // - The loop band, along the bottom of the ruler. Drag an end of the loop to move that end,
-//   the middle to slide the whole loop, or anywhere else in the band to draw a new loop.
-//   Everything lands on the grid unless Shift is held, as the playhead does.
+//   or anywhere else in the band to draw a new loop, over the old one too; Alt-drag the
+//   middle to slide the whole loop. A click on the loop turns it on or off. Everything
+//   lands on the grid unless Shift is held, as the playhead does.
 
 import { type Bounds, type Camera, clampCamera, tickToX, xToTick, zoomTime } from './camera';
 
@@ -43,14 +44,24 @@ export type LoopGrab = 'start' | 'end' | 'move' | 'new';
 /**
  * What a press at `x` in the loop band takes: an end of the loop if within
  * `EDGE_GRAB_PX` of it (the nearer, for a loop too narrow to tell), the loop itself
- * between its ends, or a new loop anywhere else. `loop` is in pixels.
+ * between its ends with Alt held, or a new loop anywhere else, over the old one too
+ * (#187). `loop` is in pixels.
  */
-export function loopGrab(x: number, loop: { readonly startX: number; readonly endX: number } | undefined): LoopGrab {
+export function loopGrab(
+  x: number,
+  loop: { readonly startX: number; readonly endX: number } | undefined,
+  alt = false,
+): LoopGrab {
   if (loop === undefined || !(loop.endX > loop.startX)) return 'new';
   const toStart = Math.abs(x - loop.startX);
   const toEnd = Math.abs(x - loop.endX);
   if (Math.min(toStart, toEnd) <= EDGE_GRAB_PX) return toStart < toEnd ? 'start' : 'end';
-  return x > loop.startX && x < loop.endX ? 'move' : 'new';
+  return alt && x > loop.startX && x < loop.endX ? 'move' : 'new';
+}
+
+/** Whether a press at `x` in the loop band is on the loop, its ends included: a click there turns it on or off. */
+function onLoop(x: number, loop: { readonly startX: number; readonly endX: number } | undefined): boolean {
+  return loop !== undefined && x >= loop.startX - EDGE_GRAB_PX && x <= loop.endX + EDGE_GRAB_PX;
 }
 
 /**
@@ -110,6 +121,8 @@ export interface RulerPointer {
   readonly y: number;
   /** Shift held: off the grid. */
   readonly shift: boolean;
+  /** Alt held: in the loop band, between the loop's ends, moves the loop instead of drawing a new one. */
+  readonly alt?: boolean;
 }
 
 /** What a ruler gesture reads from the timeline when it begins. */
@@ -131,7 +144,8 @@ export interface RulerContext {
 export type RulerEffect =
   | { readonly type: 'camera'; readonly camera: Camera }
   | { readonly type: 'seek'; readonly tick: number }
-  | { readonly type: 'loop'; readonly range: { readonly start: number; readonly end: number } };
+  | { readonly type: 'loop'; readonly range: { readonly start: number; readonly end: number } }
+  | { readonly type: 'loopToggle' };
 
 /**
  * One press on the ruler, from the button going down to its coming up. A press on the
@@ -152,6 +166,8 @@ export class RulerGesture {
     private readonly part: 'ruler' | 'loopBand',
     private readonly start: RulerPointer,
     private readonly grab: LoopGrab,
+    /** Pressed on the loop: a click turns it on or off. */
+    private readonly onTheLoop: boolean,
   ) {
     this.sent = context.loop === undefined ? undefined : { ...context.loop };
     this.last = start;
@@ -162,15 +178,19 @@ export class RulerGesture {
     const part = rulerPart(p.y, context.rulerHeight);
     if (part === undefined || p.x < 0 || p.x > context.bounds.width) return undefined;
     if (part === 'loopBand' && !context.canLoop) return undefined;
-    const grab = part === 'loopBand' ? loopGrab(p.x, loopPixels(context.camera, context.loop)) : 'new';
-    return new RulerGesture(context, part, p, grab);
+    const loop = loopPixels(context.camera, context.loop);
+    const grab = part === 'loopBand' ? loopGrab(p.x, loop, p.alt === true) : 'new';
+    return new RulerGesture(context, part, p, grab, part === 'loopBand' && onLoop(p.x, loop));
   }
 
   /** What a press at `p` would take hold of, for the pointer's look before any press. */
   static hover(context: RulerContext, p: RulerPointer): string {
     const part = p.x < 0 ? undefined : rulerPart(p.y, context.rulerHeight);
     if (part === 'loopBand' && !context.canLoop) return '';
-    return rulerCursor(part, part === 'loopBand' ? loopGrab(p.x, loopPixels(context.camera, context.loop)) : undefined);
+    return rulerCursor(
+      part,
+      part === 'loopBand' ? loopGrab(p.x, loopPixels(context.camera, context.loop), p.alt === true) : undefined,
+    );
   }
 
   get kind(): 'ruler' | 'loopBand' {
@@ -184,7 +204,11 @@ export class RulerGesture {
 
   move(p: RulerPointer): RulerEffect | undefined {
     this.last = p;
-    if (this.part === 'loopBand') return this.loopTo(p);
+    if (this.part === 'loopBand') {
+      // A drag from a few pixels on, so a click on the loop is a click, not a loop drawn.
+      this.moved ||= Math.abs(p.x - this.start.x) >= DRAG_THRESHOLD_PX;
+      return this.moved ? this.loopTo(p) : undefined;
+    }
     const x = p.x + this.pushedX;
     const dy = p.y + this.pushedY - this.start.y;
     this.moved ||= Math.max(Math.abs(x - this.start.x), Math.abs(dy)) >= DRAG_THRESHOLD_PX;
@@ -209,7 +233,11 @@ export class RulerGesture {
 
   /** The button came up at `p`. */
   end(p: RulerPointer): RulerEffect | undefined {
-    if (this.part === 'loopBand') return this.loopTo(p);
+    if (this.part === 'loopBand') {
+      this.moved ||= Math.abs(p.x - this.start.x) >= DRAG_THRESHOLD_PX;
+      if (this.moved) return this.loopTo(p);
+      return this.onTheLoop ? { type: 'loopToggle' } : undefined;
+    }
     if (this.moved) return undefined;
     const tick = xToTick(this.context.camera, this.start.x);
     return { type: 'seek', tick: Math.max(0, this.context.snap(tick, this.context.snapping && !p.shift)) };

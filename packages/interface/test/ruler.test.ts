@@ -37,7 +37,7 @@ const context = (extra: Partial<RulerContext> = {}): RulerContext => ({
 });
 const RULER = 10;
 const BAND = 28 - LOOP_BAND_HEIGHT / 2;
-const at = (x: number, y: number, shift = false) => ({ x, y, shift });
+const at = (x: number, y: number, shift = false, alt = false) => ({ x, y, shift, alt });
 
 function cameraOf(effect: RulerEffect | undefined): Camera {
   if (effect?.type !== 'camera') throw new Error(`expected a camera move, got ${JSON.stringify(effect)}`);
@@ -168,13 +168,17 @@ describe('the loop band', () => {
   // 960 to 1920 ticks: 96 to 192 px.
   const loop = { start: 960, end: 1920 };
 
-  it('takes an end near it, the loop between its ends, and a new loop elsewhere', () => {
+  it('takes an end near it, the loop between its ends with Alt, and a new loop anywhere else (#187)', () => {
     const px = { startX: 96, endX: 192 };
     expect(loopGrab(93, px)).toBe('start');
     expect(loopGrab(100, px)).toBe('start');
     expect(loopGrab(190, px)).toBe('end');
     expect(loopGrab(196, px)).toBe('end');
-    expect(loopGrab(140, px)).toBe('move');
+    expect(loopGrab(96, px, true)).toBe('start');
+    // Between its ends, a new loop is drawn over it; with Alt, it moves.
+    expect(loopGrab(140, px)).toBe('new');
+    expect(loopGrab(140, px, true)).toBe('move');
+    expect(loopGrab(50, px, true)).toBe('new');
     expect(loopGrab(50, px)).toBe('new');
     expect(loopGrab(300, px)).toBe('new');
     expect(loopGrab(140, undefined)).toBe('new');
@@ -191,11 +195,23 @@ describe('the loop band', () => {
     expect(g.end(at(292, BAND))).toBeUndefined();
   });
 
-  it('changes nothing when an end is pressed and let go, even off the grid', () => {
+  it('turns the loop on or off for a click on it, its ends too, and changes no range (#187)', () => {
     const offGrid = { start: 1000, end: 1900 };
-    const g = RulerGesture.begin(context({ loop: offGrid }), at(188, BAND))!;
-    expect(g.move(at(188, BAND))).toBeUndefined();
-    expect(g.end(at(188, BAND))).toBeUndefined();
+    const end = RulerGesture.begin(context({ loop: offGrid }), at(188, BAND))!;
+    expect(end.move(at(188, BAND))).toBeUndefined();
+    expect(end.end(at(188, BAND))).toEqual({ type: 'loopToggle' });
+    // A wobble short of a drag is still a click.
+    const middle = RulerGesture.begin(context({ loop }), at(150, BAND))!;
+    expect(middle.move(at(150 + DRAG_THRESHOLD_PX - 1, BAND))).toBeUndefined();
+    expect(middle.end(at(150 + DRAG_THRESHOLD_PX - 1, BAND))).toEqual({ type: 'loopToggle' });
+    const alt = RulerGesture.begin(context({ loop }), at(150, BAND, false, true))!;
+    expect(alt.end(at(150, BAND, false, true))).toEqual({ type: 'loopToggle' });
+  });
+
+  it('draws a new loop over the old one from between its ends (#187)', () => {
+    const g = RulerGesture.begin(context({ loop }), at(120, BAND))!;
+    expect(g.move(at(300, BAND))).toEqual({ type: 'loop', range: { start: 960, end: 2880 } });
+    expect(g.end(at(300, BAND))).toBeUndefined();
   });
 
   it('swaps the ends when one is dragged past the other', () => {
@@ -203,12 +219,12 @@ describe('the loop band', () => {
     expect(g.move(at(400, BAND))).toEqual({ type: 'loop', range: { start: 1920, end: 3840 } });
   });
 
-  it('moves the whole loop from its middle, keeping its length, on the grid and never before 0', () => {
-    const g = RulerGesture.begin(context({ loop }), at(150, BAND))!;
-    expect(g.move(at(260, BAND))).toEqual({ type: 'loop', range: { start: 1920, end: 2880 } });
-    expect(g.move(at(-400, BAND))).toEqual({ type: 'loop', range: { start: 0, end: 960 } });
+  it('moves the whole loop from its middle with Alt, keeping its length, on the grid and never before 0', () => {
+    const g = RulerGesture.begin(context({ loop }), at(150, BAND, false, true))!;
+    expect(g.move(at(260, BAND, false, true))).toEqual({ type: 'loop', range: { start: 1920, end: 2880 } });
+    expect(g.move(at(-400, BAND, false, true))).toEqual({ type: 'loop', range: { start: 0, end: 960 } });
     // With Shift: by exactly as far as the pointer moved.
-    expect(g.move(at(155, BAND, true))).toEqual({ type: 'loop', range: { start: 1010, end: 1970 } });
+    expect(g.move(at(155, BAND, true, true))).toEqual({ type: 'loop', range: { start: 1010, end: 1970 } });
   });
 
   it('draws a new loop either way across empty band', () => {
@@ -232,7 +248,8 @@ describe('the loop band', () => {
   it('shows what a press would take hold of', () => {
     const c = context({ loop });
     expect(RulerGesture.hover(c, at(96, BAND))).toBe('ew-resize');
-    expect(RulerGesture.hover(c, at(140, BAND))).toBe('grab');
+    expect(RulerGesture.hover(c, at(140, BAND))).toBe('text');
+    expect(RulerGesture.hover(c, at(140, BAND, false, true))).toBe('grab');
     expect(RulerGesture.hover(c, at(400, BAND))).toBe('text');
     expect(RulerGesture.hover(c, at(400, RULER))).toBe('pointer');
     expect(RulerGesture.hover(c, at(400, 100))).toBe('');

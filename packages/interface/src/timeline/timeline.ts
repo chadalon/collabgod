@@ -18,8 +18,9 @@
 //   drag on the ruler            holds the moment pressed under the pointer: sideways pans,
 //                                up or down zooms time about it, both at once; the pointer
 //                                is locked while it drags, or held at the screen's edge goes on
-//   drag in the loop band        an end resizes the loop, the middle moves it, elsewhere
-//                                draws a new one
+//   drag in the loop band        an end resizes the loop, Alt on the middle moves it,
+//                                anywhere else draws a new one, over the old one too
+//   click on the loop            turns it on or off
 //   main button in the arrangement   to the clip editor, if one is set (`setInput`)
 // The playhead and the loop land on the grid unless Shift is held (`ruler.ts`).
 // Snapping is on unless turned off (`setSnap`).
@@ -65,6 +66,8 @@ export interface TimelineOptions {
   readonly onSeek?: (tick: number) => void;
   /** The person drew, moved or resized the loop in the ruler's loop band. */
   readonly onLoop?: (range: { readonly start: number; readonly end: number }) => void;
+  /** The person clicked the loop in the ruler's loop band: it turns on or off (#187). */
+  readonly onLoopToggle?: () => void;
 }
 
 /** The loop range as the ruler draws it, in ticks. */
@@ -481,7 +484,7 @@ export class Timeline implements Painter {
       return;
     } else {
       const at = { x: e.offsetX, y: e.offsetY };
-      const gesture = RulerGesture.begin(this.rulerContext(), this.rulerPointer(at, e.shiftKey));
+      const gesture = RulerGesture.begin(this.rulerContext(), this.rulerPointer(at, e.shiftKey, e.altKey));
       if (gesture !== undefined) {
         this.drag = {
           pointerId: e.pointerId,
@@ -527,7 +530,7 @@ export class Timeline implements Painter {
     const at = drag.pointer.moved(e, locked);
     drag.shift = e.shiftKey;
     drag.edge = locked ? { x: 0, y: 0 } : screenEdge({ x: e.screenX, y: e.screenY }, screenArea());
-    this.apply(drag.gesture.move(this.rulerPointer(at, e.shiftKey)));
+    this.apply(drag.gesture.move(this.rulerPointer(at, e.shiftKey, e.altKey)));
     if (drag.gesture.kind === 'ruler' && drag.gesture.dragging) {
       canvas.style.cursor = 'grabbing';
       // Locked, the pointer has no edge to stop at, so a drag up can zoom out as far as it likes.
@@ -545,7 +548,7 @@ export class Timeline implements Painter {
     const locked = this.canvas !== undefined && document.pointerLockElement === this.canvas;
     if (drag.kind === 'ruler' && !cancelled) {
       const at = drag.pointer.moved(e, locked);
-      this.apply(drag.gesture.end(this.rulerPointer(at, e.shiftKey)));
+      this.apply(drag.gesture.end(this.rulerPointer(at, e.shiftKey, e.altKey)));
     } else if (drag.kind === 'input') {
       if (cancelled) {
         this.input?.cancel();
@@ -564,7 +567,7 @@ export class Timeline implements Painter {
     if (canvas === undefined) return;
     const ruler =
       this.drag === undefined
-        ? RulerGesture.hover(this.rulerContext(), this.rulerPointer({ x: e.offsetX, y: e.offsetY }))
+        ? RulerGesture.hover(this.rulerContext(), this.rulerPointer({ x: e.offsetX, y: e.offsetY }, false, e.altKey))
         : '';
     const at = this.pointAt(e.offsetX, e.offsetY);
     const cursor =
@@ -586,8 +589,8 @@ export class Timeline implements Painter {
   }
 
   /** A place on the canvas as the ruler takes it: x from the arrangement's left edge. */
-  private rulerPointer(at: { readonly x: number; readonly y: number }, shift = false): RulerPointer {
-    return { x: at.x - arrangementArea(this.size).x, y: at.y, shift };
+  private rulerPointer(at: { readonly x: number; readonly y: number }, shift = false, alt = false): RulerPointer {
+    return { x: at.x - arrangementArea(this.size).x, y: at.y, shift, alt };
   }
 
   private rulerContext(): RulerContext {
@@ -609,6 +612,10 @@ export class Timeline implements Painter {
     } else if (effect.type === 'seek') {
       this.setPlayhead(effect.tick);
       this.options.onSeek?.(effect.tick);
+    } else if (effect.type === 'loopToggle') {
+      // Drawn at once, as a drawn loop is.
+      if (this.loop !== undefined) this.loop = { ...this.loop, on: !this.loop.on };
+      this.options.onLoopToggle?.();
     } else {
       // Drawn at once, before the transport's own copy comes back.
       this.loop = { ...effect.range, on: true };
