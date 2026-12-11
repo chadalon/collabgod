@@ -918,9 +918,10 @@ namespace collabgod
                 { "E5", { R::lock }, "tracktion::engine::AudioScratchBuffer::BufferList::get" },
                 // GCC inlines BufferList::get into the constructor that calls it (#174).
                 { "E5", { R::lock }, "tracktion::engine::AudioScratchBuffer::AudioScratchBuffer" },
-                // exitRead also shrinks its list of reader threads after several have read at once,
-                // which allocates a smaller copy and frees the old one.
-                { "E6", { R::lock, R::wait, R::allocate, R::free }, "juce::ReadWriteLock::", "AudioFileCache" },
+                // The first exitRead on a new lock shrinks its list of reader threads from the 16 the
+                // constructor made room for to 4, and the cache makes a new lock each time it takes
+                // a file up again: one realloc, so an allocation and never a free (#206).
+                { "E6", { R::lock, R::wait, R::allocate }, "juce::ReadWriteLock::", "AudioFileCache" },
                 // exitRead's signal, which GCC keeps a function of its own (#174).
                 { "E6", { R::lock }, "juce::WaitableEvent::signal", "juce::ReadWriteLock::exitRead" },
                 { "E7", { R::lock }, "tracktion::engine::WaveNodeRealTime::processSection", nullptr, "__atomic_" },
