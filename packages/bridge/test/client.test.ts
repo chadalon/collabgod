@@ -140,6 +140,32 @@ describe('BridgeClient', () => {
     expect(client.pendingCount).toBe(0);
   });
 
+  it("refuses a second client on a backend that has one, since they would take each other's answers", async () => {
+    const host = new FakeHost();
+    const first = new BridgeClient(host);
+    expect(() => new BridgeClient(host)).toThrow('This backend already has a BridgeClient. A page has one');
+    // The refused client listened to nothing, so the first still gets its own answers.
+    expect(await first.call('ping', { sentAtMs: 1 })).toEqual(functions.ping.example.result);
+  });
+
+  it('allows clients on different backends, as each test has its own FakeHost', async () => {
+    const a = new BridgeClient(new FakeHost());
+    const b = new BridgeClient(new FakeHost());
+    expect(await Promise.all([a.call('pullFrame'), b.call('ping', { sentAtMs: 1 })])).toEqual([
+      functions.pullFrame.example.result,
+      functions.ping.example.result,
+    ]);
+  });
+
+  it('refuses a second client from another copy of this module, as a page set up twice would make', async () => {
+    const host = new FakeHost();
+    new BridgeClient(host);
+    vi.resetModules();
+    const copy = await import('../src/client');
+    expect(copy.BridgeClient).not.toBe(BridgeClient);
+    expect(() => new copy.BridgeClient(host)).toThrow('This backend already has a BridgeClient');
+  });
+
   it('sends commands as one batch through the reserved function', async () => {
     const host = new FakeHost();
     await new BridgeClient(host).sendCommands([
