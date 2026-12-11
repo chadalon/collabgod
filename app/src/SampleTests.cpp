@@ -99,9 +99,9 @@ namespace collabgod
             }
 
             // The file dialog offers what the app reads.
-            const auto wildcard = formats.getWildcardForAllFormats();
+            const auto offered = juce::StringArray::fromTokens (formats.getWildcardForAllFormats(), ";", "");
             for (const auto* extension : { "*.wav", "*.aif", "*.aiff", "*.aifc" })
-                results.expect (wildcard.contains (extension), "the file dialog offers " + juce::String (extension));
+                results.expect (offered.contains (extension), "the file dialog offers " + juce::String (extension));
 
             // A Debug build asserts when a manager is given two formats of one name.
             juce::StringArray names;

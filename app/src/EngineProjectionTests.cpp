@@ -134,7 +134,11 @@ namespace collabgod
                 sound.writeShortBigEndian (v);
                 sound.writeShortBigEndian (v);
             }
-            const juce::uint8 rate[] = { 0x40, 0x0e, 0xac, 0x44, 0, 0, 0, 0, 0, 0 }; // 44100, 80-bit extended
+            // The rate as an 80-bit extended float: exponent, then the integer part shifted to the top.
+            const auto hz = static_cast<juce::uint64> (sampleRate);
+            int top = 63;
+            while (((hz >> top) & 1U) == 0)
+                --top;
             const char name[] = "\x0enot compressed"; // a Pascal string, padded to an even length below
 
             juce::MemoryOutputStream body;
@@ -147,7 +151,8 @@ namespace collabgod
             body.writeShortBigEndian (2);
             body.writeIntBigEndian (frames);
             body.writeShortBigEndian (16);
-            body.write (rate, sizeof (rate));
+            body.writeShortBigEndian (static_cast<short> (16383 + top));
+            body.writeInt64BigEndian (static_cast<juce::int64> (hz << (63 - top)));
             body.write ("NONE", 4);
             body.write (name, 15);
             body.writeByte (0);
