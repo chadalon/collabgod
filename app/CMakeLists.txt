@@ -40,6 +40,8 @@ get_target_property(collabgod_juce_library_code collabgod JUCE_GENERATED_SOURCES
 add_custom_target(collabgod_tidy_inputs DEPENDS "${collabgod_juce_library_code}/JuceHeader.h")
 
 target_sources(collabgod PRIVATE
+    src/AudioFormats.cpp
+    src/AudioFormats.h
     src/AudioSettings.cpp
     src/AudioSettings.h
     src/AudioTests.cpp

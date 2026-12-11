@@ -120,6 +120,51 @@ namespace collabgod
             return writeAudio (file, seconds, sample, wav);
         }
 
+        /** A stereo 16-bit AIFF-C file, uncompressed (`NONE`), of `seconds` made of `sample (index)`,
+            each sample a multiple of 1 / 32768. JUCE writes only plain AIFF, so this writes the
+            chunks itself, as tools that write AIFF-C do: FVER, then COMM naming the compression. */
+        juce::File writeAifc (const juce::File& file, double seconds, const std::function<float (int)>& sample)
+        {
+            const auto frames = static_cast<int> (seconds * sampleRate);
+            juce::MemoryOutputStream sound;
+            for (int i = 0; i < frames; ++i)
+            {
+                const auto v =
+                    static_cast<juce::int16> (juce::jlimit (-32768, 32767, juce::roundToInt (sample (i) * 32768.0f)));
+                sound.writeShortBigEndian (v);
+                sound.writeShortBigEndian (v);
+            }
+            const juce::uint8 rate[] = { 0x40, 0x0e, 0xac, 0x44, 0, 0, 0, 0, 0, 0 }; // 44100, 80-bit extended
+            const char name[] = "\x0enot compressed"; // a Pascal string, padded to an even length below
+
+            juce::MemoryOutputStream body;
+            body.write ("AIFC", 4);
+            body.write ("FVER", 4);
+            body.writeIntBigEndian (4);
+            body.writeIntBigEndian (static_cast<int> (0xa2805140u)); // AIFF-C version 1
+            body.write ("COMM", 4);
+            body.writeIntBigEndian (38);
+            body.writeShortBigEndian (2);
+            body.writeIntBigEndian (frames);
+            body.writeShortBigEndian (16);
+            body.write (rate, sizeof (rate));
+            body.write ("NONE", 4);
+            body.write (name, 15);
+            body.writeByte (0);
+            body.write ("SSND", 4);
+            body.writeIntBigEndian (static_cast<int> (sound.getDataSize()) + 8);
+            body.writeIntBigEndian (0); // offset
+            body.writeIntBigEndian (0); // block size
+            body.write (sound.getData(), sound.getDataSize());
+
+            juce::MemoryOutputStream form;
+            form.write ("FORM", 4);
+            form.writeIntBigEndian (static_cast<int> (body.getDataSize()));
+            form.write (body.getData(), body.getDataSize());
+            file.replaceWithData (form.getData(), form.getDataSize());
+            return file;
+        }
+
         juce::File writeTone (const juce::File& file, double hz, double seconds = 2.0, float level = 0.25f)
         {
             return writeWav (file, seconds,
@@ -255,6 +300,23 @@ namespace collabgod
             std::unique_ptr<EngineProjection> projection;
             std::unique_ptr<BridgeHost> bridge;
         };
+
+        /** The edit rendered offline, which waits for every file read: played live, a read the
+            file cache cannot answer at once leaves the clip silent for that block instead (finding
+            4), so two live runs differ wherever the cache was slow. */
+        juce::AudioBuffer<float> renderOffline (const Fixture& f, const juce::File& file)
+        {
+            te::Renderer::renderToFile (f.host->getEdit(), file, false);
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            juce::AudioBuffer<float> heard;
+            if (const std::unique_ptr<juce::AudioFormatReader> reader { formats.createReaderFor (file) })
+            {
+                heard.setSize (static_cast<int> (reader->numChannels), static_cast<int> (reader->lengthInSamples));
+                reader->read (&heard, 0, heard.getNumSamples(), 0, true, true);
+            }
+            return heard;
+        }
 
         //==============================================================================
         // Comparing a readback with what an example expects.
@@ -522,23 +584,8 @@ namespace collabgod
             for (const auto& batch : *example["batches"].getArray())
                 f.batch (batch);
 
-            // Rendered offline, which waits for every file read: played live, a read the file
-            // cache cannot answer at once leaves the clip silent for that block instead
-            // (finding 4), so two live runs differ wherever the cache was slow.
             const auto render = [&] (const juce::String& name)
-            {
-                const auto file = temp.folder.getChildFile (name + ".wav");
-                te::Renderer::renderToFile (f.host->getEdit(), file, false);
-                juce::AudioFormatManager formats;
-                formats.registerBasicFormats();
-                juce::AudioBuffer<float> heard;
-                if (const std::unique_ptr<juce::AudioFormatReader> reader { formats.createReaderFor (file) })
-                {
-                    heard.setSize (static_cast<int> (reader->numChannels), static_cast<int> (reader->lengthInSamples));
-                    reader->read (&heard, 0, heard.getNumSamples(), 0, true, true);
-                }
-                return heard;
-            };
+            { return renderOffline (f, temp.folder.getChildFile (name + ".wav")); };
             const auto incremental = render ("incremental");
 
             f.batch (example["rebuild"]);
@@ -1520,6 +1567,69 @@ namespace collabgod
             r.expect (f.projection->stats().refused == 1 && f.projection->stats().lastRefusal.contains ("absolute"),
                       "and counted, with why");
         }
+
+        void testAifcFilesPlay (Results& r)
+        {
+            say ("An AIFF-C file named .aifc plays, as the same audio in WAV does (#196)");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            // 16-bit samples, so that the two files hold exactly the same audio.
+            const auto tone = [] (int i)
+            {
+                const auto v =
+                    0.25 * std::sin (juce::MathConstants<double>::twoPi * 330.0 * static_cast<double> (i) / sampleRate);
+                return static_cast<float> (juce::roundToInt (v * 32768.0)) / 32768.0f;
+            };
+            const auto aifc = writeAifc (temp.folder.getChildFile ("tone.aifc"), 2.0, tone);
+            juce::WavAudioFormat wavFormat;
+            const auto wav = writeAudio (temp.folder.getChildFile ("tone.wav"), 2.0, tone, wavFormat, 16);
+            const auto hash = juce::String::repeatedString ("f", 64);
+            const auto clipOf = [&] (const juce::File& file)
+            {
+                return commands (
+                    R"([{"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                    + hash + R"(","file":)" + fileJson (file) + R"(}}])");
+            };
+
+            f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+            r.expect (static_cast<bool> (f.batch (clipOf (aifc))["ok"]), "a clip of a .aifc file is added");
+            bool playable = false;
+            for (const auto& t : f.bridge->engineReadback().tracks)
+                for (const auto& c : t.clips)
+                    playable = playable || (c.id == "c" && c.playable);
+            r.expect (playable, "the readback says the engine can play it");
+
+            f.start (0.5);
+            const auto heard = f.record (20);
+            const auto level = rms (heard, 0, heard.getNumSamples());
+            if (f.stoppedSinceStart)
+                say ("  (the transport stopped by itself, #101: the sound card check is skipped)");
+            else
+                r.expect (level > 0.02f, "it plays on the sound card: rms " + juce::String (level, 4));
+            f.stop();
+
+            const auto fromAifc = renderOffline (f, temp.folder.getChildFile ("from-aifc.wav"));
+            f.batch (commands (R"([{"type":"clipRemove","args":{"id":"c"}}])"));
+            f.batch (clipOf (wav));
+            f.projection->finishFades();
+            const auto fromWav = renderOffline (f, temp.folder.getChildFile ("from-wav.wav"));
+
+            float most = 0.0f, loudest = 0.0f;
+            for (int i = 0; i < std::min (fromAifc.getNumSamples(), fromWav.getNumSamples()); ++i)
+                for (int ch = 0; ch < std::min (fromAifc.getNumChannels(), fromWav.getNumChannels()); ++ch)
+                {
+                    most = std::max (most, std::abs (fromAifc.getSample (ch, i) - fromWav.getSample (ch, i)));
+                    loudest = std::max (loudest, std::abs (fromAifc.getSample (ch, i)));
+                }
+            r.expect (fromAifc.getNumSamples() > 0 && fromAifc.getNumSamples() == fromWav.getNumSamples(),
+                      "rendered offline, both are the same length");
+            say ("  rendered offline: loudest sample " + juce::String (loudest, 3) + ", largest difference from WAV "
+                 + juce::String (most, 7));
+            r.expect (loudest > 0.05f, "the .aifc clip makes sound: loudest " + juce::String (loudest, 3));
+            r.expect (most < 1e-4f, "and the same sound as the WAV: largest difference " + juce::String (most, 7));
+        }
     }
 
     int runProjectionTests()
@@ -1537,6 +1647,7 @@ namespace collabgod
         testGraphSwapsKeepPlaying (r);
         testHeadroom (r);
         testFilesThatCannotBeRead (r);
+        testAifcFilesPlay (r);
 
         std::cout << (r.failed == 0 ? "PASS" : "FAILED") << ": " << r.passed << " passed, " << r.failed << " failed"
                   << std::endl;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "EngineHost.h"
+#include "AudioFormats.h"
 #include "Log.h"
 #include "RealtimeCheck.h"
 #include "RealtimeQueue.h"
@@ -285,6 +286,8 @@ namespace collabgod
         storage = engineStorage.get();
         engine = std::make_unique<te::Engine> (std::move (engineStorage), nullptr,
                                                std::make_unique<Behaviour> (audioThreads, options.systemDevices));
+        // Before any file is read: the engine plays every file the app lets a person add (#196).
+        addSampleFormats (engine->getAudioFileFormatManager());
 
         auto& dm = getDeviceManager();
 

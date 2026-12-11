@@ -5,12 +5,17 @@
 //
 // The files in app/test/samples are small WAV, AIFF and AIFF-C files of the same tone in
 // different containers, bit depths and byte orders: one with a metadata chunk, one with a chunk
-// of odd size, one WAVE_FORMAT_EXTENSIBLE, one AIFF-C of floats (named .aif: JUCE, and so the engine, knows AIFF by its extension), one AIFF whose sound data starts
-// at an offset, one cut short in the middle of a sample, and one that is not audio. They were
-// written with the sample-index spike's writers (spikes/sample-index/src/writers.ts). `expected.json` beside them holds the hashes the sample-index spike gives them
+// of odd size, one WAVE_FORMAT_EXTENSIBLE, one AIFF-C of floats named .aif, one AIFF-C named .aifc
+// (#196: JUCE chooses a format by the extension, so the app registers that one itself), one AIFF
+// whose sound data starts at an offset, one cut short in the middle of a sample, and one that is
+// not audio. They were written with the sample-index spike's writers
+// (spikes/sample-index/src/writers.ts); tone-16-sowt.aif and tone-16.aifc also end their COMM
+// chunk with the compression's name, as tools that write AIFF-C do and that writer does not (empty,
+// and "not compressed"). `expected.json` beside them holds the hashes the sample-index spike gives them
 // (ADR-0008); the app must give the same, so a sample hashed here has the identity the spike's
 // rules were measured with, and the same audio in two containers shares an audio hash.
 
+#include "AudioFormats.h"
 #include "BridgeHost.h"
 #include "Samples.h"
 
@@ -44,7 +49,7 @@ namespace collabgod
         {
             const auto expected = juce::JSON::parse (examples.getChildFile ("expected.json"));
             const auto* files = expected["files"].getArray();
-            if (! results.expect (files != nullptr && files->size() >= 14, "expected.json lists the example files"))
+            if (! results.expect (files != nullptr && files->size() >= 15, "expected.json lists the example files"))
                 return;
 
             for (const auto& entry : *files)
@@ -88,7 +93,15 @@ namespace collabgod
                                     + juce::String (reading.info.sampleRate));
                 results.expect (reading.info.channels == (name.contains ("stereo") ? 2 : 1), name + ": channels");
                 results.expect (reading.info.format.isNotEmpty(), name + ": names its format");
+                if (name.containsIgnoreCase (".aif"))
+                    results.expect (reading.info.format == juce::AiffAudioFormat().getFormatName(),
+                                    name + ": read by JUCE's AIFF reader, as " + reading.info.format);
             }
+
+            // The file dialog offers what the app reads.
+            const auto wildcard = formats.getWildcardForAllFormats();
+            for (const auto* extension : { "*.wav", "*.aif", "*.aiff", "*.aifc" })
+                results.expect (wildcard.contains (extension), "the file dialog offers " + juce::String (extension));
 
             results.expect (canonicalDescriptor (PcmLayout { false, 16, 2, 44100.0 })
                                     == "collabgod-pcm-v1 int 16 2 44100\n"
@@ -106,7 +119,7 @@ namespace collabgod
 
         void peaks (Results& results, juce::AudioFormatManager& formats)
         {
-            for (const auto* name : { "tone-16.wav", "tone-24-stereo.aiff", "tone-float.wav" })
+            for (const auto* name : { "tone-16.wav", "tone-24-stereo.aiff", "tone-float.wav", "tone-16.aifc" })
             {
                 const auto reading = readPeaks (examples.getChildFile (name), 16, formats);
                 if (! results.expect (reading.error.isEmpty(), juce::String (name) + ": peaks read: " + reading.error))
@@ -231,6 +244,16 @@ namespace collabgod
             results.expect (! static_cast<bool> (missing["ok"]) && missing["error"].toString().contains ("not there"),
                             "and a file that is not there: " + missing["error"].toString());
 
+            // The app's own sample host reads `.aifc` (#196), as the bridge's callers see it.
+            const auto aifc = examples.getChildFile ("tone-16.aifc").getFullPathName();
+            const auto analysedAifc = call (host, "analyseSample", "{\"path\":" + quoted (aifc) + "}");
+            results.expect (static_cast<bool> (analysedAifc["ok"]) && (int) analysedAifc["result"]["frames"] == 100
+                                && analysedAifc["result"]["name"].toString() == "tone-16.aifc",
+                            "analyseSample reads a .aifc file: " + juce::JSON::toString (analysedAifc, true));
+            const auto aifcPeaks = call (host, "samplePeaks", "{\"path\":" + quoted (aifc) + ",\"framesPerPeak\":256}");
+            results.expect (static_cast<bool> (aifcPeaks["ok"]) && (int) aifcPeaks["result"]["frames"] == 100,
+                            "and its peaks");
+
             const auto peaks = call (host, "samplePeaks", "{\"path\":" + quoted (tone) + ",\"framesPerPeak\":256}");
             results.expect (static_cast<bool> (peaks["ok"]) && (int) peaks["result"]["frames"] == 100
                                 && decodeBase64 (peaks["result"]["peaks"].toString()).getSize() == 2,
@@ -246,7 +269,7 @@ namespace collabgod
     {
         Results results;
         juce::AudioFormatManager formats;
-        formats.registerBasicFormats();
+        registerSampleFormats (formats);
 
         hashesMatchTheSpike (results, formats);
         peaks (results, formats);
