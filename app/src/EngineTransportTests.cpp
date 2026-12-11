@@ -746,6 +746,22 @@ namespace collabgod
                           + juce::String (f.transport->state().position, 3));
             r.expect (f.start(), "and plays again");
 
+            // Stopped, with the output not running, as while an output change or a MIDI rescan
+            // settles: Tracktion's timer puts its own position back to an audible time only the
+            // audio updates, 200 ms after the last change. Play still starts from the seek.
+            f.render (10);
+            f.transport->stop();
+            f.transport->seek (7.0);
+            pumpFor (600);
+            r.expect (std::abs (f.transport->state().position - 7.0) < 1e-6,
+                      "a seek while stopped stays put with the output not running: "
+                          + juce::String (f.transport->state().position, 3));
+            r.expect (f.start(), "and plays");
+            const auto fromSeek = f.transport->state().position;
+            r.expect (fromSeek >= 7.0 - 1e-6 && fromSeek < 7.1,
+                      "from the seek, not where Tracktion last heard it: " + juce::String (fromSeek, 3));
+            f.transport->seek (9.0);
+
             // The audio plays on while the message thread is held up, as a MIDI device scan
             // holds it before Tracktion stops (#101): the poll timer never sees it. Play comes
             // back from where the audio stopped, not from where the timer last saw it (macOS CI).
@@ -783,9 +799,13 @@ namespace collabgod
                 f.host->getDeviceManager().getCurrentAudioDevice()->getName() == "Simulated Output 1"
                     ? "Simulated Output 2"
                     : "Simulated Output 1";
+            const auto beforeChange = f.transport->state().position;
             f.host->choose ({ SimulatedAudioDeviceType::typeName, other, 0.0, 0, 0 });
             r.expect (pumpUntil ([&] { return f.host->isSettled() && f.transport->state().playing; }, 10000),
                       "after the output changes it is playing again");
+            const auto afterChange = f.transport->state().position;
+            r.expect (std::abs (afterChange - beforeChange) < 0.1, "from where it was: " + juce::String (afterChange, 3)
+                                                                       + " against " + juce::String (beforeChange, 3));
             f.render (4);
             f.transport->stop();
             pumpFor (300);

@@ -114,6 +114,12 @@ namespace collabgod
         tracktion::Edit& edit;
 
         bool wantPlaying = false;
+        /** Where play starts, and where the playhead is while stopped. Kept here, not read back
+            from Tracktion's transport: its timer puts its position back to an audible time that
+            only the audio updates, 200 ms after the position last changed, so while the output is
+            not running, as while it changes or a MIDI rescan settles, it goes back to where the
+            graph was last built or heard (#187). */
+        double startFrom = 0.0;
         /** The loop as the person set it; Tracktion's own loop follows the playhead (loopsFrom). */
         bool loopOn = false;
         double loopStart = 0.0, loopEnd = defaultLoopEnd;

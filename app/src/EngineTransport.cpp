@@ -62,7 +62,7 @@ namespace collabgod
         stoppedSince = -1.0;
         if (edit.getTransport().isPlaying())
             return;
-        lastPlaying = edit.getTransport().getPosition().inSeconds();
+        lastPlaying = startFrom;
         playWhenSettled();
     }
 
@@ -88,11 +88,13 @@ namespace collabgod
     void EngineTransport::startNow()
     {
         auto& transport = edit.getTransport();
-        const auto from = transport.getPosition().inSeconds();
+        const auto from = startFrom;
         // Tracktion's loop would start play at the loop's start from outside it.
         if (transport.looping.get())
             transport.looping = false;
         transport.ensureContextAllocated();
+        // Put there now: Tracktion plays from its own position, which may have gone back (startFrom).
+        transport.setPosition (te::TimePosition::fromSeconds (from));
         transport.play (false);
         if (auto* context = transport.getCurrentPlaybackContext())
             loopPlayhead (loopsFrom (from),
@@ -153,6 +155,7 @@ namespace collabgod
 
     void EngineTransport::stop()
     {
+        const bool wasPlaying = wantPlaying;
         wantPlaying = false;
         waiting = false;
         ++request;
@@ -167,6 +170,12 @@ namespace collabgod
                 transport.looping = false;
             transport.setPosition (te::TimePosition::fromSeconds (at));
             loopPlayhead (false, 0);
+            startFrom = at;
+        }
+        else if (wasPlaying)
+        {
+            // Waiting to play, or to play again after Tracktion stopped it: it stays where it was to.
+            startFrom = lastPlaying;
         }
         heardFrom = -1.0;
     }
@@ -181,6 +190,7 @@ namespace collabgod
             placePlaying (seconds);
         else
             transport.setPosition (te::TimePosition::fromSeconds (seconds));
+        startFrom = seconds;
         lastPlaying = seconds;
         // Playing, the audio thread takes the new position at its next block. Until then the
         // context reports where it was, which must not be taken as where to stop or play again.
@@ -245,8 +255,9 @@ namespace collabgod
     {
         auto& transport = edit.getTransport();
         auto* context = transport.getCurrentPlaybackContext();
+        // Stopped: where play starts. While it should play, where it is to play from, or again from.
         if (context == nullptr || ! transport.isPlaying())
-            return transport.getPosition().inSeconds();
+            return wantPlaying ? lastPlaying : startFrom;
 
         // The playhead as of the latest audio block, less what has yet to come out of the
         // graph and the output. Tracktion's own getAudibleTimelineTime is not kept up to date.
@@ -341,6 +352,7 @@ namespace collabgod
         log ("The transport stopped without being asked at " + juce::String (lastPlaying, 3)
              + " s; playing again from there once the engine has settled (" + juce::String (resumes)
              + " so far, #125)");
+        startFrom = lastPlaying;
         transport.setPosition (te::TimePosition::fromSeconds (lastPlaying));
         stoppedSince = -1.0;
         playWhenSettled();
