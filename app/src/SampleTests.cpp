@@ -103,6 +103,24 @@ namespace collabgod
             for (const auto* extension : { "*.wav", "*.aif", "*.aiff", "*.aifc" })
                 results.expect (wildcard.contains (extension), "the file dialog offers " + juce::String (extension));
 
+            // A Debug build asserts when a manager is given two formats of one name.
+            juce::StringArray names;
+            for (const auto* format : formats)
+                names.add (format->getFormatName());
+            const auto count = names.size();
+            names.removeDuplicates (false);
+            results.expect (names.size() == count,
+                            "every format the app registers has a name of its own: " + names.joinIntoString (", "));
+
+            // The .aifc format claims a file by its extension alone, whatever its type code on macOS.
+            AifcAudioFormat aifc;
+            results.expect (aifc.canHandleFile (examples.getChildFile ("tone-16.aifc"))
+                                && aifc.canHandleFile (examples.getChildFile ("TONE.AIFC"))
+                                && ! aifc.canHandleFile (examples.getChildFile ("tone-16.aiff"))
+                                && ! aifc.canHandleFile (examples.getChildFile ("tone-16-sowt.aif"))
+                                && ! aifc.canHandleFile (examples.getChildFile ("tone-16.wav")),
+                            "the .aifc format claims .aifc files, and no others");
+
             results.expect (canonicalDescriptor (PcmLayout { false, 16, 2, 44100.0 })
                                     == "collabgod-pcm-v1 int 16 2 44100\n"
                                 && canonicalDescriptor (PcmLayout { true, 32, 1, 22050.5 })

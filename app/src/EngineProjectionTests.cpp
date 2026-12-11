@@ -1593,6 +1593,20 @@ namespace collabgod
                     + hash + R"(","file":)" + fileJson (file) + R"(}}])");
             };
 
+            // A Debug build asserts when a manager is given two formats of one name.
+            auto& managers = f.host->getEngine().getAudioFileFormatManager();
+            for (auto* manager : { &managers.readFormatManager, &managers.memoryMappedFormatManager })
+            {
+                juce::StringArray names;
+                for (const auto* format : *manager)
+                    names.add (format->getFormatName());
+                const auto count = names.size();
+                names.removeDuplicates (false);
+                r.expect (names.size() == count && names.contains ("AIFF-C file"),
+                          "the engine's formats include .aifc, each with a name of its own: "
+                              + names.joinIntoString (", "));
+            }
+
             f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
             r.expect (static_cast<bool> (f.batch (clipOf (aifc))["ok"]), "a clip of a .aifc file is added");
             bool playable = false;
