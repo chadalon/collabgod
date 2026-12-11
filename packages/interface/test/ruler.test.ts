@@ -125,6 +125,36 @@ describe('the ruler', () => {
     expect(cameraOf(g.move(at(400, RULER))).originTick).toBe(0);
   });
 
+  it('zooms in on a short project from far out, taking bar 1 off the left and holding the moment pressed (#187)', () => {
+    // 20 bars of content, and a view of 100 bars: half the screen is more than all of it.
+    const bar = 3840;
+    const short = { endTick: 20 * bar, tracks: 4, width: 1000, height: 400 };
+    const far: Camera = { ...camera, ticksPerPx: (100 * bar) / 1000 };
+    // At bar 16, inside the content.
+    const press = at(150, RULER);
+    const held = xToTick(far, press.x);
+    const gesture = RulerGesture.begin(context({ camera: far, bounds: short }), press)!;
+    for (const dy of [20, 60, 120, 200]) {
+      const view = cameraOf(gesture.move(at(press.x, RULER + dy)));
+      expect(view.ticksPerPx).toBeLessThan(far.ticksPerPx);
+      expect(view.originTick).toBeGreaterThan(0);
+      expect(xToTick(view, press.x)).toBeCloseTo(held, 6);
+    }
+  });
+
+  it('zooms out and in about the end of a short project without catching it on the screen (#187)', () => {
+    const bar = 3840;
+    const short = { endTick: 20 * bar, tracks: 4, width: 1000, height: 400 };
+    const near: Camera = { ...camera, originTick: 16 * bar, ticksPerPx: (8 * bar) / 1000 };
+    const press = at(600, RULER);
+    const held = xToTick(near, press.x);
+    const gesture = RulerGesture.begin(context({ camera: near, bounds: short }), press)!;
+    for (const dy of [-20, -60, -100, 40, 120]) {
+      const view = cameraOf(gesture.move(at(press.x, RULER + dy)));
+      expect(xToTick(view, press.x)).toBeCloseTo(held, 6);
+    }
+  });
+
   it('counts a few pixels up or down as no zoom, and the rest from there', () => {
     expect(rulerZoomFactor(0)).toBe(1);
     expect(rulerZoomFactor(ZOOM_DEAD_ZONE_PX)).toBe(1);
