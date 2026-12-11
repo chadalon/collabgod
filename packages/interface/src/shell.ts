@@ -551,8 +551,12 @@ export class Shell {
 
   /** Runs a transport command from the bar or the keyboard. Personal: never an edit. */
   transportCommand(which: TransportCommand): void {
-    if (which === 'play') this.transport.toggle();
-    else if (which === 'loop') this.transport.toggleLoop();
+    if (which === 'play') {
+      this.transport.toggle();
+      // Stopped, the playhead stays where it is shown; playing, it follows frames again (#187).
+      if (this.transport.playing) this.clock.release();
+      else this.clock.hold();
+    } else if (which === 'loop') this.transport.toggleLoop();
     else this.transport.toggleMetronome();
   }
 

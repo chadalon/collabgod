@@ -41,7 +41,9 @@ describe('Transport', () => {
       { type: 'transportPlay', args: {} },
       { type: 'transportSeek', args: { position: 1 } },
       { type: 'metronome', args: { on: true } },
+      // Stopped where the page shows the playhead, not where the audio is when it arrives (#187).
       { type: 'transportStop', args: {} },
+      { type: 'transportSeek', args: { position: 1 } },
     ]);
     expect(t.playing).toBe(false);
     expect(t.metronome).toBe(true);
@@ -53,7 +55,21 @@ describe('Transport', () => {
     t.toggle();
     t.toggle();
     t.toggleMetronome();
-    expect(sent.map((c) => c.type)).toEqual(['transportPlay', 'transportStop', 'metronome']);
+    expect(sent.map((c) => c.type)).toEqual(['transportPlay', 'transportStop', 'transportSeek', 'metronome']);
+  });
+
+  it('stops where the playhead was last shown, and sends no seek when already stopped (#187)', () => {
+    const { t, sent } = transport();
+    t.play();
+    // The playhead clock's position for the latest drawn frame: 2.5 s at 120 BPM.
+    t.observe(2.5);
+    t.stop();
+    expect(sent.slice(1)).toEqual([
+      { type: 'transportStop', args: {} },
+      { type: 'transportSeek', args: { position: 2.5 } },
+    ]);
+    t.stop();
+    expect(sent.slice(3)).toEqual([{ type: 'transportStop', args: {} }]);
   });
 
   it('never seeks before the start', () => {
@@ -250,6 +266,31 @@ describe('PlayheadClock', () => {
     const shown = clock.position(playing(1.12, loop), 216, 216);
     expect(shown).toBeGreaterThan(1.1);
     expect(shown).toBeLessThan(1.13);
+  });
+
+  it('held at a stop, stays where it was shown until a stopped frame comes, through the loop end (#187)', () => {
+    const loop = { looping: true, loopStart: 1, loopEnd: 2 };
+    const clock = new PlayheadClock();
+    expect(clock.position(playing(1.98, loop), 0, 0)).toBeCloseTo(1.98, 9);
+    clock.hold();
+    // Frames from before the stop reached the engine: still playing, and past the loop end by now.
+    expect(clock.position(playing(1.98, loop), 0, 40)).toBeCloseTo(1.98, 9);
+    expect(clock.position(playing(1.01, loop), 50, 60)).toBeCloseTo(1.98, 9);
+    // The stopped frame, at the seek the stop came with: shown as it is, and no longer held.
+    expect(clock.position({ ...idleTransport, ...loop, position: 1.98 }, 80, 80)).toBeCloseTo(1.98, 9);
+  });
+
+  it('let go of when play comes first, or after a second with no stopped frame', () => {
+    const clock = new PlayheadClock();
+    clock.position(playing(1), 0, 0);
+    clock.hold();
+    expect(clock.position(playing(1), 0, 100)).toBe(1);
+    clock.release();
+    expect(clock.position(playing(1), 0, 200)).toBeCloseTo(1.2, 9);
+
+    clock.hold();
+    expect(clock.position(playing(1), 0, 900)).toBeCloseTo(1.2, 9);
+    expect(clock.position(playing(2.5), 1300, 1300)).toBe(2.5);
   });
 
   it('lets a playhead already past the loop play on', () => {

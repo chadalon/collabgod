@@ -101,9 +101,16 @@ export class Transport {
     this.send({ type: 'transportPlay', args: {} });
   }
 
+  /**
+   * Stops where the page last showed the playhead. The engine would stop where the audio is
+   * when the command reaches it, a frame or two later, and the playhead would jump back to
+   * there from where the page had moved it on to meanwhile (#187).
+   */
   stop(): void {
+    const wasPlaying = this.wantPlaying;
     this.wantPlaying = false;
     this.send({ type: 'transportStop', args: {} });
+    if (wasPlaying) this.send({ type: 'transportSeek', args: { position: this.seconds(this.playheadTick) } });
   }
 
   toggle(): void {
@@ -231,6 +238,8 @@ export class Transport {
 export const JUMP_SECONDS = 0.1;
 /** How much of the difference from each new frame the clock takes up per drawn frame. */
 export const EASE = 0.15;
+/** Longest a stop holds the playhead with no stopped frame, should the engine not stop. */
+export const HOLD_MS = 1000;
 
 /**
  * Where the playhead is for each drawn frame. A frame's position is what was heard at its
@@ -242,6 +251,21 @@ export const EASE = 0.15;
 export class PlayheadClock {
   private shown: number | undefined;
   private shownAtMs = 0;
+  /** Held where it was shown since a stop, at this host time, until a stopped frame comes. */
+  private heldAtMs: number | undefined;
+
+  /**
+   * Stop was pressed: the playhead stays where it was last shown, where the transport stops
+   * it, while frames from before the stop reached the engine still say it plays (#187).
+   */
+  hold(): void {
+    this.heldAtMs = this.shownAtMs;
+  }
+
+  /** Play was pressed: frames move the playhead again, stopped or not. */
+  release(): void {
+    this.heldAtMs = undefined;
+  }
 
   /**
    * The playhead now, in seconds. `state` is the latest frame's transport, `frameHostMs`
@@ -249,6 +273,10 @@ export class PlayheadClock {
    * (`FrameFeed.hostTimeNowMs`).
    */
   position(state: TransportState, frameHostMs: number, hostNowMs: number): number {
+    if (this.heldAtMs !== undefined && this.shown !== undefined) {
+      if (state.playing && hostNowMs - this.heldAtMs < HOLD_MS) return this.shown;
+      this.heldAtMs = undefined;
+    }
     const elapsed = Math.max(0, hostNowMs - frameHostMs) / 1000;
     const estimate = state.playing ? wrap(state, state.position + elapsed) : state.position;
     if (!state.playing || this.shown === undefined) {

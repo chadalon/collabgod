@@ -37,7 +37,7 @@ A Release build serves the copy beside it, so it runs without the source tree.
 | Alt+wheel | Zoom track height about the pointer |
 | Middle-button drag | Pan |
 | Click on the ruler | Move the playhead there on the grid, playing or not; hold Shift to place it between grid lines. Sent when the button comes up, so a drag never moves the playhead |
-| Drag on the ruler | Take hold of the moment pressed: it stays under the pointer, so dragging sideways pans, and dragging down zooms in about it and up zooms out, both at once. The first 6 px up or down do not zoom, so a sideways pan stays at its zoom. While it drags, the pointer is locked and hidden where the web view allows it, so the drag never meets the edge of the screen; where it does not, holding the pointer at an edge of the screen goes on zooming or panning that way. The self-check logs which this web view offers |
+| Drag on the ruler | Take hold of the moment pressed: it stays under the pointer, so dragging sideways pans, and dragging down zooms in about it and up zooms out, both at once. The first 6 px up or down do not zoom, so a sideways pan stays at its zoom. While it drags, the pointer is locked and hidden where the web view allows it, so the drag never meets the edge of the screen; where it does not, holding the pointer at an edge of the screen goes on zooming or panning that way. The self-check logs which this web view offers. The view stops at the start on the left, and on the right when the content's end reaches the left edge, so zooming about the end of a short project never holds it on screen |
 | Drag in the loop band, the strip along the bottom of the ruler | On an end of the loop: move that end. In the middle: move the loop, keeping its length. Elsewhere: draw a new loop. On the grid unless Shift is held; any edit turns the loop on |
 | **Snap** button | Snapping to the grid on or off. The grid follows the zoom, from a 1/64 note to many bars, so a snap always lands on a line you can see |
 | Main button in the arrangement | Selects and edits clips: see [Editing clips](#editing-clips) |
@@ -135,7 +135,7 @@ The examples in `app/test/projection` are shared with the app. `07-random-edits.
 
 | Control | Keys | What it does |
 | --- | --- | --- |
-| **Play** | Space, wherever the focus is except a text field | Play or stop. Play waits until the engine has settled after an audio change; stop holds the playhead where it was heard |
+| **Play** | Space, wherever the focus is except a text field | Play or stop. Play waits until the engine has settled after an audio change; stop holds the playhead where it is shown, and the engine stops there (#187) |
 | **Loop** | L | The loop on or off. With no range yet, four bars from the bar the playhead is in. As in other DAWs, the playhead plays into the loop from before it and plays on from its end or later, and a seek goes where it is asked |
 | **Click** | | The metronome, accenting the first beat of each bar |
 | Tempo, time signature | | The project's one tempo (20 to 999) and time signature, as edits to the session |
