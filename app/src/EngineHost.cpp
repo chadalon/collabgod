@@ -449,7 +449,7 @@ namespace collabgod
 
         juce::String error;
         reopening = true;
-        exclusiveRefused = {}; // opened on purpose: worth asking a device that refused once more
+        blockSizeRefused = {}; // opened on purpose: worth asking a device that refused once more
 
         // The same setup again is not reopened by JUCE; a device that has stopped needs it.
         if (stalled)
@@ -564,7 +564,7 @@ namespace collabgod
             log ("Audio threads: " + juce::String (threads));
         }
 
-        useSafeExclusiveBlockSize();
+        useDefaultBlockSize();
         deviceChanged();
         return status();
     }
@@ -669,10 +669,10 @@ namespace collabgod
 
         if (! isLastSeen (device))
         {
-            // Another device, or this one reopened after going away: exclusive mode may try again.
+            // Another device, or this one reopened after going away: the default block size may be tried again.
             if (device == nullptr
-                || ! exclusiveRefused.startsWith (device->getTypeName() + "|" + device->getName() + "|"))
-                exclusiveRefused = {};
+                || ! blockSizeRefused.startsWith (device->getTypeName() + "|" + device->getName() + "|"))
+                blockSizeRefused = {};
 
             deviceKnown = true;
             lastDevice = device;
@@ -698,7 +698,7 @@ namespace collabgod
             openSomethingIfNone();
         }
 
-        useSafeExclusiveBlockSize();
+        useDefaultBlockSize();
         notifyIfChanged();
     }
 
@@ -833,49 +833,49 @@ namespace collabgod
         }
     }
 
-    void EngineHost::useSafeExclusiveBlockSize()
+    void EngineHost::useDefaultBlockSize()
     {
         auto& dm = getDeviceManager();
         auto* device = dm.getCurrentAudioDevice();
 
-        if (device == nullptr || ! isExclusiveModeType (device->getTypeName()))
+        if (device == nullptr)
             return;
 
-        // A block size the person chose for this device is theirs to keep.
+        // A block size the person chose for this device is theirs to keep, smaller ones included.
         const bool chosenHere = status().state == AudioState::open && chosen.bufferSize > 0;
         if (chosenHere)
             return;
 
         const auto current = device->getCurrentBufferSizeSamples();
-        const auto safe =
-            safeExclusiveBlockSize (device->getAvailableBufferSizes(), device->getCurrentSampleRate(), current);
+        const auto rate = device->getCurrentSampleRate();
+        const auto wanted = defaultBlockSize (device->getAvailableBufferSizes(), rate, current);
 
-        if (safe <= current)
+        if (wanted <= current)
             return;
 
-        // A device that lists the safe size but opens smaller anyway would be reopened on every
+        // A device that lists the size but opens smaller anyway would be reopened on every
         // change message, each reopen sending another. So a refusal is remembered, per device and
         // rate, until another device opens or the app opens one on purpose. A size the device took
-        // is not: if it reopens at its small default later, the safe size is asked for again.
-        const auto key =
-            device->getTypeName() + "|" + device->getName() + "|" + juce::String (device->getCurrentSampleRate());
-        if (key == exclusiveRefused)
+        // is not: if it reopens at its small default later, the default size is asked for again.
+        const auto key = device->getTypeName() + "|" + device->getName() + "|" + juce::String (rate);
+        if (key == blockSizeRefused)
             return;
 
         auto setup = dm.getAudioDeviceSetup();
-        setup.bufferSize = safe;
-        log ("Exclusive mode: " + juce::String (current) + " samples per block dropped out on Windows; using "
-             + juce::String (safe) + " (engine-projection finding 12)");
+        setup.bufferSize = wanted;
+        log ("No block size chosen: " + juce::String (current) + " samples is under "
+             + juce::String (juce::roundToInt (minimumDefaultBlockMs)) + " ms; using " + juce::String (wanted)
+             + " (#183, engine-projection finding 12)");
         reopening = true;
         const auto error = dm.setAudioDeviceSetup (setup, false);
         reopening = false;
 
         auto* reopened = dm.getCurrentAudioDevice();
         const bool refused =
-            error.isNotEmpty() || reopened == nullptr || reopened->getCurrentBufferSizeSamples() < safe;
-        exclusiveRefused = refused ? key : juce::String();
+            error.isNotEmpty() || reopened == nullptr || reopened->getCurrentBufferSizeSamples() < wanted;
+        blockSizeRefused = refused ? key : juce::String();
         if (refused)
-            log ("The device did not take " + juce::String (safe) + " samples ("
+            log ("The device did not take " + juce::String (wanted) + " samples ("
                  + (error.isNotEmpty()
                         ? error
                         : "it opened at "

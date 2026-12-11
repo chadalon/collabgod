@@ -24,7 +24,7 @@ namespace collabgod
         juce::String device;
         /** Samples per second; 0 for the device's own. */
         double sampleRate = 0.0;
-        /** Samples per block; 0 for the device's own (or, in exclusive mode, a safe one). */
+        /** Samples per block; 0 for the app's default, defaultBlockSize(). */
         int bufferSize = 0;
         /** CPUs Tracktion may use for audio, the audio thread included (1 means no worker
             threads); 0 for defaultAudioThreads(). */
@@ -53,14 +53,22 @@ namespace collabgod
     */
     int defaultAudioThreads (int numCpus);
 
-    /** Whether a device type opens devices in exclusive mode, which on Chad's Windows machine
-        dropped out constantly at its default block size (engine-projection finding 12). */
-    bool isExclusiveModeType (const juce::String& type);
+    /** The shortest block the app opens a device at when nobody chose a block size (#183). */
+    constexpr double minimumDefaultBlockMs = 10.0;
 
-    /** The block size to use in exclusive mode when nobody chose one: the smallest the device
-        offers that is at least 10 ms long, the length shared mode used without a problem
-        (441 samples at 44.1 kHz). Falls back to the largest it offers, or `current`. */
-    int safeExclusiveBlockSize (const juce::Array<int>& available, double sampleRate, int current);
+    /**
+        The block size to use when nobody chose one: `current` (the driver's default, as the
+        device opened) if it is at least minimumDefaultBlockMs long, otherwise the smallest the
+        device offers that is (512 samples at 44.1 or 48 kHz from a driver that offers powers of
+        two, 441 or 480 from one that offers every size). If it offers none that long, the
+        largest it offers, if that is larger than `current`.
+
+        Smaller blocks made late callbacks under load: exclusive mode on Windows dropped out
+        constantly at its default (engine-projection finding 12), and ASIO at 256 samples had
+        about ten a phase of --edit-check with busy CPUs where 512 had none (#178). While the app
+        only plays back, a longer block costs only a few milliseconds before a change is heard.
+    */
+    int defaultBlockSize (const juce::Array<int>& available, double sampleRate, int current);
 
     /**
         The app's own settings file, `settings.xml` in a folder of its own (the app's data

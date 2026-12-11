@@ -89,7 +89,7 @@ export const AudioChoice = t.object(
     device: t.string('An output device of that type; empty for its default device'),
     sampleRate: t.number("Samples per second; 0 for the device's own"),
     bufferSize: t.integer(
-      "Samples per block; 0 for the device's own (in exclusive mode, the smallest of at least 10 ms)",
+      "Samples per block; 0 for the app's default: the smallest the device offers of at least 10 ms, or the device's own if that is longer",
     ),
     audioThreads: t.integer(
       "CPUs the engine may use for audio, the audio thread included; 0 for the app's default (one, until #113)",

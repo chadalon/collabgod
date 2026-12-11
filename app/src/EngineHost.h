@@ -70,8 +70,9 @@ namespace collabgod
         - Remembers what the person chose in the settings file, and opens it at start.
         - When the chosen device goes away it falls back to another output, keeps the choice,
           and opens the chosen device again when it comes back.
-        - Exclusive mode on Windows is never the default, and opens at a block size of at
-          least 10 ms unless one was chosen (engine-projection finding 12).
+        - Exclusive mode on Windows is never the default.
+        - Every device opens at a block of at least 10 ms unless a block size was chosen
+          (defaultBlockSize, #183; engine-projection finding 12).
         - The number of audio threads is its setting (engine-projection findings 5 and 13).
         - Counts late audio callbacks itself (engine-projection finding 13), and logs how late.
         - Marks every audio callback as the audio thread for the real-time rule check, and logs
@@ -149,9 +150,6 @@ namespace collabgod
         juce::AudioDeviceManager& getDeviceManager();
         SettingsFile& getSettings() { return settings; }
 
-        /** The block size it uses in exclusive mode when none was chosen. See AudioSettings.h. */
-        static constexpr double exclusiveMinimumBlockMs = 10.0;
-
         /** Whether Tracktion has applied its first MIDI device list, which stops a playing
             transport (#101, #192). Settling waits for it. */
         bool firstMidiListApplied() const { return firstScanDone; }
@@ -190,7 +188,8 @@ namespace collabgod
         void reopenChosenIfBack();
         void openSomethingIfNone();
         bool opensOnItsOwn (const AudioChoice&);
-        void useSafeExclusiveBlockSize();
+        /** Reopens a device at defaultBlockSize when no block size was chosen for it (#183). */
+        void useDefaultBlockSize();
         void startSettling();
         /** Notices Tracktion's first MIDI device list, which can stop a playing transport (#192). */
         void seeFirstMidiList (double now);
@@ -226,8 +225,8 @@ namespace collabgod
         juce::String lastReconnectAttempt, lastFallbackAttempt;
         bool reopening = false;
 
-        // The device and rate (type|name|rate) that refused exclusive mode's safe block size.
-        juce::String exclusiveRefused;
+        // The device and rate (type|name|rate) that refused the default block size.
+        juce::String blockSizeRefused;
         // The chosen device is listed but would not open: the list will not say when it can,
         // so it is tried again every retryListedMs.
         bool chosenWontOpen = false;
