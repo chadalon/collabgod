@@ -238,6 +238,7 @@ export class Shell {
     this.transport = new Transport({
       push: (command) => this.queue.pushCommand(command),
       request: () => this.queue.request(),
+      probe: () => this.probes.next(performance.now()),
     });
     this.queue.addProducer(() => this.transport.produce());
     this.bar = options.transportBar;
@@ -525,17 +526,22 @@ export class Shell {
   private drawTransport(frame: Parameters<FrameFeed['receive']>[0] | undefined): void {
     const state = frame?.transport ?? idleTransport;
     const hostNow = this.feed.hostTimeNowMs(performance.now()) ?? frame?.hostTimeMs ?? 0;
+    // The first frame at a new tempo: the clock's seconds change with it, the music does not.
+    const retimed = frame === undefined ? undefined : this.transport.frameSeen(frame.lastProbe);
+    if (retimed !== undefined) this.clock.retime(retimed);
     const seconds = this.clock.position(state, frame?.hostTimeMs ?? 0, hostNow);
     this.transport.observe(seconds);
     const view = this.project.view;
     const loop = this.transport.loopRange;
     if (this.timeline !== undefined && !this.benchmarkOnScreen) {
-      this.timeline.setPlayhead(this.transport.ticks(seconds));
+      this.timeline.setPlayhead(this.transport.frameTicks(seconds));
       this.timeline.setLoop(loop === undefined ? undefined : { ...loop, on: this.transport.isLooping });
     }
     const bar = this.bar;
     if (bar === undefined) return;
-    const text = formatPosition(seconds, view.timeline) + (state.waiting ? ' · waiting for the audio output' : '');
+    const text =
+      formatPosition(seconds, { ...view.timeline, tempo: this.transport.framesTempo }) +
+      (state.waiting ? ' · waiting for the audio output' : '');
     if (text !== this.shownPosition) {
       this.shownPosition = text;
       bar.position.textContent = text;

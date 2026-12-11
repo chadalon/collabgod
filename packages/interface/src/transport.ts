@@ -53,6 +53,11 @@ export interface TransportLink {
   push(command: Command): void;
   /** Asks for a batch to go on the next frame; `produce` is called as it goes. */
   request(): void;
+  /**
+   * A new probe id, for a probe command: the first frame made after the app carried it out
+   * says so in its `lastProbe`. Without it, a tempo change is taken as heard at once.
+   */
+  probe?(): number;
 }
 
 /** How many bars a loop turned on with no range of its own covers, from the bar the playhead is in. */
@@ -68,6 +73,14 @@ export class Transport {
   private timeline: TimelineValues = { tempo: DEFAULT_TEMPO, timeSignature: DEFAULT_TIME_SIGNATURE };
   /** Where the playhead is, in ticks, as far as the page knows: set by a seek, read from frames. */
   private playheadTick = 0;
+  /**
+   * The tempo frames' positions are in. A tempo change reaches the engine with the next
+   * batch, so the frames before it are still at the old tempo: read at the new one, the
+   * playhead would jump and come back (#187). The batch ends with a probe, and the first
+   * frame that carries it is at the new tempo.
+   */
+  private frameTempo = DEFAULT_TEMPO;
+  private pendingTempo: { readonly tempo: number; readonly probe: number } | undefined;
 
   constructor(private readonly link: TransportLink) {}
 
@@ -175,6 +188,8 @@ export class Transport {
   reset(timeline: TimelineValues): void {
     this.timeline = timeline;
     this.sentTempo = timeline.tempo;
+    this.frameTempo = timeline.tempo;
+    this.pendingTempo = undefined;
     this.wantPlaying = false;
     this.looping = false;
     this.loop = undefined;
@@ -186,7 +201,31 @@ export class Transport {
 
   /** The playhead as the latest frame shows it, in seconds, so a tempo change keeps its place. */
   observe(positionSeconds: number): void {
-    this.playheadTick = secondsToTicks(positionSeconds, this.sentTempo);
+    this.playheadTick = this.frameTicks(positionSeconds);
+  }
+
+  /**
+   * A frame is being drawn whose `lastProbe` is this. If it is the first made at a new
+   * tempo, returns how much its seconds are to the last frame's for the same place in the
+   * music (the old tempo over the new), for the playhead clock; otherwise undefined.
+   */
+  frameSeen(lastProbe: number): number | undefined {
+    const pending = this.pendingTempo;
+    if (pending === undefined || lastProbe < pending.probe) return undefined;
+    const ratio = this.frameTempo / pending.tempo;
+    this.frameTempo = pending.tempo;
+    this.pendingTempo = undefined;
+    return ratio;
+  }
+
+  /** A frame's position, in seconds at the tempo it was made at, in ticks. */
+  frameTicks(seconds: number): number {
+    return secondsToTicks(seconds, this.frameTempo);
+  }
+
+  /** The tempo frames are read at now. */
+  get framesTempo(): number {
+    return this.frameTempo;
   }
 
   /** Where the playhead is, in ticks, as far as the page knows. */
@@ -203,6 +242,14 @@ export class Transport {
     this.sentTempo = this.timeline.tempo;
     this.link.push({ type: 'transportSeek', args: { position: this.seconds(this.playheadTick) } });
     this.link.push(this.loopCommand());
+    const probe = this.link.probe?.();
+    if (probe === undefined) {
+      this.frameTempo = this.sentTempo;
+      this.pendingTempo = undefined;
+    } else {
+      this.link.push({ type: 'probe', args: { id: probe } });
+      this.pendingTempo = { tempo: this.sentTempo, probe };
+    }
   }
 
   /**
@@ -265,6 +312,14 @@ export class PlayheadClock {
   /** Play was pressed: frames move the playhead again, stopped or not. */
   release(): void {
     this.heldAtMs = undefined;
+  }
+
+  /**
+   * The first frame at a new tempo: the same place in the music is `ratio` times as many
+   * seconds, so what is shown is scaled to match and the new frame is no jump (#187).
+   */
+  retime(ratio: number): void {
+    if (this.shown !== undefined && ratio > 0 && Number.isFinite(ratio)) this.shown *= ratio;
   }
 
   /**

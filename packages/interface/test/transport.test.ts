@@ -5,7 +5,7 @@
 // an operation: the transport never touches the session.
 
 import type { Command } from '@collabgod/bridge';
-import { Session } from '@collabgod/session';
+import { Session, secondsToTicks } from '@collabgod/session';
 import { describe, expect, it } from 'vitest';
 import { EngineProjector } from '../src/engine/projector';
 import {
@@ -117,6 +117,31 @@ describe('Transport', () => {
     ]);
     t.produce();
     expect(sent).toHaveLength(2);
+  });
+
+  it('reads frames at the tempo they were made at until the frame with the new tempo comes (#187)', () => {
+    const sent: Command[] = [];
+    let probes = 40;
+    const t = new Transport({ push: (c) => sent.push(c), request: () => undefined, probe: () => ++probes });
+    t.reset(at120);
+    t.observe(3); // Bar 2, beat 3, at 120.
+    sent.length = 0;
+
+    t.setTimeline({ ...at120, tempo: 60 });
+    t.produce();
+    // The playhead's new place, then a probe: the first frame that carries it is at 60.
+    expect(sent).toEqual([
+      { type: 'transportSeek', args: { position: 6 } },
+      { type: 'transportLoop', args: { looping: false, start: 0, end: 16 } },
+      { type: 'probe', args: { id: 41 } },
+    ]);
+    // A frame from before the batch: 3.1 s at 120 is still bar 2, beat 3 and a bit.
+    expect(t.frameSeen(40)).toBeUndefined();
+    expect(t.frameTicks(3.1)).toBeCloseTo(secondsToTicks(3.1, 120), 9);
+    // The frame with the probe: from here, seconds are at 60, twice as many for the same place.
+    expect(t.frameSeen(41)).toBe(2);
+    expect(t.frameTicks(6.2)).toBeCloseTo(secondsToTicks(6.2, 60), 9);
+    expect(t.frameSeen(42)).toBeUndefined();
   });
 
   it('asks for no batch when only the time signature changes', () => {
@@ -291,6 +316,14 @@ describe('PlayheadClock', () => {
     clock.hold();
     expect(clock.position(playing(1), 0, 900)).toBeCloseTo(1.2, 9);
     expect(clock.position(playing(2.5), 1300, 1300)).toBe(2.5);
+  });
+
+  it('changes its seconds by a tempo change, so the playhead stays where it is in the music (#187)', () => {
+    const clock = new PlayheadClock();
+    clock.position(playing(3), 0, 0);
+    // 120 to 60: what was 3.1 s is 6.2 s, and the new frame, at 6.2, is no jump.
+    clock.retime(2);
+    expect(clock.position(playing(6.2), 100, 100)).toBeCloseTo(6.2, 9);
   });
 
   it('lets a playhead already past the loop play on', () => {
