@@ -65,9 +65,10 @@ export function audioForm(devices: AudioDevices): AudioForm {
     { value: 0, label: "Device's own" },
     ...status.sampleRates.map((r) => ({ value: r, label: `${r} Hz` })),
   ];
-  // The app's default block, not the device's: 10 ms or more, or the device's own if longer (#183).
+  // The app's default block, not the device's: 10 ms or more where the device offers it, or the
+  // device's own if longer (#183). Some drivers offer only shorter sizes, hence "where possible".
   const bufferSizes: Option<number>[] = [
-    { value: 0, label: 'Default (10 ms or more)' },
+    { value: 0, label: 'Default (10 ms where possible)' },
     ...status.bufferSizes.map((b) => ({ value: b, label: `${b} samples${blockMs(b, rate)}` })),
   ];
 

@@ -457,6 +457,30 @@ namespace collabgod
                                                     + juce::String (s.bufferSize));
             }
             {
+                // A size chosen for one device is not carried over to the fallback, which gets the
+                // default; the chosen device gets its chosen size back when it returns.
+                TempFolder other;
+                Fixture f (other.folder, SimulatedAudioDeviceType::Clock::manual, type, 64);
+                f.host->choose ({ type, "Simulated Output 2", 44100.0, 128, 0 });
+                f.type->unplug ("Simulated Output 2");
+                r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::fallback; }),
+                          "with the chosen device unplugged, it falls back");
+                // JUCE moves to another output on its own; the app sees it when the change message arrives.
+                pumpFor (200);
+                auto s = f.host->status();
+                const auto tenMs = static_cast<int> (std::ceil (s.sampleRate * minimumDefaultBlockMs / 1000.0));
+                r.expect (s.device == "Simulated Output 1" && s.sampleRate > 0.0 && s.bufferSize >= tenMs,
+                          "the fallback opens at the default of 10 ms or more, not the 128 chosen for the other: "
+                              + s.device + " " + juce::String (s.bufferSize) + " at " + juce::String (s.sampleRate));
+
+                f.type->plugIn ("Simulated Output 2");
+                r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::open; }),
+                          "the chosen device comes back");
+                s = f.host->status();
+                r.expect (s.device == "Simulated Output 2" && s.bufferSize == 128,
+                          "at its chosen size: " + s.device + " " + juce::String (s.bufferSize));
+            }
+            {
                 TempFolder other;
                 Fixture f (other.folder, SimulatedAudioDeviceType::Clock::manual, "Simulated (Exclusive Mode)", 64);
                 auto s = f.host->status();

@@ -37,7 +37,7 @@ describe('audioForm', () => {
     expect(form.sampleRates[0]).toEqual({ value: 0, label: "Device's own" });
     expect(form.sampleRates.map((r) => r.value)).toEqual([0, 44100, 48000, 88200, 96000]);
     expect(form.bufferSizes).toEqual([
-      { value: 0, label: 'Default (10 ms or more)' },
+      { value: 0, label: 'Default (10 ms where possible)' },
       { value: 441, label: '441 samples (10.0 ms)' },
     ]);
     expect(form.sampleRate).toBe(0);
