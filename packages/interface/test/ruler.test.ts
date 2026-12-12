@@ -13,6 +13,7 @@ import {
   draggedLoop,
   LOOP_BAND_HEIGHT,
   loopGrab,
+  PLAYHEAD_GRAB_PX,
   type RulerContext,
   type RulerEffect,
   RulerGesture,
@@ -159,6 +160,43 @@ describe('the ruler', () => {
     expect(rulerZoomFactor(-ZOOM_DEAD_ZONE_PX)).toBe(1);
     expect(rulerZoomFactor(ZOOM_DEAD_ZONE_PX + 100)).toBeCloseTo(Math.E, 9);
     expect(rulerZoomFactor(-ZOOM_DEAD_ZONE_PX - 100)).toBeCloseTo(1 / Math.E, 9);
+  });
+});
+
+describe('the playhead on the ruler', () => {
+  // The playhead at tick 2,000: 200 px in.
+  const withPlayhead = context({ playhead: 2000 });
+
+  it('is taken hold of by a press on it or a few pixels either side, and nowhere else', () => {
+    expect(RulerGesture.begin(withPlayhead, at(200, RULER))?.kind).toBe('playhead');
+    expect(RulerGesture.begin(withPlayhead, at(200 + PLAYHEAD_GRAB_PX, RULER))?.kind).toBe('playhead');
+    expect(RulerGesture.begin(withPlayhead, at(200 - PLAYHEAD_GRAB_PX, RULER))?.kind).toBe('playhead');
+    expect(RulerGesture.begin(withPlayhead, at(200 + PLAYHEAD_GRAB_PX + 1, RULER))?.kind).toBe('ruler');
+    // The loop band is the loop's, even under the playhead.
+    expect(RulerGesture.begin(withPlayhead, at(200, BAND))?.kind).toBe('loopBand');
+    expect(RulerGesture.hover(withPlayhead, at(202, RULER))).toBe('ew-resize');
+    expect(RulerGesture.hover(withPlayhead, at(300, RULER))).toBe('pointer');
+  });
+
+  it('moves with the pointer on the grid, sending each new place once, and never zooms', () => {
+    const g = RulerGesture.begin(withPlayhead, at(200, RULER))!;
+    // Up and to the right: still the playhead, never the view.
+    expect(g.move(at(290, RULER - 40))).toEqual({ type: 'seek', tick: 2880 });
+    expect(g.move(at(291, RULER - 60))).toBeUndefined();
+    // Still nearest the same grid line.
+    expect(g.move(at(300, RULER))).toBeUndefined();
+    expect(g.move(at(340, RULER))).toEqual({ type: 'seek', tick: 3840 });
+    // Shift: between grid lines.
+    expect(g.move(at(345, RULER, true))).toEqual({ type: 'seek', tick: 3450 });
+    // Never before the start.
+    expect(g.move(at(0, RULER))).toEqual({ type: 'seek', tick: 0 });
+    // Where it already is when the button comes up: nothing more.
+    expect(g.end(at(0, RULER))).toBeUndefined();
+  });
+
+  it('is put where it was pressed by a click on it, as a click anywhere on the ruler does', () => {
+    const g = RulerGesture.begin(withPlayhead, at(203, RULER))!;
+    expect(g.end(at(203, RULER))).toEqual({ type: 'seek', tick: 1920 });
   });
 });
 

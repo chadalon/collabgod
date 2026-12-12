@@ -13,6 +13,8 @@
 //   drag follows the mouse's own movement with no edge (`DragPointer`). Where it does not,
 //   the drag follows the pointer, and the mouse's movement where the pointer is stopped at
 //   the edge of the screen, if the web view reports it there.
+//   A press within `PLAYHEAD_GRAB_PX` of the playhead takes hold of it instead: dragging
+//   moves the playhead with the pointer, playing or not, seeking as it goes.
 // - The loop band, along the bottom of the ruler. Drag an end of the loop to move that end,
 //   or anywhere else in the band to draw a new loop, over the old one too; Alt-drag the
 //   middle to slide the whole loop. A click on the loop turns it on or off. Everything
@@ -26,6 +28,8 @@ export const LOOP_BAND_HEIGHT = 8;
 export const DRAG_THRESHOLD_PX = 4;
 /** How near an end of the loop, in pixels, grabs that end. */
 export const EDGE_GRAB_PX = 5;
+/** How near the playhead, in pixels, a press on the ruler takes hold of it. */
+export const PLAYHEAD_GRAB_PX = 5;
 /** A drag of this many pixels down, past the dead zone, zooms in by a factor of e; up zooms out. */
 export const ZOOM_PX_PER_E = 100;
 /** How far up or down a drag on the ruler goes before it zooms, so a sideways pan does not. */
@@ -109,9 +113,20 @@ export function grabbedView(from: Camera, startX: number, x: number, dy: number,
 }
 
 /** The pointer's look over the ruler, so each part says what a drag there does. */
-export function rulerCursor(part: 'ruler' | 'loopBand' | undefined, grab: LoopGrab | undefined): string {
+export function rulerCursor(part: RulerPart | undefined, grab: LoopGrab | undefined): string {
   if (part === 'loopBand') return grab === 'start' || grab === 'end' ? 'ew-resize' : grab === 'move' ? 'grab' : 'text';
+  if (part === 'playhead') return 'ew-resize';
   return part === 'ruler' ? 'pointer' : '';
+}
+
+/** What a press on the ruler takes hold of: the ruler, the playhead on it, or the loop band. */
+export type RulerPart = 'ruler' | 'playhead' | 'loopBand';
+
+/** What a press at `p` takes hold of, or undefined off the ruler. */
+function partAt(context: RulerContext, p: RulerPointer): RulerPart | undefined {
+  const part = rulerPart(p.y, context.rulerHeight);
+  if (part !== 'ruler' || context.playhead === undefined) return part;
+  return Math.abs(p.x - tickToX(context.camera, context.playhead)) <= PLAYHEAD_GRAB_PX ? 'playhead' : 'ruler';
 }
 
 /** Where the pointer is: `x` from the arrangement's left edge, `y` from the canvas's top. */
@@ -137,6 +152,8 @@ export interface RulerContext {
   readonly loop: { readonly start: number; readonly end: number } | undefined;
   /** Whether a loop can be edited here at all. */
   readonly canLoop: boolean;
+  /** Where the playhead is drawn, in ticks, for a press on it to take hold of it. */
+  readonly playhead?: number;
 }
 
 /** What the timeline does with a gesture's move or end. */
@@ -149,16 +166,19 @@ export type RulerEffect =
 /**
  * One press on the ruler, from the button going down to its coming up. A press on the
  * ruler is a click (a seek, sent when the button comes up, so a drag never seeks) until
- * it moves `DRAG_THRESHOLD_PX`, and then zooms and pans for the rest of it. A press in
- * the loop band edits the loop as it moves, sending each new range once.
+ * it moves `DRAG_THRESHOLD_PX`, and then zooms and pans for the rest of it. A press on the
+ * playhead moves it with the pointer, sending each new place once. A press in the loop
+ * band edits the loop as it moves, sending each new range once.
  */
 export class RulerGesture {
   private moved = false;
   private sent: { start: number; end: number } | undefined;
+  /** The playhead's last place sent, while dragging it. */
+  private sentTick: number | undefined;
 
   private constructor(
     private readonly context: RulerContext,
-    private readonly part: 'ruler' | 'loopBand',
+    private readonly part: RulerPart,
     private readonly start: RulerPointer,
     private readonly grab: LoopGrab,
     /** Pressed on the loop: a click turns it on or off. */
@@ -169,7 +189,7 @@ export class RulerGesture {
 
   /** The gesture a press at `p` begins, or undefined if it is not on the ruler. */
   static begin(context: RulerContext, p: RulerPointer): RulerGesture | undefined {
-    const part = rulerPart(p.y, context.rulerHeight);
+    const part = partAt(context, p);
     if (part === undefined || p.x < 0 || p.x > context.bounds.width) return undefined;
     if (part === 'loopBand' && !context.canLoop) return undefined;
     const loop = loopPixels(context.camera, context.loop);
@@ -179,7 +199,7 @@ export class RulerGesture {
 
   /** What a press at `p` would take hold of, for the pointer's look before any press. */
   static hover(context: RulerContext, p: RulerPointer): string {
-    const part = p.x < 0 ? undefined : rulerPart(p.y, context.rulerHeight);
+    const part = p.x < 0 ? undefined : partAt(context, p);
     if (part === 'loopBand' && !context.canLoop) return '';
     return rulerCursor(
       part,
@@ -187,7 +207,7 @@ export class RulerGesture {
     );
   }
 
-  get kind(): 'ruler' | 'loopBand' {
+  get kind(): RulerPart {
     return this.part;
   }
 
@@ -197,6 +217,10 @@ export class RulerGesture {
   }
 
   move(p: RulerPointer): RulerEffect | undefined {
+    if (this.part === 'playhead') {
+      this.moved ||= p.x !== this.start.x;
+      return this.moved ? this.seekTo(p) : undefined;
+    }
     if (this.part === 'loopBand') {
       // A drag from a few pixels on, so a click on the loop is a click, not a loop drawn.
       this.moved ||= Math.abs(p.x - this.start.x) >= DRAG_THRESHOLD_PX;
@@ -211,6 +235,8 @@ export class RulerGesture {
 
   /** The button came up at `p`. */
   end(p: RulerPointer): RulerEffect | undefined {
+    // A click on the playhead puts it where it was pressed, as a click elsewhere does.
+    if (this.part === 'playhead') return this.seekTo(this.moved ? p : this.start);
     if (this.part === 'loopBand') {
       this.moved ||= Math.abs(p.x - this.start.x) >= DRAG_THRESHOLD_PX;
       if (this.moved) return this.loopTo(p);
@@ -219,6 +245,15 @@ export class RulerGesture {
     if (this.moved) return undefined;
     const tick = xToTick(this.context.camera, this.start.x);
     return { type: 'seek', tick: Math.max(0, this.context.snap(tick, this.context.snapping && !p.shift)) };
+  }
+
+  /** The playhead under the pointer, on the grid unless Shift is held; nothing if it is there already. */
+  private seekTo(p: RulerPointer): RulerEffect | undefined {
+    const { camera, snapping } = this.context;
+    const tick = Math.max(0, this.context.snap(xToTick(camera, p.x), snapping && !p.shift));
+    if (tick === this.sentTick) return undefined;
+    this.sentTick = tick;
+    return { type: 'seek', tick };
   }
 
   private loopTo(p: RulerPointer): RulerEffect | undefined {

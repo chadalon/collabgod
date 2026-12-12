@@ -17,7 +17,8 @@
 //   click on the ruler           move the playhead there (seek)
 //   drag on the ruler            holds the moment pressed under the pointer: sideways pans,
 //                                up or down zooms time about it, both at once; the pointer
-//                                is locked while it drags, or held at the screen's edge goes on
+//                                is locked while it drags where the web view lets it
+//   drag the playhead on the ruler   moves it with the pointer, seeking as it goes
 //   drag in the loop band        an end resizes the loop, Alt on the middle moves it,
 //                                anywhere else draws a new one, over the old one too
 //   click on the loop            turns it on or off
@@ -586,6 +587,7 @@ export class Timeline implements Painter {
       snapping: this.snapping,
       loop: this.loop,
       canLoop: this.options.onLoop !== undefined,
+      playhead: this.playheadTick,
     };
   }
 
