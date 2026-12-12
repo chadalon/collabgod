@@ -150,12 +150,13 @@ jobs:
             echo "Nothing the app's C++ build uses changed, so it is skipped."
             echo "app=false" >> "$GITHUB_OUTPUT"
           fi
-          # The app with GCC: only when a JUCE or Tracktion Engine pin moves (#177). Every
-          # other change is covered by clang 15, and the weekly run catches a new Ubuntu GCC.
-          if grep -qE '^cmake/Dependencies\.cmake$' "$RUNNER_TEMP/changed.txt"; then
+          # The app with GCC: only when the engine code GCC compiles changes, a JUCE or
+          # Tracktion Engine pin or a patch to either (#177). Every other change is covered by
+          # clang 15, and the weekly run catches a new Ubuntu GCC.
+          if grep -qE '^cmake/(Dependencies|TracktionPatches|JucePatches)\.cmake$' "$RUNNER_TEMP/changed.txt"; then
             echo "gcc=true" >> "$GITHUB_OUTPUT"
           else
-            echo "No engine pin moved, so the GCC build is skipped."
+            echo "No engine pin or patch changed, so the GCC build is skipped."
             echo "gcc=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -463,17 +464,19 @@ jobs:
   # session. It passes since #176, but app_realtime matches the engine's known real-time
   # breaks by the first named frame of each stack, and GCC inlines differently from clang:
   # four entries in knownEngineBreaks (app/src/RealtimeTests.cpp) are there only for GCC.
-  # Those frames move when Tracktion Engine or JUCE moves, or when Ubuntu's GCC does. A
-  # change to the app's own code is covered by clang 15 above, since the rule a piece of
-  # code breaks does not depend on the compiler. So this runs only when
-  # cmake/Dependencies.cmake changes, on the weekly run and when CI is started by hand,
-  # never on other pushes (#168). If a change to the app's code ever passes with clang and
-  # fails with GCC for another reason than frame names, that is the evidence to widen it.
+  # Those frames move when Tracktion Engine or JUCE moves, by a new pin or a patch, or when
+  # Ubuntu's GCC does. A change to the app's own code is covered by clang 15 above, since
+  # the rule a piece of code breaks does not depend on the compiler. So this runs only when
+  # cmake/Dependencies.cmake, cmake/TracktionPatches.cmake or cmake/JucePatches.cmake
+  # changes, on the weekly run and when CI is started by hand, never on other pushes
+  # (#168). If a change to the app's code ever passes with clang and fails with GCC for
+  # another reason than frame names, that is the evidence to widen it.
   #
   # The same container and packages as app-clang-15, with g++ for clang. It restores
   # app-clang-15's downloaded sources, which no compiler changes, and never saves them;
   # its compiler cache is its own, saved by runs on main like the others. It runs rarely,
-  # so expect it cold: a pin change misses both caches anyway.
+  # so expect it cold: a pin change misses both caches anyway. If it fails after a pin or
+  # patch moves, see "When it fails" in docs/realtime.md.
   app-gcc:
     name: App with GCC (Ubuntu's default compiler)
     needs: changes
@@ -560,7 +563,7 @@ jobs:
             echo '```'
             echo ""
             echo '```'
-            grep -h -E 'Shaders:|Self-check from the page|FAIL' build/Testing/Temporary/LastTest*.log 2>/dev/null | tee /dev/stderr || echo "(no ctest log)"
+            grep -h -E 'Shaders:|Pointer lock:|Self-check from the page|FAIL' build/Testing/Temporary/LastTest*.log 2>/dev/null | tee /dev/stderr || echo "(no ctest log)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
