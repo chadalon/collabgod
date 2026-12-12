@@ -1598,19 +1598,19 @@ namespace collabgod
                     + hash + R"(","file":)" + fileJson (file) + R"(}}])");
             };
 
-            // A Debug build asserts when a manager is given two formats of one name.
-            auto& managers = f.host->getEngine().getAudioFileFormatManager();
-            for (auto* manager : { &managers.readFormatManager, &managers.memoryMappedFormatManager })
-            {
-                juce::StringArray names;
-                for (const auto* format : *manager)
-                    names.add (format->getFormatName());
-                const auto count = names.size();
-                names.removeDuplicates (false);
-                r.expect (names.size() == count && names.contains ("AIFF-C file"),
-                          "the engine's formats include .aifc, each with a name of its own: "
-                              + names.joinIntoString (", "));
-            }
+            // Read as AIFF, through JUCE's own format (cmake/JucePatches.cmake), so that Tracktion
+            // maps the file as it does a WAV or AIFF one. A format it does not know as uncompressed
+            // would have the file decoded whole into memory first, and silent until it was.
+            const auto info = te::AudioFile (f.host->getEngine(), aifc).getInfo();
+            r.expect (dynamic_cast<juce::AiffAudioFormat*> (info.format) != nullptr && ! info.needsCachedProxy,
+                      "the engine reads it with JUCE's AIFF format, as a file it need not decode first: "
+                          + (info.format != nullptr ? info.format->getFormatName() : juce::String ("no format")));
+            juce::AudioFormat* mappedBy = nullptr;
+            const std::unique_ptr<juce::MemoryMappedAudioFormatReader> mapped {
+                te::AudioFileUtils::createMemoryMappedReader (f.host->getEngine(), aifc, mappedBy)
+            };
+            r.expect (mapped != nullptr && dynamic_cast<juce::AiffAudioFormat*> (mappedBy) != nullptr,
+                      "and can map it into memory");
 
             f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
             r.expect (static_cast<bool> (f.batch (clipOf (aifc))["ok"]), "a clip of a .aifc file is added");

@@ -90,3 +90,22 @@ collabgod_patch_source("${_juce_gui_extra}/native/juce_WebBrowserComponent_windo
                                                      }
 "
     "add the paths of File objects the page posts to WebView2 (#32)")
+
+set(_juce_formats "${juce_SOURCE_DIR}/modules/juce_audio_formats")
+
+# 3. Let JUCE's AIFF format claim files named .aifc (#196).
+#
+#    JUCE chooses a format for a file by its extension, and its AIFF format knows only .aiff and
+#    .aif, though its reader reads AIFF-C (NONE, twos, sowt and fl32) by the header. A file named
+#    .aifc was refused by the app and not played by the engine, which both use this format. A
+#    format of the app's own for .aifc was tried on #213 and is worse: a format manager asserts in
+#    a Debug build on two formats of one name, and a format that is not a juce::AiffAudioFormat
+#    is one Tracktion counts as compressed, decoding the whole file into memory instead of mapping
+#    it. With this patch every manager, the app's and Tracktion's, reads .aifc with JUCE's AIFF
+#    reader, ahead of Core Audio on macOS, and the file dialog offers it. --sample-test and
+#    --projection-test fail without it.
+#    Upstream: to be reported (#182).
+collabgod_patch_source("${_juce_formats}/codecs/juce_AiffAudioFormat.cpp"
+    "AiffAudioFormat::AiffAudioFormat()  : AudioFormat (aiffFormatName, \".aiff .aif\") {}"
+    "AiffAudioFormat::AiffAudioFormat()  : AudioFormat (aiffFormatName, \".aiff .aif .aifc\") {} // CollabGod patch (cmake/JucePatches.cmake): .aifc"
+    "let JUCE's AIFF format claim files named .aifc (#196)")

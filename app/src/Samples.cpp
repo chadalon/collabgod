@@ -9,8 +9,6 @@
 
 #include "Samples.h"
 
-#include "AudioFormats.h"
-
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -675,7 +673,7 @@ namespace collabgod
     {
         auto current = std::make_shared<std::unique_ptr<juce::FileChooser>>();
         juce::AudioFormatManager formats;
-        registerSampleFormats (formats);
+        formats.registerBasicFormats();
         const auto wildcard = formats.getWildcardForAllFormats();
         return [current, wildcard] (const bridge::AudioFilesDialog& dialog,
                                     const std::function<void (bridge::AudioFiles)>& answer)
@@ -720,7 +718,7 @@ namespace collabgod
           background (std::move (b)),
           dialogs (std::move (d))
     {
-        registerSampleFormats (*formatManager);
+        formatManager->registerBasicFormats();
     }
 
     SampleHost::~SampleHost()

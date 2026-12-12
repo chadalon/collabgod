@@ -6,7 +6,7 @@
 // The files in app/test/samples are small WAV, AIFF and AIFF-C files of the same tone in
 // different containers, bit depths and byte orders: one with a metadata chunk, one with a chunk
 // of odd size, one WAVE_FORMAT_EXTENSIBLE, one AIFF-C of floats named .aif, one AIFF-C named .aifc
-// (#196: JUCE chooses a format by the extension, so the app registers that one itself), one AIFF
+// (#196: JUCE chooses a format by the extension, and cmake/JucePatches.cmake adds .aifc), one AIFF
 // whose sound data starts at an offset, one cut short in the middle of a sample, and one that is
 // not audio. They were written with the sample-index spike's writers
 // (spikes/sample-index/src/writers.ts); tone-16-sowt.aif and tone-16.aifc also end their COMM
@@ -15,7 +15,6 @@
 // (ADR-0008); the app must give the same, so a sample hashed here has the identity the spike's
 // rules were measured with, and the same audio in two containers shares an audio hash.
 
-#include "AudioFormats.h"
 #include "BridgeHost.h"
 #include "Samples.h"
 
@@ -112,14 +111,11 @@ namespace collabgod
             results.expect (names.size() == count,
                             "every format the app registers has a name of its own: " + names.joinIntoString (", "));
 
-            // The .aifc format claims a file by its extension alone, whatever its type code on macOS.
-            AifcAudioFormat aifc;
-            results.expect (aifc.canHandleFile (examples.getChildFile ("tone-16.aifc"))
-                                && aifc.canHandleFile (examples.getChildFile ("TONE.AIFC"))
-                                && ! aifc.canHandleFile (examples.getChildFile ("tone-16.aiff"))
-                                && ! aifc.canHandleFile (examples.getChildFile ("tone-16-sowt.aif"))
-                                && ! aifc.canHandleFile (examples.getChildFile ("tone-16.wav")),
-                            "the .aifc format claims .aifc files, and no others");
+            // JUCE's own AIFF format claims .aifc, through the patch in cmake/JucePatches.cmake (#196).
+            const auto* aiff = formats.findFormatForFileExtension (".aifc");
+            results.expect (dynamic_cast<const juce::AiffAudioFormat*> (aiff) != nullptr
+                                && formats.findFormatForFileExtension (".AIFC") == aiff,
+                            "JUCE's AIFF format claims .aifc files: is the JUCE patch applied?");
 
             results.expect (canonicalDescriptor (PcmLayout { false, 16, 2, 44100.0 })
                                     == "collabgod-pcm-v1 int 16 2 44100\n"
@@ -287,7 +283,7 @@ namespace collabgod
     {
         Results results;
         juce::AudioFormatManager formats;
-        registerSampleFormats (formats);
+        formats.registerBasicFormats();
 
         hashesMatchTheSpike (results, formats);
         peaks (results, formats);
