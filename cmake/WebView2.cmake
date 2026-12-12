@@ -12,7 +12,10 @@
 # To use a package you already have, configure with
 #   -DJUCE_WEBVIEW2_PACKAGE_LOCATION=<folder containing Microsoft.Web.WebView2.*>
 # It stays in the cache; configure with -U JUCE_WEBVIEW2_PACKAGE_LOCATION to go back
-# to the download.
+# to the download. With your own location, JUCE's find result, WebView2_root_dir, can be
+# set too (-DWebView2_root_dir=<the package's own folder>), for a location that holds
+# several versions; it is forgotten when the location changes. With the download it is
+# kept pointing at the downloaded version.
 
 include_guard(GLOBAL)
 
@@ -23,9 +26,17 @@ set(COLLABGOD_WEBVIEW2_SHA512
 # Where the download goes. CI caches this folder (the app job in ci.yml).
 set(_wv2_root "${CMAKE_BINARY_DIR}/_deps/webview2")
 
-# The location is cached, so after the first configure it is set either way. It is the
-# developer's own unless it is the folder this file downloads into (#220).
-if(NOT JUCE_WEBVIEW2_PACKAGE_LOCATION OR JUCE_WEBVIEW2_PACKAGE_LOCATION STREQUAL _wv2_root)
+# The location is cached, so after the first configure it is set either way. It is
+# ours when it is still the value this file last set, which is remembered rather than
+# compared with _wv2_root: Windows paths ignore case, and a later configure can spell
+# the build folder differently (#220). A build folder configured before #220 has the
+# location but not the record. There the location is ours if this file set it, which
+# its help string tells: one given with -D has CMake's own.
+set(_wv2_help "Folder containing the Microsoft.Web.WebView2 NuGet package")
+get_property(_wv2_location_help CACHE JUCE_WEBVIEW2_PACKAGE_LOCATION PROPERTY HELPSTRING)
+if(NOT JUCE_WEBVIEW2_PACKAGE_LOCATION
+   OR JUCE_WEBVIEW2_PACKAGE_LOCATION STREQUAL "$CACHE{_COLLABGOD_WEBVIEW2_OURS}"
+   OR (NOT DEFINED CACHE{_COLLABGOD_WEBVIEW2_OURS} AND _wv2_location_help STREQUAL _wv2_help))
     set(_wv2_name "Microsoft.Web.WebView2.${COLLABGOD_WEBVIEW2_VERSION}")
     set(_wv2_dir "${_wv2_root}/${_wv2_name}")
 
@@ -70,10 +81,24 @@ if(NOT JUCE_WEBVIEW2_PACKAGE_LOCATION OR JUCE_WEBVIEW2_PACKAGE_LOCATION STREQUAL
         file(REMOVE_RECURSE "${_wv2_download}")
     endif()
 
-    set(JUCE_WEBVIEW2_PACKAGE_LOCATION "${_wv2_root}" CACHE PATH "Folder containing the Microsoft.Web.WebView2 NuGet package" FORCE)
-endif()
+    set(JUCE_WEBVIEW2_PACKAGE_LOCATION "${_wv2_root}" CACHE PATH "${_wv2_help}" FORCE)
+    set(_COLLABGOD_WEBVIEW2_OURS "${_wv2_root}" CACHE INTERNAL "The WebView2 location cmake/WebView2.cmake last set")
 
-# JUCE's FindWebView2.cmake finds the package with find_path, whose result is cached
-# and never looked for again, so a new version or a new location would be ignored.
-# Forget it, so JUCE looks again on every configure.
-unset(WebView2_root_dir CACHE)
+    # JUCE's FindWebView2.cmake finds the package with find_path, whose result is
+    # cached and never looked for again, so after a version bump it would keep the old
+    # folder. Forget any result but this version's folder, so JUCE looks again.
+    string(TOLOWER "${WebView2_root_dir}" _wv2_found_lower)
+    if(NOT _wv2_found_lower STREQUAL _wv2_dir_lower)
+        unset(WebView2_root_dir CACHE)
+    endif()
+else()
+    # The developer's own location. Their WebView2_root_dir, if they set one, is kept,
+    # unless the location changed since the last configure.
+    set(_COLLABGOD_WEBVIEW2_OURS "" CACHE INTERNAL "The WebView2 location cmake/WebView2.cmake last set")
+    if(DEFINED CACHE{_COLLABGOD_WEBVIEW2_LOCATION_USED}
+       AND NOT JUCE_WEBVIEW2_PACKAGE_LOCATION STREQUAL "$CACHE{_COLLABGOD_WEBVIEW2_LOCATION_USED}")
+        unset(WebView2_root_dir CACHE)
+    endif()
+endif()
+set(_COLLABGOD_WEBVIEW2_LOCATION_USED "${JUCE_WEBVIEW2_PACKAGE_LOCATION}" CACHE INTERNAL
+    "The WebView2 location of the last configure")
