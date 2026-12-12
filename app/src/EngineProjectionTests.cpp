@@ -11,6 +11,7 @@
 #include "BridgeHost.h"
 #include "EngineHost.h"
 #include "EngineProjection.h"
+#include "EngineTransport.h"
 #include "Log.h"
 #include "SimulatedAudio.h"
 
@@ -147,14 +148,17 @@ namespace collabgod
                 options.watchForStalls = clock == SimulatedAudioDeviceType::Clock::realTime;
                 host = std::make_unique<EngineHost> (std::move (options));
                 projection = std::make_unique<EngineProjection> (*host);
+                transport = std::make_unique<EngineTransport> (*host);
                 bridge = std::make_unique<BridgeHost> (HostSettings {});
                 bridge->setProjection (projection.get());
+                bridge->setTransport (transport.get());
             }
 
             ~Fixture()
             {
                 host->getEdit().getTransport().stop (false, false);
                 bridge.reset();
+                transport.reset();
                 projection.reset();
                 host.reset();
             }
@@ -214,14 +218,14 @@ namespace collabgod
             bool start (double fromSeconds)
             {
                 pumpUntil ([this] { return host->isSettled(); }, settleWaitMs);
-                auto& transport = host->getEdit().getTransport();
-                transport.setPosition (te::TimePosition::fromSeconds (fromSeconds));
-                transport.play (false);
-                pumpUntil ([&] { return transport.isPlaying(); }, 3000);
+                auto& tracktionTransport = host->getEdit().getTransport();
+                tracktionTransport.setPosition (te::TimePosition::fromSeconds (fromSeconds));
+                tracktionTransport.play (false);
+                pumpUntil ([&] { return tracktionTransport.isPlaying(); }, 3000);
                 stoppedSinceStart = false;
                 // Past the first graph and the first file reads.
                 render (2);
-                return transport.isPlaying();
+                return tracktionTransport.isPlaying();
             }
 
             void stop() const { host->getEdit().getTransport().stop (false, false); }
@@ -253,6 +257,7 @@ namespace collabgod
             SimulatedAudioDeviceType* type = nullptr; // owned by the device manager
             std::unique_ptr<EngineHost> host;
             std::unique_ptr<EngineProjection> projection;
+            std::unique_ptr<EngineTransport> transport;
             std::unique_ptr<BridgeHost> bridge;
         };
 
@@ -270,6 +275,16 @@ namespace collabgod
             const auto* tracks = expected["tracks"].getArray();
             if (tracks == nullptr)
                 return "the example has no tracks";
+
+            const auto& timeline = expected["timeline"];
+            if (! timeline.isObject())
+                return "the example has no timeline";
+            if (std::abs (actual.timeline.tempo - static_cast<double> (timeline["tempo"])) > 1e-6
+                || actual.timeline.numerator != static_cast<int> (timeline["numerator"])
+                || actual.timeline.denominator != static_cast<int> (timeline["denominator"]))
+                return "the timeline reads back as " + juce::String (actual.timeline.tempo) + " in "
+                       + juce::String (actual.timeline.numerator) + "/" + juce::String (actual.timeline.denominator)
+                       + "; expected " + juce::JSON::toString (timeline, true);
 
             juce::StringArray actualIds, expectedIds;
             for (const auto& t : actual.tracks)
@@ -314,7 +329,7 @@ namespace collabgod
 
         bool equal (const bridge::EngineReadback& a, const bridge::EngineReadback& b)
         {
-            return a.tracks == b.tracks;
+            return a.tracks == b.tracks && a.timeline == b.timeline;
         }
 
         //==============================================================================
@@ -1126,6 +1141,96 @@ namespace collabgod
             was made. The clip is a ramp whose sign flips every 64 frames: its level says roughly
             where in the file it stopped, whatever the gain, and the last flip before says exactly.
         */
+        /** A resampled clip starts with its first frame wherever in a block it begins (#187).
+            Tracktion reads a clip that starts partway through a block from before its file's
+            start; the first version of the resampler patch moved that read to the file's start,
+            so a clip lost up to a block of its start, its transient. Heard on the MacBook as a
+            kick drum on every beat that sounded clicky on some beats and dull on others. */
+        void testResampledClipStarts (Results& r)
+        {
+            say ("A resampled clip keeps its first frames wherever in a block it starts");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            constexpr double deviceRate = 48000.0;
+            const auto st = f.host->status();
+            f.host->choose ({ st.type, st.device, deviceRate, 512, 0 });
+            if (! pumpUntil (
+                    [&] { return f.host->isSettled() && std::abs (f.host->status().sampleRate - deviceRate) < 0.5; },
+                    8000))
+            {
+                r.expect (false, "the device runs at 48 kHz");
+                return;
+            }
+
+            // A kick: a two-frame click, then a low decaying sine. Written at 44.1 kHz.
+            const auto kick = fileJson (writeWav (temp.folder.getChildFile ("kick.wav"), 0.3,
+                                                  [] (int i)
+                                                  {
+                                                      if (i == 0)
+                                                          return 0.0f;
+                                                      if (i < 3)
+                                                          return 0.9f;
+                                                      const auto t = i / sampleRate;
+                                                      return static_cast<float> (
+                                                          0.5 * std::sin (juce::MathConstants<double>::twoPi * 60.0 * t)
+                                                          * std::exp (-t / 0.08));
+                                                  }));
+            const auto hash = juce::String::repeatedString ("e", 64);
+
+            // A beat at 128 BPM is 22,500 frames at 48 kHz: each clip starts 28 frames earlier
+            // in a 512-frame block than the one before, so the 16 cover the block.
+            constexpr int beats = 16;
+            constexpr double beat = 60.0 / 128.0;
+            juce::String json = R"([{"type":"trackAdd","args":{"id":"t1","after":""}})";
+            for (int k = 0; k < beats; ++k)
+                json += R"(,{"type":"clipAdd","args":{"id":"k)" + juce::String (k) + R"(","trackId":"t1","start":)"
+                        + juce::String (1.0 + k * beat, 9)
+                        + R"(,"length":0.3,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")" + hash
+                        + R"(","file":)" + kick + "}}";
+            f.batch (commands (json + "]"));
+            f.projection->finishFades();
+
+            if (! f.start (0.0))
+                return;
+            const auto heard = f.record (static_cast<int> ((1.0 + beats * beat) * deviceRate / block) + 20);
+            const auto stopped = f.stoppedSinceStart || ! f.host->getEdit().getTransport().isPlaying();
+            f.stop();
+            if (stopped)
+                return; // #101
+
+            // Each beat's loudest frame in the 3 ms from 1 ms before it, counted from the first.
+            int first = -1;
+            for (int i = 0; i < heard.getNumSamples() && first < 0; ++i)
+                if (std::abs (heard.getSample (0, i)) > 0.05f)
+                    first = i;
+            if (! r.expect (first >= 0, "the kicks are heard"))
+                return;
+            float quietest = 1.0f, loudest = 0.0f;
+            int quietestBeat = 0;
+            for (int k = 0; k < beats; ++k)
+            {
+                const auto at = first + static_cast<int> (std::round (k * beat * deviceRate));
+                const auto from = std::max (1, at - static_cast<int> (0.001 * deviceRate));
+                const auto to = std::min (heard.getNumSamples(), at + static_cast<int> (0.002 * deviceRate));
+                float peak = 0.0f;
+                for (int j = from; j < to; ++j)
+                    peak = std::max (peak, std::abs (heard.getSample (0, j)));
+                if (peak < quietest)
+                {
+                    quietest = peak;
+                    quietestBeat = k;
+                }
+                loudest = std::max (loudest, peak);
+            }
+            // With the fix, 0.47 to 0.55 by where the click falls between frames; without it,
+            // as little as 0.09.
+            r.expect (quietest > 0.7f * loudest,
+                      "every kick's click is there: the quietest, beat " + juce::String (quietestBeat + 1)
+                          + ", peaks at " + juce::String (quietest, 2) + " against " + juce::String (loudest, 2));
+        }
+
         void testEndChangesWhilePlaying (Results& r)
         {
             say ("A clip whose end changes while it plays stops at its new end, to the sample");
@@ -1532,6 +1637,7 @@ namespace collabgod
         testEditsJustAhead (r);
         testEditsEndingSoon (r);
         testResampledClips (r);
+        testResampledClipStarts (r);
         testEndChangesWhilePlaying (r);
         testEditsInLongFades (r);
         testGraphSwapsKeepPlaying (r);

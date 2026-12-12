@@ -16,6 +16,7 @@ namespace collabgod
     const juce::Identifier EngineProjection::modelIdProperty ("collabgodId");
     const juce::Identifier EngineProjection::sampleHashProperty ("collabgodSampleHash");
     const juce::Identifier EngineProjection::fileProperty ("collabgodFile");
+    const juce::Identifier EngineProjection::beatScaleProperty ("collabgodBeatScale");
 
     namespace
     {
@@ -354,7 +355,61 @@ namespace collabgod
                 removeOrRetireTrack (*track, n);
         tracks.clear();
         clips.clear();
+        writeTimeline (Timeline {});
         changedThisBatch = true;
+    }
+
+    void EngineProjection::timelineSet (const Timeline& t)
+    {
+        ++commandsThisBatch;
+        writeTimeline (t);
+    }
+
+    void EngineProjection::writeTimeline (const Timeline& t)
+    {
+        // The same checks, in the same order, as the reference in packages/interface/src/engine/reference.ts.
+        if (! finite (t.tempo) || t.tempo < 20.0 || t.tempo > 999.0)
+            refuse ("the tempo must be 20 to 999 quarter notes a minute");
+        if (t.numerator < 1 || t.numerator > 32)
+            refuse ("a time signature needs 1 to 32 beats in a bar");
+        if (t.denominator < 1 || t.denominator > 32 || (t.denominator & (t.denominator - 1)) != 0)
+            refuse ("a time signature's beat must be a 1, 2, 4, 8, 16 or 32 note");
+
+        if (timeline() == t)
+            return;
+
+        // Above Tracktion's fastest tempo: a fraction of the tempo with the same multiple of the
+        // denominator is the same length of beat and of bar (tracktionMaxTempo).
+        int scale = 1;
+        while (t.tempo / scale > tracktionMaxTempo)
+            scale *= 2;
+
+        auto& sequence = edit.tempoSequence;
+        auto* tempo = sequence.getTempo (0);
+        auto* sig = sequence.getTimeSig (0);
+        if (tempo == nullptr || sig == nullptr)
+            refuse ("Tracktion's tempo sequence is empty");
+        // Without remapping: setBpm would move every clip to keep its beat, but the page places
+        // clips in seconds and sends each one's new place in the same batch.
+        tempo->set (tempo->startBeatNumber.get(), t.tempo / scale, tempo->curve.get(), false);
+        sig->numerator = t.numerator;
+        sig->denominator = t.denominator * scale;
+        auto state = sequence.getState(); // the same tree: a ValueTree is a handle to it
+        state.setProperty (beatScaleProperty, scale, nullptr);
+        // Now, not on Tracktion's next async update: the click plays the new tempo with the batch.
+        sequence.updateTempoData();
+        changedThisBatch = true;
+    }
+
+    EngineProjection::Timeline EngineProjection::timeline() const
+    {
+        const auto& sequence = edit.tempoSequence;
+        const auto* tempo = sequence.getTempo (0);
+        const auto* sig = sequence.getTimeSig (0);
+        if (tempo == nullptr || sig == nullptr)
+            return {};
+        const int scale = juce::jmax (1, static_cast<int> (sequence.getState()[beatScaleProperty]));
+        return { tempo->getBpm() * scale, sig->numerator.get(), sig->denominator.get() / scale };
     }
 
     //==============================================================================

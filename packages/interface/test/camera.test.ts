@@ -40,7 +40,8 @@ describe('the camera', () => {
     expect(moved.scrollY).toBe(80);
     expect(pan(camera, 1e9, 1e9, bounds)).toMatchObject({ originTick: 0, scrollY: 0 });
     const far = pan(camera, -1e9, -1e9, bounds);
-    expect(far.originTick).toBe(bounds.endTick - (bounds.width * camera.ticksPerPx) / 2);
+    // Far past the content's end, so the view never catches on it (#187).
+    expect(far.originTick).toBe(bounds.endTick + cameraLimits.pastEndTicks);
     expect(far.scrollY).toBe(10 * 60 - 300);
   });
 

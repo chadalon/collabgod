@@ -10,6 +10,9 @@
 //
 // Order matters: a clip can only go onto a track that exists, and an id can only be
 // used again once the old item is gone. The commands go:
+//   0. the tempo and time signature, if they changed. They move no clip in the engine:
+//      a tempo change moves clips in seconds, so step 4 sets every one of them, in the
+//      same batch (engine-projection finding 9)
 //   1. remove clips whose file changed (step 3 adds them again)
 //   2. add and move tracks into the target order
 //   3. add clips
@@ -23,7 +26,7 @@
 // Pure.
 
 import type { Command } from '@collabgod/bridge';
-import { type EngineClip, type EngineDocument, sameSource, sameValues } from './document';
+import { type EngineClip, type EngineDocument, emptyDocument, sameSource, sameTimeline, sameValues } from './document';
 
 function clipsById(document: EngineDocument): Map<string, EngineClip> {
   const clips = new Map<string, EngineClip>();
@@ -37,6 +40,9 @@ export function diff(from: EngineDocument, to: EngineDocument): Command[] {
   const toClips = clipsById(to);
   const toTrackIds = new Set(to.tracks.map((t) => t.id));
   const removedTracks = new Set(from.tracks.map((t) => t.id).filter((id) => !toTrackIds.has(id)));
+
+  // 0. The tempo and time signature.
+  if (!sameTimeline(from.timeline, to.timeline)) commands.push({ type: 'timelineSet', args: { ...to.timeline } });
 
   // 1. A clip whose file changed is removed here and added again in step 3.
   const readd = new Set<string>();
@@ -89,7 +95,7 @@ export function diff(from: EngineDocument, to: EngineDocument): Command[] {
   return commands;
 }
 
-/** Everything that rebuilds the engine from nothing: empty it, then send the whole document. */
+/** Everything that rebuilds the engine from nothing: empty it (which puts back the default timeline), then send the whole document. */
 export function rebuildCommands(to: EngineDocument, reason: string): Command[] {
-  return [{ type: 'engineReset', args: { reason } }, ...diff({ tracks: [] }, to)];
+  return [{ type: 'engineReset', args: { reason } }, ...diff(emptyDocument, to)];
 }

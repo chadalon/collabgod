@@ -742,6 +742,8 @@ namespace collabgod
                 transport.setLoopRange ({ te::TimePosition(), te::TimePosition::fromSeconds (loopSeconds) });
                 transport.looping = true;
                 transport.setPosition (te::TimePosition());
+                // With the metronome on, so its click is under the check too (#30).
+                edit.clickTrackEnabled = true;
                 transport.play (false);
             }
 

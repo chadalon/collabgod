@@ -14,8 +14,16 @@
 //   Ctrl/Cmd+wheel or pinch      zoom time about the pointer
 //   Alt+wheel                    zoom track height about the pointer
 //   middle-button drag           pan
-//   click or drag on the ruler   place the playhead, on the grid unless Shift is held
+//   click on the ruler           move the playhead there (seek)
+//   drag on the ruler            holds the moment pressed under the pointer: sideways pans,
+//                                up or down zooms time about it, both at once; the pointer
+//                                is locked while it drags where the web view lets it
+//   drag the playhead on the ruler   moves it with the pointer, seeking as it goes
+//   drag in the loop band        an end resizes the loop, Alt on the middle moves it,
+//                                anywhere else draws a new one, over the old one too
+//   click on the loop            turns it on or off
 //   main button in the arrangement   to the clip editor, if one is set (`setInput`)
+// The playhead and the loop land on the grid unless Shift is held (`ruler.ts`).
 // Snapping is on unless turned off (`setSnap`).
 
 import { Session, type SessionView } from '@collabgod/session';
@@ -50,10 +58,24 @@ import { OverflowGuard } from './overflow';
 import { metrics } from './palette';
 import { PeakCache, type PeakSource } from './peakCache';
 import { TimelineRenderer } from './renderer';
+import { DragPointer, type RulerContext, type RulerEffect, RulerGesture, type RulerPointer } from './ruler';
 
 export interface TimelineOptions {
   readonly peaks: PeakSource;
   readonly report: (level: 'info' | 'warning' | 'error', message: string) => void;
+  /** The person moved the playhead on the ruler: the transport seeks there (#30). */
+  readonly onSeek?: (tick: number) => void;
+  /** The person drew, moved or resized the loop in the ruler's loop band. */
+  readonly onLoop?: (range: { readonly start: number; readonly end: number }) => void;
+  /** The person clicked the loop in the ruler's loop band: it turns on or off (#187). */
+  readonly onLoopToggle?: () => void;
+}
+
+/** The loop range as the ruler draws it, in ticks. */
+export interface LoopMarks {
+  readonly start: number;
+  readonly end: number;
+  readonly on: boolean;
 }
 
 /** What the main button does in the arrangement: x and y are CSS pixels inside it. */
@@ -110,11 +132,25 @@ export class Timeline implements Painter {
   private size: Size = { width: 0, height: 0, dpr: 1 };
   private status = '';
   private playheadTick = 0;
+  private loop: LoopMarks | undefined;
   private snapping = true;
   private lastDrawMs = 0;
-  private drag: { pointerId: number; kind: 'pan' | 'playhead' | 'input'; x: number; y: number } | undefined;
+  private drag:
+    | { pointerId: number; kind: 'pan'; x: number; y: number }
+    | { pointerId: number; kind: 'input'; x: number; y: number }
+    | {
+        pointerId: number;
+        kind: 'ruler';
+        gesture: RulerGesture;
+        pointer: DragPointer;
+        shift: boolean;
+        lockAsked: boolean;
+      }
+    | undefined;
   private input: ArrangementInput | undefined;
   private canvas: HTMLCanvasElement | undefined;
+  /** Said once: the web view refused to lock the pointer for a ruler drag. */
+  private lockRefusalReported = false;
 
   constructor(
     gl: WebGL2RenderingContext,
@@ -161,6 +197,11 @@ export class Timeline implements Painter {
 
   setPlayhead(tick: number): void {
     this.playheadTick = Math.max(0, tick);
+  }
+
+  /** The loop range to draw on the ruler, or none. */
+  setLoop(loop: LoopMarks | undefined): void {
+    this.loop = loop;
   }
 
   get snap(): boolean {
@@ -298,6 +339,7 @@ export class Timeline implements Painter {
         timeSignature: this.view.timeline.timeSignature,
         tracks: this.clipLayout?.tracks ?? [],
         playheadTick: this.playheadTick,
+        loop: this.loop,
         status: this.status,
         marks: this.input?.marks() ?? [],
       },
@@ -390,28 +432,28 @@ export class Timeline implements Painter {
 
   // -------------------------------------------------------------------------- input
 
-  /** Listens to the canvas for pan, zoom and playhead placement. */
+  /** Listens to the canvas for pan, zoom, playhead placement, the loop and the clip editor. */
   attach(canvas: HTMLCanvasElement): void {
-    canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     this.canvas = canvas;
+    canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     canvas.addEventListener('pointerdown', (e) => this.pointerDown(e, canvas));
-    canvas.addEventListener('pointermove', (e) => this.pointerMove(e));
-    canvas.addEventListener('pointerup', (e) => {
-      if (this.drag?.pointerId !== e.pointerId) return;
-      if (this.drag.kind === 'input') {
-        const at = this.pointAt(e.offsetX, e.offsetY);
-        this.input?.up(at.x, at.y, mods(e));
-      }
-      this.drag = undefined;
-      this.hover(e);
-    });
-    canvas.addEventListener('pointercancel', (e) => {
-      if (this.drag?.pointerId !== e.pointerId) return;
-      if (this.drag.kind === 'input') this.input?.cancel();
-      this.drag = undefined;
-    });
+    canvas.addEventListener('pointermove', (e) => this.pointerMove(e, canvas));
+    canvas.addEventListener('pointerup', (e) => this.pointerEnd(e, false));
+    canvas.addEventListener('pointercancel', (e) => this.pointerEnd(e, true));
     // A middle click would otherwise start the browser's autoscroll on some platforms.
     canvas.addEventListener('auxclick', (e) => e.preventDefault());
+    document.addEventListener('pointerlockchange', () => {
+      // A lock granted after the drag ended, as when the button came up quickly, is let go.
+      if (document.pointerLockElement === canvas && this.drag?.kind !== 'ruler') document.exitPointerLock();
+    });
+    document.addEventListener('pointerlockerror', () => {
+      if (this.lockRefusalReported) return;
+      this.lockRefusalReported = true;
+      this.options.report(
+        'info',
+        'The web view refused to lock the pointer for a drag on the ruler; the drag follows the pointer, and the mouse at the edge of the screen where the web view reports its movement there',
+      );
+    });
   }
 
   private wheel(e: WheelEvent): void {
@@ -432,24 +474,35 @@ export class Timeline implements Painter {
   }
 
   private pointerDown(e: PointerEvent, canvas: HTMLCanvasElement): void {
-    const area = arrangementArea(this.size);
     if (e.button === 1) {
       e.preventDefault();
       this.drag = { pointerId: e.pointerId, kind: 'pan', x: e.offsetX, y: e.offsetY };
-    } else if (e.button === 0 && e.offsetY < metrics.rulerHeight && e.offsetX >= area.x) {
-      this.drag = { pointerId: e.pointerId, kind: 'playhead', x: e.offsetX, y: e.offsetY };
-      this.placePlayhead(e);
-    } else if (e.button === 0 && this.input !== undefined && this.pointAt(e.offsetX, e.offsetY).inside) {
-      const at = this.pointAt(e.offsetX, e.offsetY);
-      if (!this.input.down(at.x, at.y, mods(e))) return;
-      this.drag = { pointerId: e.pointerId, kind: 'input', x: e.offsetX, y: e.offsetY };
-    } else {
+    } else if (e.button !== 0) {
       return;
+    } else {
+      const at = { x: e.offsetX, y: e.offsetY };
+      const gesture = RulerGesture.begin(this.rulerContext(), this.rulerPointer(at, e.shiftKey, e.altKey));
+      if (gesture !== undefined) {
+        this.drag = {
+          pointerId: e.pointerId,
+          kind: 'ruler',
+          gesture,
+          pointer: new DragPointer(at),
+          shift: e.shiftKey,
+          lockAsked: false,
+        };
+      } else if (this.input !== undefined && this.pointAt(e.offsetX, e.offsetY).inside) {
+        const point = this.pointAt(e.offsetX, e.offsetY);
+        if (!this.input.down(point.x, point.y, mods(e))) return;
+        this.drag = { pointerId: e.pointerId, kind: 'input', x: e.offsetX, y: e.offsetY };
+      } else {
+        return;
+      }
     }
     canvas.setPointerCapture(e.pointerId);
   }
 
-  private pointerMove(e: PointerEvent): void {
+  private pointerMove(e: PointerEvent, canvas: HTMLCanvasElement): void {
     const drag = this.drag;
     if (drag === undefined) {
       this.hover(e);
@@ -460,36 +513,116 @@ export class Timeline implements Painter {
       const at = this.pointAt(e.offsetX, e.offsetY);
       this.input?.move(at.x, at.y, mods(e));
       this.hover(e);
-    } else if (drag.kind === 'pan') {
+      return;
+    }
+    if (drag.kind === 'pan') {
       this.camera = pan(this.cameraNow(), e.offsetX - drag.x, e.offsetY - drag.y, this.bounds());
       drag.x = e.offsetX;
       drag.y = e.offsetY;
-    } else {
-      this.placePlayhead(e);
+      return;
+    }
+    const locked = document.pointerLockElement === canvas;
+    const at = drag.pointer.moved(e, locked);
+    drag.shift = e.shiftKey;
+    this.apply(drag.gesture.move(this.rulerPointer(at, e.shiftKey, e.altKey)));
+    if (drag.gesture.kind === 'ruler' && drag.gesture.dragging) {
+      canvas.style.cursor = 'grabbing';
+      // Locked, the pointer has no edge to stop at, so a drag up can zoom out as far as it likes.
+      if (!drag.lockAsked) {
+        drag.lockAsked = true;
+        lockPointer(canvas);
+      }
     }
   }
 
-  /** The cursor shows what a press would do here. */
+  private pointerEnd(e: PointerEvent, cancelled: boolean): void {
+    const drag = this.drag;
+    if (drag?.pointerId !== e.pointerId) return;
+    this.drag = undefined;
+    const locked = this.canvas !== undefined && document.pointerLockElement === this.canvas;
+    if (drag.kind === 'ruler' && !cancelled) {
+      const at = drag.pointer.moved(e, locked);
+      this.apply(drag.gesture.end(this.rulerPointer(at, e.shiftKey, e.altKey)));
+    } else if (drag.kind === 'input') {
+      if (cancelled) {
+        this.input?.cancel();
+      } else {
+        const at = this.pointAt(e.offsetX, e.offsetY);
+        this.input?.up(at.x, at.y, mods(e));
+      }
+    }
+    if (locked) document.exitPointerLock();
+    if (!cancelled) this.hover(e);
+  }
+
+  /** The cursor shows what a press would do here: on the ruler, its own; in the arrangement, the clip editor's. */
   private hover(e: PointerEvent): void {
     const canvas = this.canvas;
     if (canvas === undefined) return;
+    const ruler =
+      this.drag === undefined
+        ? RulerGesture.hover(this.rulerContext(), this.rulerPointer({ x: e.offsetX, y: e.offsetY }, false, e.altKey))
+        : '';
     const at = this.pointAt(e.offsetX, e.offsetY);
     const cursor =
-      this.input !== undefined && (at.inside || this.drag?.kind === 'input')
-        ? this.input.cursorAt(at.x, at.y)
-        : 'default';
+      ruler !== ''
+        ? ruler
+        : this.input !== undefined && (at.inside || this.drag?.kind === 'input')
+          ? this.input.cursorAt(at.x, at.y)
+          : 'default';
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
 
-  private placePlayhead(e: PointerEvent): void {
-    const area = arrangementArea(this.size);
-    const tick = xToTick(this.cameraNow(), e.offsetX - area.x);
-    this.setPlayhead(this.snapTick(tick, this.snapping && !e.shiftKey));
+  /** A place on the canvas as the ruler takes it: x from the arrangement's left edge. */
+  private rulerPointer(at: { readonly x: number; readonly y: number }, shift = false, alt = false): RulerPointer {
+    return { x: at.x - arrangementArea(this.size).x, y: at.y, shift, alt };
+  }
+
+  private rulerContext(): RulerContext {
+    return {
+      rulerHeight: metrics.rulerHeight,
+      camera: this.cameraNow(),
+      bounds: this.bounds(),
+      snap: (tick, on) => this.snapTick(tick, on),
+      snapping: this.snapping,
+      loop: this.loop,
+      canLoop: this.options.onLoop !== undefined,
+      playhead: this.playheadTick,
+    };
+  }
+
+  private apply(effect: RulerEffect | undefined): void {
+    if (effect === undefined) return;
+    if (effect.type === 'camera') {
+      this.camera = effect.camera;
+    } else if (effect.type === 'seek') {
+      this.setPlayhead(effect.tick);
+      this.options.onSeek?.(effect.tick);
+    } else if (effect.type === 'loopToggle') {
+      // Drawn at once, as a drawn loop is.
+      if (this.loop !== undefined) this.loop = { ...this.loop, on: !this.loop.on };
+      this.options.onLoopToggle?.();
+    } else {
+      // Drawn at once, before the transport's own copy comes back.
+      this.loop = { ...effect.range, on: true };
+      this.options.onLoop?.(effect.range);
+    }
   }
 }
 
 function mods(e: PointerEvent): { shift: boolean; alt: boolean } {
   return { shift: e.shiftKey, alt: e.altKey };
+}
+
+/** Asks for the pointer to be locked to `canvas`; a refusal comes as `pointerlockerror`. */
+function lockPointer(canvas: HTMLCanvasElement): void {
+  // Older web views return nothing, newer ones a promise that rejects on a refusal.
+  try {
+    const asked: unknown = canvas.requestPointerLock();
+    if (asked instanceof Promise) asked.catch(() => undefined);
+  } catch {
+    // Not offered at all: the drag follows the pointer instead.
+  }
 }
 
 function sameCamera(a: Camera, b: Camera | undefined): boolean {

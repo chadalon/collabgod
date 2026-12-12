@@ -19,7 +19,7 @@
 
 import { type Infer, type ObjectSchema, t } from './schema';
 
-export const contractVersion = 5;
+export const contractVersion = 6;
 
 /**
  * Behind the page, in the web view and the window, so nothing flashes white before the
@@ -61,6 +61,27 @@ export const HostInfo = t.object(
   'What the app tells the page when it loads',
 );
 
+export const TransportState = t.object(
+  'TransportState',
+  {
+    playing: t.boolean('The engine is playing now'),
+    waiting: t.boolean(
+      'Play was asked for and the engine has not settled yet, after starting or after the audio output changed: it plays once it has',
+    ),
+    position: t.number(
+      "Seconds on the edit's timeline that are being heard at the frame's hostTimeMs: the page moves the playhead on from here by the clock, never by counting frames",
+    ),
+    looping: t.boolean('Playback goes back to loopStart at loopEnd'),
+    loopStart: t.number('Seconds'),
+    loopEnd: t.number('Seconds; more than loopStart'),
+    metronome: t.boolean('The click plays with what is heard'),
+    resumes: t.integer(
+      'Times since the app started that the transport stopped without being asked and the app played again from where it was (#30, #125)',
+    ),
+  },
+  "This person's transport, as the engine has it. Personal: never part of the session (ADR-0005, ADR-0013)",
+);
+
 export const Frame = t.object(
   'Frame',
   {
@@ -70,8 +91,9 @@ export const Frame = t.object(
     lateCallbacks: t.integer(
       'Audio callbacks that took longer than their block since the app started, timed by the app itself',
     ),
+    transport: TransportState,
   },
-  'A snapshot of engine state for one drawn frame. Transport fields arrive with #30',
+  'A snapshot of engine state for one drawn frame',
 );
 
 export const AudioState = t.enum(
@@ -263,6 +285,16 @@ export const EngineResetCommand = t.object(
   'Removes every track and clip the page made, so the page can send everything again: rebuilding the engine from the model',
 );
 
+export const TimelineSetCommand = t.object(
+  'TimelineSetCommand',
+  {
+    tempo: t.number('Quarter notes per minute, 20 to 999, whatever the time signature'),
+    numerator: t.integer('Beats in a bar, 1 to 32'),
+    denominator: t.integer('The note value of a beat: 1, 2, 4, 8, 16 or 32'),
+  },
+  "The project's one tempo and time signature (DAW-5), which the metronome follows. Clips are placed in seconds by the page, so this moves none of them: a tempo change sends every clip's new place in the same batch (engine-projection finding 9)",
+);
+
 export const EngineClipState = t.object(
   'EngineClipState',
   {
@@ -301,9 +333,50 @@ export const EngineReadback = t.object(
   'EngineReadback',
   {
     tracks: t.array(EngineTrackState, "In the edit's order"),
+    timeline: t.doc(TimelineSetCommand, "The tempo and time signature, read from Tracktion's tempo sequence"),
     stats: EngineStats,
   },
   "What Tracktion's edit holds, read from Tracktion's own objects, in the page's terms",
+);
+
+// ---------------------------------------------------------------------------- the transport
+//
+// This person's own transport (ADR-0005, ADR-0013): never an operation, never in the
+// session. The page keeps it and sends it as commands in the frame's batch, so a seek or
+// play is carried out within a display frame of being asked.
+
+export const TransportPlayCommand = t.object(
+  'TransportPlayCommand',
+  {},
+  'Play from where the playhead is. Held until the engine has settled (engine-toolchain finding 8): a play asked for earlier waits, and is not lost',
+);
+
+export const TransportStopCommand = t.object(
+  'TransportStopCommand',
+  {},
+  'Stop where it is, and forget a play still waiting for the engine to settle',
+);
+
+export const TransportSeekCommand = t.object(
+  'TransportSeekCommand',
+  { position: t.number("Seconds on the edit's timeline, 0 or more") },
+  'Move the playhead, playing or not',
+);
+
+export const TransportLoopCommand = t.object(
+  'TransportLoopCommand',
+  {
+    looping: t.boolean('Whether playback loops'),
+    start: t.number('Seconds, 0 or more'),
+    end: t.number('Seconds, more than start'),
+  },
+  'The loop range, and whether it is on. Personal, like the playhead (ADR-0013)',
+);
+
+export const MetronomeCommand = t.object(
+  'MetronomeCommand',
+  { on: t.boolean('Whether the click plays') },
+  'The metronome. Personal (ADR-0013). It follows the tempo and time signature, accenting the first beat of each bar',
 );
 
 export const FilePurpose = t.enum(
@@ -586,6 +659,17 @@ const exampleDiagnostics: Infer<typeof Diagnostics> = {
   commands: 20,
 };
 
+const exampleTransport: Infer<typeof TransportState> = {
+  playing: true,
+  waiting: false,
+  position: 12.5,
+  looping: true,
+  loopStart: 8,
+  loopEnd: 16,
+  metronome: false,
+  resumes: 0,
+};
+
 const exampleAudioStatus: Infer<typeof AudioStatus> = {
   state: 'open',
   type: 'Windows Audio',
@@ -641,7 +725,10 @@ export const functions = {
     doc: 'Builds a frame now. The page calls it as it starts drawing a frame when delivery is pull',
     params: null,
     result: Frame,
-    example: { params: undefined, result: { seq: 4211, hostTimeMs: 70183.25, lastProbe: 17, lateCallbacks: 0 } },
+    example: {
+      params: undefined,
+      result: { seq: 4211, hostTimeMs: 70183.25, lastProbe: 17, lateCallbacks: 0, transport: exampleTransport },
+    },
   }),
   setFrameDelivery: fn({
     doc: 'Switches between pushed and pulled frames. Answers with the delivery now in use',
@@ -723,6 +810,7 @@ export const functions = {
           },
           { id: 't2', clips: [] },
         ],
+        timeline: { tempo: 120, numerator: 4, denominator: 4 },
         stats: {
           batches: 12,
           commands: 30,
@@ -925,7 +1013,13 @@ export const events = {
   frame: event({
     doc: 'Sent on every display refresh while delivery is push',
     payload: Frame,
-    example: { seq: 4212, hostTimeMs: 70199.9, lastProbe: 17, lateCallbacks: 0 },
+    example: {
+      seq: 4212,
+      hostTimeMs: 70199.9,
+      lastProbe: 17,
+      lateCallbacks: 0,
+      transport: { ...exampleTransport, position: 12.5167 },
+    },
   }),
   audioChanged: event({
     doc: 'The audio output changed: a device was chosen, unplugged or plugged back in, or the engine settled. Not sent for the counters alone; frames carry lateCallbacks',
@@ -998,8 +1092,38 @@ export const commands = {
     args: ClipRemoveCommand,
     example: { id: 'c1' },
   }),
+  timelineSet: command({
+    doc: "Sets the project's tempo and time signature. Moves no clip",
+    args: TimelineSetCommand,
+    example: { tempo: 96, numerator: 6, denominator: 8 },
+  }),
+  transportPlay: command({
+    doc: 'Plays from the playhead once the engine has settled',
+    args: TransportPlayCommand,
+    example: {},
+  }),
+  transportStop: command({
+    doc: 'Stops, and forgets a play still waiting',
+    args: TransportStopCommand,
+    example: {},
+  }),
+  transportSeek: command({
+    doc: 'Moves the playhead',
+    args: TransportSeekCommand,
+    example: { position: 4.25 },
+  }),
+  transportLoop: command({
+    doc: 'Sets the loop range and whether it loops',
+    args: TransportLoopCommand,
+    example: { looping: true, start: 8, end: 16 },
+  }),
+  metronome: command({
+    doc: 'Turns the click on or off',
+    args: MetronomeCommand,
+    example: { on: true },
+  }),
   engineReset: command({
-    doc: 'Removes everything the page made, so the page can send the whole projection again',
+    doc: 'Removes everything the page made and puts the tempo and time signature back to 120 and 4/4, so the page can send the whole projection again. The transport is not touched',
     args: EngineResetCommand,
     example: { reason: 'rebuild from the model' },
   }),
