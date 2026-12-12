@@ -490,6 +490,13 @@ namespace collabgod
 
         n.position = context->getPosition().inSeconds();
         n.unlooped = context->getUnloopedPosition().inSeconds();
+        if (const auto* playhead = context->getNodePlayHead(); playhead != nullptr && playhead->isLooping())
+        {
+            const auto end =
+                te::TimePosition::fromSamples (playhead->getLoopRange().getEnd(), context->getSampleRate()).inSeconds();
+            if (n.position < end)
+                n.loopEnd = end;
+        }
 
         double blockMs = 10.0;
         if (auto* device = host.getDeviceManager().getCurrentAudioDevice())
@@ -551,7 +558,15 @@ namespace collabgod
         earliestFade = std::min (earliestFade, lookaheadEnd);
 
         double handoff = 0.0, silentFrom = 0.0;
-        if (end - ownFadeOut < cut)
+        if (end - ownFadeOut < cut && n.loopEnd && end >= *n.loopEnd - 0.001)
+        {
+            // Fading out by then, in a loop that goes back before it ends: it plays to the loop's
+            // end with its own fade out, and the copy that replaces it plays from the next pass.
+            // Waiting for its end, which this pass never reaches, left it silent for as long as a
+            // person kept editing it (Chad, on Windows, wiggling a whole-clip fade out's curve).
+            handoff = silentFrom = *n.loopEnd;
+        }
+        else if (end - ownFadeOut < cut)
         {
             // Fading out by then, or ended: it plays to its own end with its own fade out. Cut
             // with a new fade out, it would go back up to full level.
@@ -671,7 +686,7 @@ namespace collabgod
             // A loop that went back to before where it now starts: written whole, its start plays
             // on the next pass instead of staying silent on every one. Looping is otherwise not
             // handled yet (docs/realtime.md, "Fades on edits").
-            const auto loopedBack = clip != nullptr && n.unlooped >= it->second.untilUnlooped
+            const auto loopedBack = clip != nullptr && n.unlooped >= it->second.fromAtUnlooped
                                     && n.position < clip->getPosition().getStart().inSeconds() - 0.05;
             const auto over =
                 all || seekBack || loopedBack || (n.unlooped >= it->second.untilUnlooped && ! stillSounds);

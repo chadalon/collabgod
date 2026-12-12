@@ -4,6 +4,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <optional>
 
 #include <cmath>
 #include <limits>
@@ -218,6 +219,9 @@ namespace collabgod
         {
             bool playing = false;
             double position = 0.0, unlooped = 0.0, lookahead = 0.0, blockSeconds = 0.01;
+            /** Where the playhead goes back to the loop's start, if it will: looping, or playing
+                into the loop from before it. Nothing after it is heard on this pass. */
+            std::optional<double> loopEnd;
         };
         Now now() const;
         static bool sounds (tracktion::Clip&, const Now&);
