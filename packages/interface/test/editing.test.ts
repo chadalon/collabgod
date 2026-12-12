@@ -77,11 +77,11 @@ const context = (s: Session, extra: Partial<GestureContext> = {}): GestureContex
 /** The pointer at `tick`, on the camera's pixels. */
 const at = (tick: number, row = 0, y = 36, fine = false) => ({ tick, row, x: tick / camera.ticksPerPx, y, fine });
 
-/** A fade gesture as a press on its handle begins it, at `y` 36. */
-const fade = (kind: 'fadeIn' | 'fadeOut', clip: Clip): Gesture => {
-  const box = clipBox(clip, 0, camera);
-  return { kind, clip, downX: box.x + (kind === 'fadeIn' ? box.fadeInX : box.fadeOutX), downY: 36 };
-};
+/** A fade's length, by its handle. */
+const fade = (kind: 'fadeIn' | 'fadeOut', clip: Clip): Gesture => ({ kind, clip });
+
+/** A fade's curve, grabbed at `y` 36. */
+const curve = (kind: 'fadeInCurve' | 'fadeOutCurve', clip: Clip): Gesture => ({ kind, clip, downY: 36 });
 
 describe('what is under the pointer', () => {
   it('finds handles at the top of the selected clip, edges at the sides, and the body between', () => {
@@ -106,7 +106,17 @@ describe('what is under the pointer', () => {
   });
 
   it('gives a narrow clip only a body to move, even selected and at its top', () => {
-    const box = { x: 0, y: 0, width: 12, height: 70, fadeInX: 0, fadeOutX: 12 };
+    const box = {
+      x: 0,
+      y: 0,
+      width: 12,
+      height: 70,
+      fadeInX: 6,
+      fadeOutX: 6,
+      bodyTop: 14,
+      fadeInExponent: 1,
+      fadeOutExponent: 1,
+    };
     for (const selected of [false, true]) {
       for (const x of [0, 3, 6, 9, 12]) {
         expect(partAt(box, x, 40, selected)).toBe('body');
@@ -123,6 +133,32 @@ describe('what is under the pointer', () => {
     expect(box.fadeOutX).toBe(960 - 96);
     expect(partAt(box, 960 + 192, 3, true)).toBe('fadeIn');
     expect(partAt(box, 960 + 864, 3, true)).toBe('fadeOut');
+  });
+
+  it("finds each fade's curve, as it is drawn, on the selected clip only (#198)", () => {
+    const s = session();
+    apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 1920, fadeOut: 960 });
+    const box = clipBox(clipA(s), 0, camera);
+    // Under the clip's 14-pixel name strip, the body runs from y 15 to 71: a straight fade is
+    // halfway up it halfway through, at y 43.
+    expect(box.bodyTop).toBe(14);
+    expect(partAt(box, 960 + 96, 43, true)).toBe('fadeInCurve');
+    expect(partAt(box, 960 + 96, 47, true)).toBe('fadeInCurve');
+    expect(partAt(box, 960 + 96, 52, true)).toBe('body');
+    expect(partAt(box, 960 + 912, 43, true)).toBe('fadeOutCurve');
+    expect(partAt(box, 960 + 96, 43, false)).toBe('body');
+    // Where it is drawn: bowed up, the fade in is near the top halfway through, not halfway up.
+    apply(s, { type: 'clip.fade', clipId: 'a', fadeInCurve: 1 });
+    const bowed = clipBox(clipA(s), 0, camera);
+    expect(partAt(bowed, 960 + 96, 43, true)).toBe('body');
+    // 0.5^(1/8) is 0.917 of the way up: y 15 + 56 × 0.083.
+    expect(partAt(bowed, 960 + 96, 20, true)).toBe('fadeInCurve');
+    // The handles and the edges come first, and a fade too short to grab has no curve.
+    expect(partAt(bowed, 960 + 192, 3, true)).toBe('fadeIn');
+    expect(partAt(bowed, 962, 70, true)).toBe('left');
+    apply(s, { type: 'clip.fade', clipId: 'a', fadeOut: 60 });
+    expect(partAt(clipBox(clipA(s), 0, camera), 960 + 957, 40, true)).toBe('right');
+    expect(partAt(clipBox(clipA(s), 0, camera), 960 + 950, 30, true)).toBe('body');
   });
 
   it('finds the clip on the track under the pointer, the later of two that overlap', () => {
@@ -273,67 +309,66 @@ describe('gestures', () => {
     });
   });
 
-  it('bends a fade by dragging its handle up and down, finely with Shift, from -1 to 1 (#198)', () => {
+  it('bends a fade by dragging its curve up and down, finely with Shift, from -1 to 1 (#198)', () => {
     const s = session();
     apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 1920, fadeOut: 960 });
     const clip = clipA(s);
-    const fadeIn = fade('fadeIn', clip);
-    const handle = clip.start + clip.fadeIn;
-    // Straight up 24 pixels: 4 of slack, then 20 at 0.01 a pixel. Only the curve is in the
-    // operation, so the lengths stay, even one not on the grid, and so does anyone's change to them.
-    expect(gestureChange(fadeIn, at(handle, 0, 12), context(s))).toEqual({
+    const fadeIn = curve('fadeInCurve', clip);
+    // Up 20 pixels, at 0.01 a pixel. Only the curve is in the operation, wherever the pointer
+    // goes sideways: the lengths stay, and so does anyone's change to them.
+    expect(gestureChange(fadeIn, at(0, 0, 16), context(s))).toEqual({
+      type: 'clip.fade',
+      clipId: 'a',
+      fadeInCurve: 0.2,
+    });
+    expect(gestureChange(fadeIn, at(5000, 0, 16), context(s))).toEqual({
       type: 'clip.fade',
       clipId: 'a',
       fadeInCurve: 0.2,
     });
     // Down bows it the other way; Shift is five times finer.
-    expect(gestureChange(fadeIn, at(handle, 0, 60), context(s))).toMatchObject({ fadeInCurve: -0.2 });
-    expect(gestureChange(fadeIn, at(handle, 0, 12, true), context(s))).toMatchObject({ fadeInCurve: 0.04 });
-    // Never past either end.
-    expect(gestureChange(fadeIn, at(handle, 0, -10_000), context(s))).toMatchObject({ fadeInCurve: 1 });
-    expect(gestureChange(fadeIn, at(handle, 0, 10_000), context(s))).toMatchObject({ fadeInCurve: -1 });
-    // Within the slack either way, nothing changes; a hand's wobble sideways leaves the length.
-    expect(gestureChange(fadeIn, at(handle, 0, 33), context(s))).toBeUndefined();
-    expect(gestureChange(fadeIn, at(handle + 30, 0, 12), context(s))).toEqual({
-      type: 'clip.fade',
-      clipId: 'a',
-      fadeInCurve: 0.2,
-    });
-    // Sideways and up at once: length and curve, one operation. The other fade is not in it.
-    const both = gestureChange(fadeIn, at(clip.start + 2880, 0, 12), context(s));
-    expect(both).toEqual({ type: 'clip.fade', clipId: 'a', fadeIn: 2880, fadeInCurve: 0.2 });
+    expect(gestureChange(fadeIn, at(0, 0, 56), context(s))).toMatchObject({ fadeInCurve: -0.2 });
+    expect(gestureChange(fadeIn, at(0, 0, 16, true), context(s))).toMatchObject({ fadeInCurve: 0.04 });
+    // Never past either end, and nothing where it began.
+    expect(gestureChange(fadeIn, at(0, 0, -10_000), context(s))).toMatchObject({ fadeInCurve: 1 });
+    expect(gestureChange(fadeIn, at(0, 0, 10_000), context(s))).toMatchObject({ fadeInCurve: -1 });
+    expect(gestureChange(fadeIn, at(0, 0, 36), context(s))).toBeUndefined();
     // The fade out bends the same way: up is bowed up.
-    const fadeOut = fade('fadeOut', clip);
-    expect(gestureChange(fadeOut, at(clip.start + clip.length - 960, 0, 0), context(s))).toEqual({
+    const fadeOut = curve('fadeOutCurve', clip);
+    expect(gestureChange(fadeOut, at(0, 0, 4), context(s))).toEqual({
       type: 'clip.fade',
       clipId: 'a',
       fadeOutCurve: 0.32,
     });
-    apply(s, both as Change);
-    expect(clipA(s)).toMatchObject({ fadeIn: 2880, fadeInCurve: 0.2, fadeOutCurve: 0 });
+    // A handle sets only the length, however far up or down it goes.
+    expect(gestureChange(fade('fadeIn', clip), at(clip.start + 2880, 0, -500), context(s))).toEqual({
+      type: 'clip.fade',
+      clipId: 'a',
+      fadeIn: 2880,
+    });
   });
 
   it("keeps someone else's change to a fade length made while a curve is bent, or straightened (#198)", () => {
     const s = session();
     apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 240, fadeOut: 480, fadeOutCurve: 0.5 });
-    // A presses the fade in's handle; the gesture keeps the clip as it was then.
+    // A grabs the fade in's curve; the gesture keeps the clip as it was then.
     const pressed = clipA(s);
-    const bend = fade('fadeIn', pressed);
+    const bend = curve('fadeInCurve', pressed);
     // Meanwhile B shortens the fade out.
     apply(s, { type: 'clip.fade', clipId: 'a', fadeOut: 120 });
-    // A lets go after dragging straight up, and later straightens the fade out it saw.
-    apply(s, gestureChange(bend, at(pressed.start + 240, 0, 12), context(s)) as Change);
+    // A lets go after dragging up, and later straightens the fade out it saw.
+    apply(s, gestureChange(bend, at(0, 0, 16), context(s)) as Change);
     apply(s, straightenFade(pressed, 'fadeOut') as Change);
     expect(clipA(s)).toMatchObject({ fadeIn: 240, fadeOut: 120, fadeInCurve: 0.2, fadeOutCurve: 0 });
   });
 
   it('steps a curve in hundredths from where it was, and never writes -0', () => {
     expect(fadeCurveAfter(0.33, 0, false)).toBe(0.33);
-    expect(fadeCurveAfter(0.333, 3, false)).toBe(0.333);
-    expect(fadeCurveAfter(0.333, 5, false)).toBe(0.34);
-    expect(fadeCurveAfter(0.07, 7, false)).toBe(0.1);
-    expect(Object.is(fadeCurveAfter(0.03, -7, false), 0)).toBe(true);
-    expect(Object.is(fadeCurveAfter(-0.001, 5, true), 0)).toBe(true);
+    expect(fadeCurveAfter(0.333, 0, false)).toBe(0.333);
+    expect(fadeCurveAfter(0.333, 1, false)).toBe(0.34);
+    expect(fadeCurveAfter(0.07, 3, false)).toBe(0.1);
+    expect(Object.is(fadeCurveAfter(0.03, -3, false), 0)).toBe(true);
+    expect(Object.is(fadeCurveAfter(-0.001, 1, true), 0)).toBe(true);
     for (let up = -300; up <= 300; up += 7) {
       const curve = fadeCurveAfter(0, up, false);
       expect(curve).toBeGreaterThanOrEqual(-1);
@@ -347,27 +382,29 @@ describe('gestures', () => {
     apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 960, fadeOut: 960, fadeOutCurve: -0.5 });
     const clip = clipA(s);
     const tempo = s.timeline.tempo;
-    const fadeIn = fade('fadeIn', clip);
-    expect(describeGesture(fadeIn, gestureChange(fadeIn, at(clip.start + 960, 0, 0), context(s)), tempo)).toBe(
+    const fadeIn = curve('fadeInCurve', clip);
+    expect(describeGesture(fadeIn, gestureChange(fadeIn, at(0, 0, 4), context(s)), tempo)).toBe(
       'Fade in 0.50 s, curve +0.32 (bowed up)',
+    );
+    const length = fade('fadeIn', clip);
+    expect(describeGesture(length, gestureChange(length, at(clip.start + 1920, 0, 36), context(s)), tempo)).toBe(
+      'Fade in 1.00 s, curve 0 (straight)',
     );
     const fadeOut = fade('fadeOut', clip);
     expect(describeGesture(fadeOut, undefined, tempo)).toBe('Fade out 0.50 s, curve -0.50 (bowed down)');
     expect(describeCurve(0)).toBe('curve 0 (straight)');
   });
 
-  it('straightens a fade on a double click, or both where the handles meet, and nothing straight already', () => {
+  it('straightens a fade on a double click, and nothing straight already', () => {
     const s = session();
     apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 960, fadeOut: 960, fadeInCurve: 0.5, fadeOutCurve: -1 });
     const clip = clipA(s);
-    // Only the curves: the lengths are left to whoever last set them.
+    // Only the curve: the lengths are left to whoever last set them.
     expect(straightenFade(clip, 'fadeIn')).toEqual({ type: 'clip.fade', clipId: 'a', fadeInCurve: 0 });
     expect(straightenFade(clip, 'fadeOut')).toEqual({ type: 'clip.fade', clipId: 'a', fadeOutCurve: 0 });
-    const both = straightenFade(clip, 'both');
-    expect(both).toEqual({ type: 'clip.fade', clipId: 'a', fadeInCurve: 0, fadeOutCurve: 0 });
-    apply(s, both as Change);
-    expect(clipA(s)).toMatchObject({ fadeIn: 960, fadeOut: 960, fadeInCurve: 0, fadeOutCurve: 0 });
-    expect(straightenFade(clipA(s), 'both')).toBeUndefined();
+    apply(s, straightenFade(clip, 'fadeIn') as Change);
+    expect(clipA(s)).toMatchObject({ fadeIn: 960, fadeOut: 960, fadeInCurve: 0, fadeOutCurve: -1 });
+    expect(straightenFade(clipA(s), 'fadeIn')).toBeUndefined();
   });
 
   it('changes gain by dragging up and down, finely with Shift, within the limits', () => {

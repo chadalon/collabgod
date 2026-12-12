@@ -359,38 +359,46 @@ describe('the clip editor', () => {
     expect(submitted.map((c) => c.type)).toEqual(['clip.trim', 'clip.gain', 'clip.fade']);
   });
 
-  it('bends a fade dragged up or down, with its length, as one operation and one undo step (#198)', async () => {
+  it('bends a fade by dragging its curve up or down, as one operation and one undo step (#198)', async () => {
     const { editor, apply, session, submitted, clip } = setup();
     apply({ type: 'clip.fade', clipId: 'a', fadeIn: 960, fadeOut: 960 });
     editor.select('a');
     const before = canonical(session);
-    // The fade-in handle, at x 1056, dragged up 54 pixels, then right too, finely with Shift for a moment.
-    editor.down(1056, 4, none);
-    expect(editor.cursorAt(1056, 4)).toBe('move');
-    editor.move(1056, -50, none);
+    // The fade in's curve, halfway through it at x 1008: halfway up the body under the name
+    // strip, y 43. Dragged up 50 pixels, and sideways, which changes nothing; finely with Shift for a moment.
+    expect(editor.cursorAt(1008, 43)).toBe('ns-resize');
+    editor.down(1008, 43, none);
+    editor.move(1100, -7, none);
     expect(editor.status).toBe('Fade in 0.50 s, curve +0.50 (bowed up)');
     expect(editor.preview?.clips.get('a')).toMatchObject({ fadeIn: 960, fadeInCurve: 0.5 });
     editor.modifiersChanged({ shift: true, alt: false });
     expect(editor.status).toBe('Fade in 0.50 s, curve +0.10 (bowed up)');
-    editor.move(1152, -50, none);
-    expect(editor.status).toBe('Fade in 1.00 s, curve +0.50 (bowed up)');
+    editor.modifiersChanged({ shift: false, alt: false });
     // Nothing is made until it is let go.
     expect(canonical(session)).toBe(before);
-    editor.up(1152, -50, none);
+    editor.up(1100, -7, none);
     await settle();
-    expect(submitted).toEqual([{ type: 'clip.fade', clipId: 'a', fadeIn: 1920, fadeInCurve: 0.5 }]);
-    expect(clip('a')).toMatchObject({ fadeIn: 1920, fadeInCurve: 0.5, fadeOutCurve: 0 });
-    // The fade out, dragged down: the other way.
-    editor.down(1824, 4, none);
-    editor.move(1824, 34, none);
-    editor.up(1824, 34, none);
+    expect(submitted).toEqual([{ type: 'clip.fade', clipId: 'a', fadeInCurve: 0.5 }]);
+    expect(clip('a')).toMatchObject({ fadeIn: 960, fadeInCurve: 0.5, fadeOutCurve: 0 });
+    // The fade out's curve, dragged down: the other way.
+    editor.down(1872, 43, none);
+    editor.move(1872, 69, none);
+    editor.up(1872, 69, none);
     await settle();
     expect(clip('a')).toMatchObject({ fadeOut: 960, fadeOutCurve: -0.26 });
+    // The handle only sets the length, however far up it goes.
+    expect(editor.cursorAt(1056, 4)).toBe('col-resize');
+    editor.down(1056, 4, none);
+    editor.move(1152, -50, none);
+    expect(editor.status).toBe('Fade in 1.00 s, curve +0.50 (bowed up)');
+    editor.up(1152, -50, none);
+    await settle();
+    expect(submitted.at(-1)).toEqual({ type: 'clip.fade', clipId: 'a', fadeIn: 1920 });
   });
 
-  it('straightens a fade on a double click on its handle, and both where they meet (#198)', async () => {
+  it('straightens a fade on a double click on its curve, and nothing on its handle (#198)', async () => {
     const { editor, apply, submitted, clip } = setup();
-    apply({ type: 'clip.fade', clipId: 'a', fadeIn: 960, fadeOut: 960, fadeInCurve: 0.5, fadeOutCurve: -1 });
+    apply({ type: 'clip.fade', clipId: 'a', fadeIn: 960, fadeOut: 960, fadeOutCurve: -1 });
     // As a browser sends one: two presses, then the double click.
     const doubleClick = (x: number, y: number): boolean => {
       for (let press = 0; press < 2; press++) {
@@ -401,76 +409,79 @@ describe('the clip editor', () => {
     };
     editor.select('a');
     expect(doubleClick(1200, 36)).toBe(false);
-    expect(doubleClick(1056, 4)).toBe(true);
+    expect(doubleClick(1872, 4)).toBe(false);
+    // The fade out bowed down to -1: nine tenths of the way from its silent end, x 1834, it is
+    // 0.9^8, 0.43, of the way up, y 47.
+    expect(doubleClick(1834, 47)).toBe(true);
     await settle();
-    expect(clip('a')).toMatchObject({ fadeInCurve: 0, fadeOutCurve: -1 });
+    expect(submitted).toEqual([{ type: 'clip.fade', clipId: 'a', fadeOutCurve: 0 }]);
+    expect(clip('a')).toMatchObject({ fadeIn: 960, fadeOut: 960, fadeOutCurve: 0 });
     // Already straight: nothing to make.
-    expect(doubleClick(1056, 4)).toBe(true);
-    expect(submitted).toHaveLength(1);
-    apply({ type: 'clip.fade', clipId: 'a', fadeIn: 4800, fadeOut: 4800, fadeInCurve: 0.25 });
-    expect(doubleClick(1440, 4)).toBe(true);
+    expect(doubleClick(1872, 43)).toBe(true);
     await settle();
-    // Only the curves: the lengths are left to whoever last set them.
-    expect(submitted.at(-1)).toEqual({ type: 'clip.fade', clipId: 'a', fadeInCurve: 0, fadeOutCurve: 0 });
+    expect(submitted).toHaveLength(1);
   });
 
-  it("does nothing on a double click on the corner of a clip that wasn't selected (#198)", async () => {
+  it("does nothing on a double click on the curve of a clip that wasn't selected (#198)", async () => {
     const { editor, apply, submitted, clip } = setup();
     apply({ type: 'clip.fade', clipId: 'a', fadeIn: 960, fadeOut: 960, fadeInCurve: 0.5 });
-    // No handles were drawn when the first press came: it selects the clip, and the double click does nothing.
-    editor.down(1056, 4, none);
-    editor.up(1056, 4, none);
+    // 0.5^(1/2.83), 0.78 of the way up halfway through the fade in: y 27.
+    const [x, y] = [1008, 27];
+    // No curve could be grabbed at the first press: it selects the clip, and the double click does nothing.
+    editor.down(x, y, none);
+    editor.up(x, y, none);
     expect(editor.selected?.id).toBe('a');
-    editor.down(1056, 4, none);
-    editor.up(1056, 4, none);
-    expect(editor.doubleClick(1056, 4)).toBe(false);
-    // A press on the handle, then one elsewhere, is not a double click on it either.
-    editor.down(1056, 4, none);
-    editor.up(1056, 4, none);
+    editor.down(x, y, none);
+    editor.up(x, y, none);
+    expect(editor.doubleClick(x, y)).toBe(false);
+    // A press on the curve, then one elsewhere, is not a double click on it either.
+    editor.down(x, y, none);
+    editor.up(x, y, none);
     editor.down(1200, 36, none);
     editor.up(1200, 36, none);
-    expect(editor.doubleClick(1056, 4)).toBe(false);
+    expect(editor.doubleClick(x, y)).toBe(false);
     await settle();
     expect(submitted).toEqual([]);
     expect(clip('a')?.fadeInCurve).toBe(0.5);
+    // Both presses on it, it straightens.
+    editor.down(x, y, none);
+    editor.up(x, y, none);
+    editor.down(x, y, none);
+    editor.up(x, y, none);
+    expect(editor.doubleClick(x, y)).toBe(true);
+    await settle();
+    expect(clip('a')?.fadeInCurve).toBe(0);
   });
 
-  it('where the fade handles meet, waits for the drag to go clearly sideways, or up or down, before picking a fade (#198)', async () => {
-    const { editor, apply, submitted } = setup();
-    const meeting = { type: 'clip.fade', clipId: 'a', fadeIn: 4800, fadeOut: 4800 } as const;
-    apply(meeting);
+  it('where the fade handles meet, moves a fade only once the drag goes sideways, and grabs each curve on its own side (#198)', async () => {
+    const { editor, apply, submitted, clip } = setup();
+    apply({ type: 'clip.fade', clipId: 'a', fadeIn: 4800, fadeOut: 4800 });
     editor.select('a');
-    // A pixel at a time, as a hand moves: up, drifting a pixel or two left, bends the fade out.
+    // Straight up, drifting a pixel or two sideways: a handle does not move up, so nothing.
     editor.down(1440, 4, none);
     for (const [x, y] of [
       [1439, 3],
       [1439, 1],
-      [1438, 0],
-      [1438, -1],
       [1438, -30],
     ] as const)
       editor.move(x, y, none);
-    expect(editor.status).toMatch(/^Fade out/);
     editor.up(1438, -30, none);
     await settle();
-    expect(submitted.at(-1)).toEqual({ type: 'clip.fade', clipId: 'a', fadeOutCurve: 0.3 });
-    // Left, a pixel at a time and wobbling up and down: the fade in, once past the slack.
-    apply({ ...meeting, fadeOutCurve: 0 });
-    editor.down(1440, 4, none);
-    for (const [x, y] of [
-      [1439, 4],
-      [1438, 5],
-      [1437, 3],
-      [1436, 4],
-      [1435, 4],
-      [1340, 4],
-    ] as const) {
-      editor.move(x, y, none);
-    }
-    expect(editor.status).toMatch(/^Fade in/);
-    editor.up(1340, 4, none);
+    expect(submitted).toEqual([]);
+    // Each curve is halfway up the body halfway through its own fade, apart from the other.
+    editor.down(1200, 43, none);
+    editor.move(1200, 23, none);
+    editor.up(1200, 23, none);
     await settle();
-    expect(submitted.at(-1)).toEqual({ type: 'clip.fade', clipId: 'a', fadeIn: 3840 });
+    editor.down(1680, 43, none);
+    editor.move(1680, 63, none);
+    editor.up(1680, 63, none);
+    await settle();
+    expect(submitted).toEqual([
+      { type: 'clip.fade', clipId: 'a', fadeInCurve: 0.2 },
+      { type: 'clip.fade', clipId: 'a', fadeOutCurve: -0.2 },
+    ]);
+    expect(clip('a')).toMatchObject({ fadeIn: 4800, fadeOut: 4800, fadeInCurve: 0.2, fadeOutCurve: -0.2 });
   });
 
   it('makes nothing when a drag is cancelled, or never moved past the threshold', () => {

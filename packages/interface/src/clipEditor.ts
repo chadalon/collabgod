@@ -32,7 +32,6 @@ import {
   cursorFor,
   describeGesture,
   duplicateChange,
-  FADE_AXIS_SLACK_PX,
   fadeHandlesMeet,
   type Gesture,
   gestureChange,
@@ -119,11 +118,11 @@ export class ClipEditor {
   /** Where dragged files would land, in the arrangement. */
   private dropHint: { x: number; y: number } | undefined;
   /**
-   * The fade handle each of the last two presses was on, as `clipId fadeIn`, or undefined for
-   * a press anywhere else. A double click acts only if both of its presses were on a handle: a
-   * clip's handles appear when its first press selects it, and the person never saw one there.
+   * The fade curve each of the last two presses was on, as `clipId fadeInCurve`, or undefined
+   * for a press anywhere else. A double click acts only if both of its presses were on that
+   * curve: curves are grabbed only on a selected clip, and the first press may have selected it.
    */
-  private pressedHandles: [string | undefined, string | undefined] = [undefined, undefined];
+  private pressedCurves: [string | undefined, string | undefined] = [undefined, undefined];
 
   constructor(private readonly host: ClipEditorHost) {}
 
@@ -178,8 +177,8 @@ export class ClipEditor {
     const view = this.host.view;
     const camera = this.host.camera();
     const hit = busy ? undefined : hitClip(view, camera, x, y, this.selectedId);
-    const handle = hit?.part === 'fadeIn' || hit?.part === 'fadeOut' ? `${hit.clipId} fade` : undefined;
-    this.pressedHandles = [this.pressedHandles[1], handle];
+    const curve = hit?.part === 'fadeInCurve' || hit?.part === 'fadeOutCurve' ? `${hit.clipId} ${hit.part}` : undefined;
+    this.pressedCurves = [this.pressedCurves[1], curve];
     if (busy) return true;
     if (hit === undefined) {
       this.select(undefined);
@@ -199,8 +198,8 @@ export class ClipEditor {
           }
         : hit.part === 'gain'
           ? { kind: 'gain', clip, downY: y }
-          : hit.part === 'fadeIn' || hit.part === 'fadeOut'
-            ? { kind: hit.part, clip, downX: x, downY: y }
+          : hit.part === 'fadeInCurve' || hit.part === 'fadeOutCurve'
+            ? { kind: hit.part, clip, downY: y }
             : { kind: hit.part, clip };
     const eitherFade =
       (hit.part === 'fadeIn' || hit.part === 'fadeOut') &&
@@ -230,20 +229,11 @@ export class ClipEditor {
     this.copyIf(drag, mods.alt);
     if (!drag.started) {
       if (Math.hypot(x - drag.downX, y - drag.downY) < DRAG_THRESHOLD) return;
-      // Where the fade handles meet, the drag waits until it has clearly gone sideways, or up or
-      // down: a hand dragging straight up drifts a pixel or two sideways.
-      const leftwards = drag.downX - x;
-      if (drag.eitherFade && Math.max(Math.abs(leftwards), Math.abs(y - drag.downY)) <= FADE_AXIS_SLACK_PX) return;
+      // A fade handle only moves sideways. Where the handles meet, the drag waits until it has
+      // gone sideways as far, then leftwards takes the fade in and rightwards the fade out.
+      if (drag.eitherFade && Math.abs(x - drag.downX) < DRAG_THRESHOLD) return;
       drag.started = true;
-      // Leftwards shortens the fade in; rightwards, or up or down, the fade out.
-      if (drag.eitherFade) {
-        drag.gesture = {
-          kind: leftwards > FADE_AXIS_SLACK_PX ? 'fadeIn' : 'fadeOut',
-          clip: drag.gesture.clip,
-          downX: drag.downX,
-          downY: drag.downY,
-        };
-      }
+      if (drag.eitherFade) drag.gesture = { kind: x < drag.downX ? 'fadeIn' : 'fadeOut', clip: drag.gesture.clip };
     }
     drag.change = gestureChange(drag.gesture, this.pointerAt(x, y, mods), {
       view: this.host.view,
@@ -285,22 +275,19 @@ export class ClipEditor {
   }
 
   /**
-   * A double click of the main button. On a fade handle of the selected clip, its curve goes back
-   * to a straight line, as one operation; where the two handles meet, both curves do. True if it
-   * was on a fade handle.
+   * A double click of the main button. On a fade's curve on the selected clip, the curve goes
+   * back to a straight line, as one operation. True if it was on a fade's curve.
    */
   doubleClick(x: number, y: number): boolean {
     if (this.busy) return false;
     const view = this.host.view;
-    const camera = this.host.camera();
-    const hit = hitClip(view, camera, x, y, this.selectedId);
-    if (hit === undefined || (hit.part !== 'fadeIn' && hit.part !== 'fadeOut')) return false;
-    const key = `${hit.clipId} fade`;
-    if (this.pressedHandles[0] !== key || this.pressedHandles[1] !== key) return false;
+    const hit = hitClip(view, this.host.camera(), x, y, this.selectedId);
+    if (hit === undefined || (hit.part !== 'fadeInCurve' && hit.part !== 'fadeOutCurve')) return false;
+    const key = `${hit.clipId} ${hit.part}`;
+    if (this.pressedCurves[0] !== key || this.pressedCurves[1] !== key) return false;
     const clip = view.clips.get(hit.clipId);
     if (clip === undefined) return false;
-    const both = fadeHandlesMeet(clipBox(clip, view.trackOrder.indexOf(clip.trackId), camera));
-    const change = straightenFade(clip, both ? 'both' : hit.part);
+    const change = straightenFade(clip, hit.part === 'fadeInCurve' ? 'fadeIn' : 'fadeOut');
     if (change !== undefined) void this.submit(change);
     return true;
   }
