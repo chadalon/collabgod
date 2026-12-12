@@ -148,7 +148,12 @@
           }
         ]
       }
-    ]
+    ],
+    "timeline": {
+      "tempo": 120,
+      "numerator": 4,
+      "denominator": 4
+    }
   },
   "levels": [
     {

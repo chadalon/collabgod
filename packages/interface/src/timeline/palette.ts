@@ -35,6 +35,14 @@ export const colours = {
   clipText: hex('#f1f4fa', 0.92),
   missingText: hex('#c9ced9', 0.85),
   playhead: hex('#ff5c7a'),
+  /** The loop range on the ruler, looping and not. */
+  loop: hex('#4f8cff', 0.9),
+  loopOff: hex('#6c7487', 0.55),
+  /** The loop's ends, which a drag takes hold of. */
+  loopHandle: hex('#9cc0ff'),
+  loopHandleOff: hex('#a3abbd', 0.8),
+  /** The band along the bottom of the ruler where the loop is drawn and edited. */
+  loopBand: hex('#0f1219'),
 } as const;
 
 /** Track colours, by row, until tracks have colours of their own. */

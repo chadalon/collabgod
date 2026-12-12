@@ -388,11 +388,13 @@ namespace collabgod
                       "infinity is written as null, which the page refuses");
 
             bridge::Frame frame;
-            r.expect (! bridge::read (
-                          juce::JSON::parse (R"({"seq":1,"hostTimeMs":2,"lastProbe":-1,"lateCallbacks":0,"extra":0})"),
-                          frame, "frame", error)
-                          && error == "frame.extra is not a field of Frame",
-                      "an unknown field is refused by name: " + error);
+            r.expect (
+                ! bridge::read (
+                    juce::JSON::parse (
+                        R"({"seq":1,"hostTimeMs":2,"lastProbe":-1,"lateCallbacks":0,"transport":{"playing":false,"waiting":false,"position":0,"looping":false,"loopStart":0,"loopEnd":8,"metronome":false,"resumes":0},"extra":0})"),
+                    frame, "frame", error)
+                    && error == "frame.extra is not a field of Frame",
+                "an unknown field is refused by name: " + error);
 
             r.expect (bridge::sameJson (juce::JSON::parse (R"({"a":[1,2.5],"b":{"c":true}})"),
                                         juce::JSON::parse (R"({"b":{"c":true},"a":[1.0,2.5]})")),

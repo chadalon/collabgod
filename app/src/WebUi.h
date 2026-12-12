@@ -27,7 +27,8 @@ namespace collabgod
         Everything here runs on the message thread.
     */
     class WebUi final : public juce::Component,
-                        private juce::Timer
+                        private juce::Timer,
+                        private juce::AsyncUpdater
     {
     public:
         WebUi (BridgeHost&, UiSettings);
@@ -36,17 +37,27 @@ namespace collabgod
         void paint (juce::Graphics&) override;
         void resized() override;
 
+        /** Gives the page the keyboard soon, if its window is the active one then, so the page's
+            shortcuts work without a click (#166). The window calls this when it becomes active
+            or gets the keyboard; the page's own load calls it too. Calls close together give the
+            keyboard once. */
+        void focusPage();
+
     private:
+        /** The web view, told when a page has loaded. */
+        class PageView;
+
         juce::WebBrowserComponent::Options makeOptions();
         void displayRefreshed();
         void timerCallback() override;
+        void handleAsyncUpdate() override;
 
         BridgeHost& host;
         const UiSettings settings;
         std::unique_ptr<FolderWatcher> watcher;
         /** Cleared before the web view goes, so a late answer to the page is dropped (bridge::withHandlers). */
         std::shared_ptr<std::atomic<bool>> pageOpen = std::make_shared<std::atomic<bool>> (true);
-        std::unique_ptr<juce::WebBrowserComponent> browser;
+        std::unique_ptr<PageView> browser;
         std::unique_ptr<juce::VBlankAttachment> vblank;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WebUi)

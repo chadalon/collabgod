@@ -76,7 +76,7 @@ export function effectiveFades(clip: Pick<ClipValues, 'length' | 'fadeIn' | 'fad
 /**
  * The exponent of a fade whose curve is `curve`: 2^(-3 × curve), so 1 for a straight line,
  * 1/8 at +1 and 8 at -1. The page, the engine's reference and the app all use this formula,
- * and the examples in `app/test/projection/08-fade-curves.json` hold all three to it.
+ * and the examples in `app/test/projection/09-fade-curves.json` hold all three to it.
  */
 export function fadeExponent(curve: number): number {
   return 2 ** (-FADE_CURVE_OCTAVES * curve);

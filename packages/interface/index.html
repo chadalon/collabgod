@@ -24,10 +24,16 @@
           'Segoe UI',
           sans-serif;
       }
+      /* The toolbar on top, the timeline below it: nothing covers the ruler (#187). */
+      body {
+        display: flex;
+        flex-direction: column;
+      }
       #surface {
         display: block;
+        flex: 1 1 auto;
         width: 100%;
-        height: 100%;
+        min-height: 0;
       }
       #diagnostics {
         position: fixed;
@@ -47,13 +53,19 @@
         white-space: pre-wrap;
         user-select: text;
       }
-      /* The toolbar, over the ruler's right end, until the design system (#33) restyles it. */
+      /* The toolbar, in a strip of its own above the timeline, until the design system (#33)
+         restyles it. A narrow window wraps it onto more lines rather than cover the ruler. */
+      #top {
+        position: relative;
+        flex: none;
+      }
       #toolbar {
-        position: fixed;
-        top: 3px;
-        right: 8px;
         display: flex;
-        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 6px;
+        padding: 4px 8px;
+        border-bottom: 1px solid rgb(38 43 56);
       }
       #toolbar button {
         font: inherit;
@@ -67,6 +79,30 @@
       #toolbar button[aria-pressed='true'] {
         background: rgb(42 66 112);
         border-color: rgb(79 140 255);
+      }
+      #toolbar input,
+      #toolbar select {
+        font: inherit;
+        font-size: 12px;
+        color: rgb(216 221 232);
+        background: rgb(30 35 46);
+        border: 1px solid rgb(48 55 70);
+        border-radius: 4px;
+      }
+      #toolbar #tempo {
+        width: 64px;
+      }
+      #toolbar #numerator {
+        width: 40px;
+      }
+      #toolbar .readout {
+        align-self: center;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        color: rgb(163 171 189);
+      }
+      #toolbar #position {
+        min-width: 140px;
       }
       #toolbar .group {
         display: flex;
@@ -134,11 +170,12 @@
         text-align: center;
         color: rgb(240 120 110);
       }
-      /* The audio settings (#27), until the design system (#33) restyles them. */
+      /* The audio settings (#27), below the toolbar, until the design system (#33) restyles them. */
       #audio {
-        position: fixed;
-        top: 32px;
+        position: absolute;
+        top: calc(100% + 4px);
         right: 12px;
+        z-index: 1;
         width: 340px;
         padding: 12px 14px;
         background: rgb(20 23 31 / 96%);
@@ -172,45 +209,91 @@
     </style>
   </head>
   <body>
+    <header id="top">
+      <div id="toolbar">
+        <div class="group" role="group" aria-label="Transport">
+          <button id="play-button" type="button" aria-pressed="false" title="Play or stop (Space)">Play</button>
+          <button
+            id="loop-button"
+            type="button"
+            aria-pressed="false"
+            title="Loop (L). Drag in the strip along the bottom of the ruler to draw the range, or click the loop there"
+          >
+            Loop
+          </button>
+          <button id="metronome-button" type="button" aria-pressed="false" title="Metronome">Click</button>
+          <span id="position" class="readout" title="Bar, beat and sixteenth · minutes and seconds"
+            >1.1.1 · 0:00.000</span
+          >
+          <input
+            id="tempo"
+            type="number"
+            min="20"
+            max="999"
+            step="0.01"
+            value="120"
+            title="Tempo in quarter notes a minute: the whole project's, shared with everyone in it"
+            aria-label="Tempo"
+          />
+          <input
+            id="numerator"
+            type="number"
+            min="1"
+            max="32"
+            step="1"
+            value="4"
+            title="Beats in a bar: the whole project's, shared with everyone in it"
+            aria-label="Beats in a bar"
+          />
+          <span class="readout">/</span>
+          <select id="denominator" title="The note value of a beat" aria-label="Beat note value">
+            <option>1</option>
+            <option>2</option>
+            <option selected>4</option>
+            <option>8</option>
+            <option>16</option>
+            <option>32</option>
+          </select>
+        </div>
+        <div class="group" role="group" aria-label="Project">
+          <button type="button" data-project="new" title="A new, empty project (Ctrl+N or Cmd+N)">New</button>
+          <button type="button" data-project="open" title="Open a project file (Ctrl+O or Cmd+O)">Open…</button>
+          <button type="button" data-project="save" title="Save this project (Ctrl+S or Cmd+S)">Save</button>
+          <button
+            type="button"
+            data-project="saveAs"
+            title="Save another copy of this same project somewhere else (Ctrl+Shift+S or Cmd+Shift+S)"
+          >
+            Save As…
+          </button>
+          <button
+            type="button"
+            data-project="saveAsNew"
+            title="Save a copy that becomes a different project, to start another song or use as a template"
+          >
+            Save as New Project…
+          </button>
+        </div>
+        <div class="group" role="group" aria-label="Edit">
+          <button type="button" data-project="addTrack" title="A new track at the end (Ctrl+T or Cmd+T)">
+            Add track
+          </button>
+          <button
+            type="button"
+            data-project="importAudio"
+            title="Add audio files to the selected track, or the first, at the playhead (Ctrl+I or Cmd+I). Files can be dropped on a track too"
+          >
+            Import audio…
+          </button>
+        </div>
+        <button id="snap-button" type="button" aria-pressed="true" title="Snap to the grid on screen">Snap</button>
+        <button id="audio-button" type="button" title="Audio settings (Ctrl+, or Cmd+,)">Audio</button>
+      </div>
+      <section id="audio" hidden></section>
+    </header>
     <canvas id="surface"></canvas>
     <pre id="diagnostics" hidden></pre>
     <p id="no-webgl" hidden>This web view has no WebGL2, so the timeline cannot be drawn.</p>
-    <div id="toolbar">
-      <div class="group" role="group" aria-label="Project">
-        <button type="button" data-project="new" title="A new, empty project (Ctrl+N or Cmd+N)">New</button>
-        <button type="button" data-project="open" title="Open a project file (Ctrl+O or Cmd+O)">Open…</button>
-        <button type="button" data-project="save" title="Save this project (Ctrl+S or Cmd+S)">Save</button>
-        <button
-          type="button"
-          data-project="saveAs"
-          title="Save another copy of this same project somewhere else (Ctrl+Shift+S or Cmd+Shift+S)"
-        >
-          Save As…
-        </button>
-        <button
-          type="button"
-          data-project="saveAsNew"
-          title="Save a copy that becomes a different project, to start another song or use as a template"
-        >
-          Save as New Project…
-        </button>
-      </div>
-      <div class="group" role="group" aria-label="Edit">
-        <button type="button" data-project="addTrack" title="A new track at the end (Ctrl+T or Cmd+T)">
-          Add track
-        </button>
-        <button
-          type="button"
-          data-project="importAudio"
-          title="Add audio files to the selected track, or the first, at the playhead (Ctrl+I or Cmd+I). Files can be dropped on a track too"
-        >
-          Import audio…
-        </button>
-      </div>
-      <button id="snap-button" type="button" aria-pressed="true" title="Snap to the grid on screen">Snap</button>
-      <button id="audio-button" type="button" title="Audio settings (Ctrl+, or Cmd+,)">Audio</button>
-    </div>
-    <section id="audio" hidden></section>
     <p id="notice" role="status" hidden></p>
     <dialog id="prompt"></dialog>
     <script type="module" src="app.js"></script>

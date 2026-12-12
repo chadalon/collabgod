@@ -75,6 +75,15 @@ namespace collabgod
             std::vector<ClipState> clips; ///< sorted by id
         };
 
+        /** The project's tempo and time signature (timelineSet). The tempo is quarter notes per
+            minute, whatever the time signature, as in the session. */
+        struct Timeline
+        {
+            double tempo = 120.0;
+            int numerator = 4, denominator = 4;
+            bool operator== (const Timeline&) const = default;
+        };
+
         struct Timing
         {
             int samples = 0;
@@ -105,6 +114,9 @@ namespace collabgod
         void clipSet (const ClipValues&);
         void clipRemove (const juce::String& id);
         void reset (const juce::String& reason);
+        /** Sets the tempo sequence, which only the metronome follows: clips are placed in seconds
+            by the page, so this moves none of them. */
+        void timelineSet (const Timeline&);
 
         /** Around every batch: the end rebuilds Tracktion's playback graph, once. */
         void beginBatch();
@@ -117,6 +129,15 @@ namespace collabgod
         std::vector<TrackState> readback() const;
 
         Stats stats() const;
+
+        /** The tempo and time signature, read from Tracktion's tempo sequence. */
+        Timeline timeline() const;
+
+        /** The fastest tempo Tracktion's tempo sequence takes. Above it, the sequence is given a
+            fraction of the tempo and the same multiple of the denominator, which is the same
+            length of beat: Tracktion's beat is a 1/denominator note (its default,
+            lengthOfOneBeatDependsOnTimeSignature), at a tempo counted in quarter notes. */
+        static constexpr double tracktionMaxTempo = 300.0;
 
         /** The last batch's times, in milliseconds: changing the edit, then rebuilding the graph. */
         std::pair<double, double> lastBatchMs() const
@@ -135,9 +156,9 @@ namespace collabgod
         /** Gain on the master bus, so overlapping clips do not go over full scale (finding 11). */
         static constexpr float headroomDb = -6.0f;
         /** The property on Tracktion's tracks and clips that holds the model's id. */
-        static const juce::Identifier modelIdProperty, sampleHashProperty, fileProperty;
+        static const juce::Identifier modelIdProperty, sampleHashProperty, fileProperty, beatScaleProperty;
         /** The properties on Tracktion's clips that hold each fade's power, which Tracktion's
-            FadeInOutNode raises the fade's position to (cmake/TracktionPatches.cmake, ADR-0026). */
+            FadeInOutNode raises the fade's position to (cmake/TracktionPatches.cmake, ADR-0027). */
         static const juce::Identifier fadeInPowerProperty, fadeOutPowerProperty;
 
         /** How many times a curve of 1 halves a fade's power, and -1 doubles it. */
@@ -145,7 +166,7 @@ namespace collabgod
 
         /** The power of a fade whose curve is `curve`: 2^(-3 × curve), 1 for a straight line, 1/8
             at +1 and 8 at -1. The same formula as fadeExponent in packages/session/src/values.ts;
-            the examples in app/test/projection/08-fade-curves.json hold both to it. */
+            the examples in app/test/projection/09-fade-curves.json hold both to it. */
         static double fadePower (double curve) { return std::exp2 (-fadeCurveOctaves * curve); }
 
         /** The curve whose power is `power`. */
@@ -179,6 +200,7 @@ namespace collabgod
 
         [[noreturn]] void refuse (const juce::String&);
         void checkValues (const ClipValues&) const;
+        void writeTimeline (const Timeline&);
 
         tracktion::AudioTrack* findTrack (const juce::String& id) const;
         tracktion::WaveAudioClip* findClip (const juce::String& id) const;

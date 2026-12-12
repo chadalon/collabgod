@@ -1,4 +1,4 @@
-# ADR-0026: A fade's curve is a power of its position, played by a patch to Tracktion's fade node
+# ADR-0027: A fade's curve is a power of its position, played by a patch to Tracktion's fade node
 
 - **Status:** Proposed
 - **Date:** 2026-12-09
@@ -14,7 +14,7 @@ Whichever it is must keep working with the fades the projection adds when a soun
 
 ## Decision
 
-**The curve.** Each fade has a curve from −1 to +1, 0 a straight line. A fade's level at `t`, from 0 at its silent end to 1 at its full one, is `t^k` with `k = 2^(−3 × curve)`: from `t^8` at −1 (bowed down: quiet for longer) through `t` at 0 to `t^(1/8)` at +1 (bowed up: loud sooner). A fade out is a fade in played backwards, so dragging either handle up bows it up. `fadeExponent` and `fadeGain` in `packages/session/src/values.ts` are the page's, the reference's and the shader's; `EngineProjection::fadePower` and `fadeGain` are the app's. `app/test/projection/08-fade-curves.json` holds levels worked out by the page's formula, which the page's tests hold the reference to, and which `--projection-test` holds the app's formula and what Tracktion plays to.
+**The curve.** Each fade has a curve from −1 to +1, 0 a straight line. A fade's level at `t`, from 0 at its silent end to 1 at its full one, is `t^k` with `k = 2^(−3 × curve)`: from `t^8` at −1 (bowed down: quiet for longer) through `t` at 0 to `t^(1/8)` at +1 (bowed up: loud sooner). A fade out is a fade in played backwards, so dragging either handle up bows it up. `fadeExponent` and `fadeGain` in `packages/session/src/values.ts` are the page's, the reference's and the shader's; `EngineProjection::fadePower` and `fadeGain` are the app's. `app/test/projection/09-fade-curves.json` holds levels worked out by the page's formula, which the page's tests hold the reference to, and which `--projection-test` holds the app's formula and what Tracktion plays to.
 
 **The engine.** A patch to Tracktion's `FadeInOutNode` (`cmake/TracktionPatches.cmake`, patch 4, to be reported upstream with #182) gives the node a power for each fade, raises the fade's position to it for each sample, and leaves Tracktion's own shapes as they were when the power is 1. `createFadeNodeForClip` reads each clip's powers from two properties of its state, `collabgodFadeInPower` and `collabgodFadeOutPower`, which `EngineProjection` writes. On the audio thread the patch is `std::pow` on each sample of a fade, for each channel: no allocation, no lock, no wait.
 
@@ -37,4 +37,4 @@ Whichever it is must keep working with the fades the projection adds when a soun
 
 ## How we will know
 
-People drag curves on Windows and macOS and listen (the manual checks in #198's pull request). If the curves at either end sound too extreme, too close to a cut at +1 or to silence at −1, the range in octaves (`FADE_CURVE_OCTAVES`) is the one number to change, in the session, the reference and the app together, with `08-fade-curves.json` written again. If Tracktion takes the patch upstream, or adds continuous fades of its own, the patch goes and the projection writes whatever Tracktion then offers.
+People drag curves on Windows and macOS and listen (the manual checks in #198's pull request). If the curves at either end sound too extreme, too close to a cut at +1 or to silence at −1, the range in octaves (`FADE_CURVE_OCTAVES`) is the one number to change, in the session, the reference and the app together, with `09-fade-curves.json` written again. If Tracktion takes the patch upstream, or adds continuous fades of its own, the patch goes and the projection writes whatever Tracktion then offers.

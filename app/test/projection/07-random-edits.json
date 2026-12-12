@@ -48,6 +48,14 @@
     ],
     [
       {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 114,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
+      {
         "type": "clipSet",
         "args": {
           "id": "c2",
@@ -84,6 +92,14 @@
     ],
     [
       {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 73,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
+      {
         "type": "clipSet",
         "args": {
           "id": "c2",
@@ -116,6 +132,14 @@
     ],
     [
       {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 119,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
+      {
         "type": "clipSet",
         "args": {
           "id": "c2",
@@ -147,6 +171,14 @@
       }
     ],
     [
+      {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 140,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
       {
         "type": "clipSet",
         "args": {
@@ -246,6 +278,14 @@
       }
     ],
     [
+      {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 83,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
       {
         "type": "clipSet",
         "args": {
@@ -485,6 +525,14 @@
     ],
     [
       {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 80,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
+      {
         "type": "clipSet",
         "args": {
           "id": "c13",
@@ -561,6 +609,14 @@
       }
     ],
     [
+      {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 179,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
       {
         "type": "clipSet",
         "args": {
@@ -935,6 +991,14 @@
     ],
     [
       {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 176,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
+      {
         "type": "clipSet",
         "args": {
           "id": "c45",
@@ -1058,6 +1122,14 @@
       }
     ],
     [
+      {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 119,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
       {
         "type": "clipSet",
         "args": {
@@ -1218,6 +1290,14 @@
     ],
     [
       {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 161,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
+      {
         "type": "clipSet",
         "args": {
           "id": "c45",
@@ -1377,6 +1457,14 @@
     ],
     [
       {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 74,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
+      {
         "type": "clipSet",
         "args": {
           "id": "c45",
@@ -1529,6 +1617,14 @@
       }
     ],
     [
+      {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 96,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
       {
         "type": "clipSet",
         "args": {
@@ -1689,6 +1785,14 @@
       }
     ],
     [
+      {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 63,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
       {
         "type": "clipSet",
         "args": {
@@ -1947,6 +2051,14 @@
     ],
     [
       {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 117,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
+      {
         "type": "clipSet",
         "args": {
           "id": "c45",
@@ -2054,6 +2166,14 @@
     ],
     [
       {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 63,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
+      {
         "type": "clipSet",
         "args": {
           "id": "c45",
@@ -2160,6 +2280,14 @@
       }
     ],
     [
+      {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 88,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
       {
         "type": "clipSet",
         "args": {
@@ -2473,6 +2601,14 @@
     ],
     [
       {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 112,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
+      {
         "type": "clipSet",
         "args": {
           "id": "c45",
@@ -2600,6 +2736,14 @@
       }
     ],
     [
+      {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 141,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
       {
         "type": "clipSet",
         "args": {
@@ -2932,6 +3076,14 @@
     ],
     [
       {
+        "type": "timelineSet",
+        "args": {
+          "tempo": 91,
+          "numerator": 4,
+          "denominator": 4
+        }
+      },
+      {
         "type": "clipSet",
         "args": {
           "id": "c83",
@@ -3210,6 +3362,14 @@
       "type": "engineReset",
       "args": {
         "reason": "rebuild from the session"
+      }
+    },
+    {
+      "type": "timelineSet",
+      "args": {
+        "tempo": 91,
+        "numerator": 4,
+        "denominator": 4
       }
     },
     {
@@ -3643,6 +3803,11 @@
           }
         ]
       }
-    ]
+    ],
+    "timeline": {
+      "tempo": 91,
+      "numerator": 4,
+      "denominator": 4
+    }
   }
 }
