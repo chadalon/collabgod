@@ -69,8 +69,10 @@ set(_tg "${tracktion_SOURCE_DIR}/modules/tracktion_graph")
 #    such edit left a small tick, heard as crackle while edits came every frame on the
 #    MacBook. The patch starts reading 128 frames earlier and discards them. At 48 kHz in
 #    --edit-check's storm, ticks at block starts went from -63 to -78 dB and the clicks from
-#    2 to 7 a run to none; --projection-test edits a resampled clip while it plays and fails
-#    without it.
+#    2 to 7 a run to none. Since patch 3 an edit keeps the reader, so --projection-test's edits
+#    to a resampled clip pass without this; a jump still starts the filter afresh. So the test
+#    seeks in a resampled clip of a steady level while it plays, and fails without the patch,
+#    where the level strays by 0.3 % for a moment.
 #
 #    A clip that starts partway through a block is read from before its file's start (t below
 #    0), where the reader gives silence already. The first version of this patch moved that
