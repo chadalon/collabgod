@@ -1742,7 +1742,7 @@ namespace collabgod
             // Three seconds of wiggling, a frame (20 ms) apart, then four of listening.
             for (int i = 0; i < 150; ++i)
             {
-                f.batch (commands ("[{\"type\":\"clipSet\",\"args\":{" + clip (0.1 * std::sin (i * 0.7)) + "}}]"));
+                f.batch (commands (R"([{"type":"clipSet","args":{)" + clip (0.1 * std::sin (i * 0.7)) + "}}]"));
                 f.play (2);
             }
             f.play (blocks - 300);
