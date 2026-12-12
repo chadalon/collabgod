@@ -2,8 +2,15 @@
 
 import { describe, expect, it } from 'vitest';
 import { type Frame, FrameFeed } from '../src/feed';
+import { idleTransport } from '../src/transport';
 
-const frame = (seq: number, hostTimeMs = seq * 16.7): Frame => ({ seq, hostTimeMs, lastProbe: -1, lateCallbacks: 0 });
+const frame = (seq: number, hostTimeMs = seq * 16.7): Frame => ({
+  seq,
+  hostTimeMs,
+  lastProbe: -1,
+  lateCallbacks: 0,
+  transport: idleTransport,
+});
 
 describe('FrameFeed', () => {
   it('counts drawn frames that had no new engine frame', () => {

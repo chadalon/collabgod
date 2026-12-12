@@ -31,6 +31,7 @@ import { bridgeProjectApp, ProjectController, type ProjectPrompts } from './proj
 import { type ShaderProgramSource, shaderPrograms } from './shaders';
 import { type BenchmarkReport, formatReport } from './timeline/benchmark';
 import type { PeakComputer } from './timeline/peakWorker';
+import type { Transport } from './transport';
 
 export interface SelfCheckDeps {
   client: BridgeClient;
@@ -72,6 +73,8 @@ export interface SelfCheckDeps {
   closeRequests: () => number;
   /** The page's own project's title and saved state, to give the app back after the check. */
   projectState: () => { title: string; unsaved: boolean };
+  /** The page's transport (#30), which the check borrows and gives back stopped. */
+  transport: Transport;
 }
 
 export type Report = Infer<typeof SelfCheckReport>;
@@ -292,6 +295,66 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
     }
   });
 
+  // The transport (#30), through the real bridge on a simulated sound card: play waits for
+  // the engine if it must, the playhead moves on in frames, a seek lands, the loop and the
+  // metronome reach the engine, and stop stops. Given back stopped, as the page had it.
+  await step('transport', async () => {
+    const { transport } = deps;
+    const state = () => feed.latest?.transport;
+    const metronomeBefore = transport.metronome;
+    // Says what it waited for and what the engine last said, if it times out.
+    const until = async (what: string, ready: () => boolean, ms: number): Promise<void> => {
+      try {
+        await deps.waitFor(ready, ms);
+      } catch (e) {
+        throw new Error(
+          `${what}: ${e instanceof Error ? e.message : String(e)}; the engine last said ${JSON.stringify(state())}`,
+          { cause: e },
+        );
+      }
+    };
+    try {
+      transport.setLoop({ start: 0, end: 4 * 3840 });
+      transport.setMetronome(true);
+      transport.seek(3840);
+      transport.play();
+      for (const name of ['transportLoop', 'metronome', 'transportSeek', 'transportPlay'] as const) sent.add(name);
+      // Play waits until the engine has settled: the audio check above changed the output.
+      const asked = deps.now();
+      await until('waiting to play', () => state()?.playing === true, 4 * timeout);
+      const tookMs = Math.round(deps.now() - asked);
+      const loopEnd = transport.seconds(4 * 3840);
+      const s = state();
+      check(
+        s?.looping === true && Math.abs(s.loopEnd - loopEnd) < 1e-6 && s.metronome,
+        `transport: the frame does not show the loop to ${loopEnd} s and the metronome on: ${JSON.stringify(s)}`,
+      );
+      const from = s?.position ?? 0;
+      // Moved either way: it may go back to the loop's start.
+      await until(
+        `waiting to move on from ${from} s, ${tookMs} ms after play`,
+        () => Math.abs((state()?.position ?? from) - from) > 0.1,
+        timeout,
+      );
+      check(true, 'transport: the playhead moves on while playing');
+
+      const target = transport.seconds(3 * 3840);
+      transport.seek(3 * 3840);
+      await until(`waiting to land at ${target} s`, () => Math.abs((state()?.position ?? 0) - target) < 0.3, timeout);
+      check(true, 'transport: a seek while playing lands');
+
+      transport.stop();
+      sent.add('transportStop');
+      await until('waiting to stop', () => state()?.playing === false, timeout);
+      check(true, 'transport: stop stops');
+    } finally {
+      transport.stop();
+      transport.setLooping(false);
+      transport.setMetronome(metronomeBefore);
+      queue.flush();
+    }
+  });
+
   // Projects (#161): a new project joined by its first edit, saved twice (the second keeps a
   // backup), opened again by a second controller as this install's own, and saved as a new
   // project. `--bridge-check` gives the app a temporary folder for projects and for its data,
@@ -490,6 +553,18 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
     }
   });
 
+  // A drag on the ruler locks the pointer where the web view offers it, so it can zoom out
+  // past the top of the screen (#187). Granted only after a real click, which this check
+  // cannot make, so it says only whether the web view offers it at all; never a failure.
+  await step('pointer lock', async () => {
+    const offered =
+      typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.requestPointerLock === 'function';
+    await call('log', {
+      level: 'info',
+      message: `Pointer lock: ${offered ? 'offered by this web view' : 'not offered by this web view; a ruler drag follows the pointer instead'}`,
+    });
+  });
+
   // Waveform peaks are built in a worker (#31). The worker is a blob URL; check it starts
   // in this web view, and that what it builds comes back.
   await step('peak worker', async () => {
@@ -578,8 +653,10 @@ function engineCheckSession(): Session {
   return session;
 }
 
-/** An edit of each kind the engine commands carry: a track moved and one removed, a clip moved, changed and removed. */
+/** An edit of each kind the engine commands carry: the tempo and time signature, a track moved and one removed, a clip moved, changed and removed. */
 const engineCheckEdits: readonly Change[] = [
+  { type: 'tempo.set', tempo: 96 },
+  { type: 'timeSignature.set', timeSignature: { numerator: 7, denominator: 8 } },
   { type: 'track.move', trackId: 'bass', position: 'a' },
   { type: 'clip.move', clipId: 'k', trackId: 'bass', start: 3840 },
   { type: 'clip.gain', clipId: 's', gain: -6 },

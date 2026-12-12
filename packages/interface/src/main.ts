@@ -48,10 +48,20 @@ if (juce === undefined) {
   }
 } else {
   const prompt = document.getElementById('prompt') as HTMLDialogElement;
+  const byId = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
   const shell = new Shell(juce.backend, surface, panel, audioPanel, {
     peakWorkerSource,
     snapButton,
     prompts: new PagePrompts(prompt),
+    transportBar: {
+      play: byId('play-button') as HTMLButtonElement,
+      loop: byId('loop-button') as HTMLButtonElement,
+      metronome: byId('metronome-button') as HTMLButtonElement,
+      tempo: byId('tempo') as HTMLInputElement,
+      numerator: byId('numerator') as HTMLInputElement,
+      denominator: byId('denominator') as HTMLSelectElement,
+      position: byId('position'),
+    },
     notice: document.getElementById('notice'),
   });
   document.getElementById('audio-button')?.addEventListener('click', () => shell.toggleAudio());

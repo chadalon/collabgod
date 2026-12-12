@@ -10,7 +10,7 @@ import { projectOf, saveProject } from '@collabgod/project';
 import { opIdSource, Replica, Sequencer, Session } from '@collabgod/session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MEMBER_COLOURS } from '../src/project';
-import { Shell } from '../src/shell';
+import { keepsSpace, Shell } from '../src/shell';
 import type { Surface } from '../src/surface';
 
 const hex = (n: number, length = 64): string => n.toString(16).padStart(length, '0');
@@ -38,6 +38,18 @@ function commandsSince(host: FakeHost, from: number): string[] {
     .slice(from)
     .flat()
     .map((c: Command) => `${c.type} ${'id' in c.args ? String(c.args.id) : ''}`.trim());
+}
+
+const transportCommands = new Set(['transportPlay', 'transportStop', 'transportSeek', 'transportLoop', 'metronome']);
+
+/** The engine commands since `from`, without the transport's or probes. */
+function engineCommandsSince(host: FakeHost, from: number): string[] {
+  return commandsSince(host, from).filter((c) => !transportCommands.has(c) && !c.startsWith('probe'));
+}
+
+/** The transport's commands since `from`. */
+function transportCommandsSince(host: FakeHost, from: number): string[] {
+  return commandsSince(host, from).filter((c) => transportCommands.has(c));
 }
 
 describe('the shell', () => {
@@ -83,26 +95,59 @@ describe('the shell', () => {
     let from = host.batches.length;
     expect(await shell.project.openPath('/songs/theirs.collabgod')).toBe(true);
     expect(shell.projector.session).toBe(shell.project.view);
-    await vi.waitFor(() => expect(commandsSince(host, from)).toEqual(['trackAdd t1']));
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackAdd t1']));
+    // Another project: the transport stops at the start with no loop (#30), and the
+    // metronome is sent as the person left it.
+    expect(transportCommandsSince(host, from)).toEqual([
+      'transportStop',
+      'transportSeek',
+      'transportLoop',
+      'metronome',
+    ]);
 
     from = host.batches.length;
     expect(await shell.project.edit({ type: 'track.add', track: { id: 't2', name: 'Bass', position: 'r' } })).toBe(
       true,
     );
-    await vi.waitFor(() => expect(commandsSince(host, from)).toEqual(['trackAdd t2']));
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackAdd t2']));
+    // An edit leaves the transport alone.
+    expect(transportCommandsSince(host, from)).toEqual([]);
 
     from = host.batches.length;
     expect(await shell.project.undo()).toBe(true);
-    await vi.waitFor(() => expect(commandsSince(host, from)).toEqual(['trackRemove t2']));
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackRemove t2']));
 
     from = host.batches.length;
     expect(await shell.project.redo()).toBe(true);
-    await vi.waitFor(() => expect(commandsSince(host, from)).toEqual(['trackAdd t2']));
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackAdd t2']));
 
     from = host.batches.length;
     expect(await shell.project.newProject()).toBe(true);
     expect(shell.projector.session).toBe(shell.project.view);
-    await vi.waitFor(() => expect(commandsSince(host, from).sort()).toEqual(['trackRemove t1', 'trackRemove t2']));
+    await vi.waitFor(() =>
+      expect(engineCommandsSince(host, from).sort()).toEqual(['trackRemove t1', 'trackRemove t2']),
+    );
+    expect(transportCommandsSince(host, from)).toEqual([
+      'transportStop',
+      'transportSeek',
+      'transportLoop',
+      'metronome',
+    ]);
+  });
+  it('takes the playhead back to the start on Home, and changes nothing in the session', async () => {
+    const host = new FakeHost({
+      handlers: { engineReadback: () => ({ ...functions.engineReadback.example.result, tracks: [] }) },
+    });
+    const surface = { gl: null, canvas: {}, setPainter: () => undefined } as unknown as Surface;
+    const panel = { hidden: true, textContent: '' } as unknown as HTMLElement;
+    const shell = new Shell(host, surface, panel);
+    await shell.start();
+    const view = shell.project.view;
+    shell.transport.seek(3840 * 12);
+    expect(shell.transport.playhead).toBe(3840 * 12);
+    shell.home();
+    expect(shell.transport.playhead).toBe(0);
+    expect(shell.project.view).toBe(view);
   });
 
   it('makes one undo step of a drag that switched between copy and move, whichever it ended as', async () => {
@@ -172,6 +217,66 @@ describe('the shell', () => {
     expect(await shell.project.undo()).toBe(true);
     expect(view().clips.get('c1')?.start).toBe(0);
     expect(shell.project.history.undo).toHaveLength(undoSteps);
+  });
+
+  it('keeps playing where it is through a drag on a clip, the edit it makes and a save as a new project (#187)', async () => {
+    const file = othersFile();
+    const host = new FakeHost({
+      handlers: {
+        readProjectFile: () => ({ text: file, backupPath: '' }),
+        engineReadback: () => ({ ...functions.engineReadback.example.result, tracks: [] }),
+      },
+    });
+    const surface = { gl: null, canvas: {}, setPainter: () => undefined } as unknown as Surface;
+    const panel = { hidden: true, textContent: '' } as unknown as HTMLElement;
+    const shell = new Shell(host, surface, panel, undefined, {
+      prompts: {
+        unsavedChanges: () => Promise.resolve('discard'),
+        cannotOpen: () => Promise.resolve(false),
+        tell: () => Promise.resolve(),
+      },
+    });
+    await shell.start();
+    expect(await shell.project.openPath('/songs/theirs.collabgod')).toBe(true);
+    // Opening it stops the transport at the start; that batch goes before the drag's.
+    await vi.waitFor(() => expect(engineCommandsSince(host, 0)).toContain('trackAdd t1'));
+    const clip = {
+      id: 'c1',
+      trackId: 't1',
+      start: 0,
+      length: 960,
+      offset: 0,
+      gain: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+      sample: { fileHash: hex(1), name: 'kick.wav' },
+    };
+    expect(await shell.project.edit({ type: 'clip.add', clip })).toBe(true);
+    const none = { shift: false, alt: false };
+    // With no timeline the editor's camera is a tick to a pixel and 72 pixels a track.
+
+    const from = host.batches.length;
+    // A drag shows, and plays, a preview of the session: another view of the same project,
+    // not another project, so the playhead neither stops nor goes back to the start.
+    shell.editor.down(100, 36, none);
+    shell.editor.move(2100, 36, none);
+    expect(shell.editor.preview).toBeDefined();
+    shell.editor.move(3100, 36, none);
+    shell.editor.up(3100, 36, none);
+    await vi.waitFor(() => expect(shell.editor.busy).toBe(false));
+    expect(shell.project.view.clips.get('c1')?.start).toBe(3000);
+    // Saved as a new project: a new id, but the same music, playing on.
+    const id = shell.project.view.projectId;
+    expect(await shell.project.saveAsNewProject()).toBe(true);
+    expect(shell.project.view.projectId).not.toBe(id);
+
+    // The clip's sample is on no machine, so the engine hears of it no further. An edit after
+    // it shows that every batch before it has gone.
+    expect(await shell.project.edit({ type: 'track.add', track: { id: 't2', name: 'Bass', position: 'r' } })).toBe(
+      true,
+    );
+    await vi.waitFor(() => expect(engineCommandsSince(host, from)).toContain('trackAdd t2'));
+    expect(transportCommandsSince(host, from)).toEqual([]);
   });
 
   it('ignores the clip keys, undo and redo while a drag is under way or being made', async () => {
@@ -278,5 +383,29 @@ describe('the shell', () => {
       [{ shift: false, alt: true }],
       [{ shift: false, alt: false }],
     ]);
+  });
+});
+
+describe('Space', () => {
+  const el = (tagName: string, type?: string, isContentEditable = false) => ({
+    tagName,
+    isContentEditable,
+    ...(type === undefined ? {} : { type }),
+  });
+
+  it('plays and stops on buttons, lists and numbers, and types a space in text fields (#187)', () => {
+    for (const target of [el('BUTTON'), el('SELECT'), el('INPUT', 'number'), el('INPUT', 'checkbox'), el('DIV')])
+      expect(keepsSpace(target)).toBe(false);
+    for (const target of [el('INPUT', 'text'), el('INPUT', 'search'), el('TEXTAREA'), el('DIV', undefined, true)])
+      expect(keepsSpace(target)).toBe(true);
+  });
+
+  it('presses the focused button in an open dialog, and plays and stops outside one (#187)', () => {
+    const button = (insideOpenDialog: boolean) => ({
+      ...el('BUTTON'),
+      closest: (selector: string) => (selector === 'dialog[open]' && insideOpenDialog ? {} : null),
+    });
+    expect(keepsSpace(button(true))).toBe(true);
+    expect(keepsSpace(button(false))).toBe(false);
   });
 });
