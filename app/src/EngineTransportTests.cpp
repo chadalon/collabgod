@@ -1047,8 +1047,16 @@ namespace collabgod
             // half the quietest level the fade can have there: the tone's 0.25, by t^1.4 at the
             // most bowed curve sent, t from 1 at the clip's start to 0 at its end. Allowing a
             // block for where the position was read.
+            // Nothing counts until the clip is first heard: play's own start-up is silent for a few
+            // blocks before that, 2 to 13 here with no edit at all, more on a slow runner, while
+            // the position the transport reports already moves (CI found it with the loop over
+            // the whole clip, the one case where the clip should sound from the first block).
+            std::size_t firstHeard = 0;
+            while (firstHeard < positions.size()
+                   && peakOf (heard, static_cast<int> (firstHeard) * block, block) < 0.01f)
+                ++firstHeard;
             int expected = 0, silentBlocks = 0, firstSilent = -1, run = 0, longestRun = 0;
-            for (std::size_t b = 0; b < positions.size(); ++b)
+            for (std::size_t b = firstHeard; b < positions.size(); ++b)
             {
                 const auto at = positions[b];
                 if (at < std::max (1.0, loopStart) + 0.1 || at > std::min (3.0, loopEnd) - 0.1)
@@ -1073,10 +1081,9 @@ namespace collabgod
                  + (firstSilent >= 0 ? ", the first " + juce::String (firstSilent * blockSeconds, 2) + " s in" : "")
                  + "; playing " + (s.playing ? "yes" : "no") + ", resumes " + juce::String (s.resumes));
             r.expect (s.playing, "it is still playing");
-            // The bug was silence for as long as the edits went on: dozens of blocks in a row.
-            // A lone silent block, seen once on CI's Windows runner and once here in about twenty
-            // runs, is something else, most likely Tracktion muting a block or a graph swap
-            // (docs/realtime.md); it is reported above, not failed on here.
+            // The bug was silence for as long as the edits went on: dozens of blocks in a row. A
+            // lone silent block is reported above, not failed on: a graph swap or Tracktion
+            // muting a block can cost one (docs/realtime.md).
             r.expect (expected > 100 && longestRun <= 2,
                       "it never goes silent inside the clip: " + juce::String (silentBlocks) + " of "
                           + juce::String (expected) + " blocks silent, at most " + juce::String (longestRun)
