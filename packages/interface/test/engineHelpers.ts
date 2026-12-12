@@ -167,6 +167,7 @@ export class FakeEngine {
         id: t.id,
         clips: t.clips.map((c) => ({ ...c, playable: this.readable(c.file) })),
       })),
+      timeline: { ...this.document.timeline },
       stats: {
         batches: this.batches.length,
         commands: this.batches.reduce((n, b) => n + b.length, 0),

@@ -9,6 +9,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { diff, rebuildCommands } from '../src/engine/diff';
 import {
+  defaultTimeline,
   type EngineClip,
   type EngineDocument,
   emptyDocument,
@@ -130,18 +131,34 @@ const clipArb = (trackIds: readonly string[]) =>
     file: fc.constantFrom('/s/a.wav', '/s/b.wav'),
   });
 
+/** Mostly the default, so most diffs send no timelineSet, as most edits do not. */
+const timelineArb = fc.oneof(
+  { weight: 3, arbitrary: fc.constant(defaultTimeline) },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      tempo: fc.constantFrom(60, 90.5, 120, 300, 480),
+      numerator: fc.constantFrom(3, 4, 7),
+      denominator: fc.constantFrom(4, 8),
+    }),
+  },
+);
+
 const documentArb: fc.Arbitrary<EngineDocument> = fc
   .uniqueArray(fc.constantFrom('t1', 't2', 't3', 't4', 't5'), { maxLength: 5 })
   .chain((trackIds) =>
     (trackIds.length === 0
       ? fc.constant<EngineClip[]>([])
       : (fc.uniqueArray(clipArb(trackIds), { selector: (c) => c.id }) as fc.Arbitrary<EngineClip[]>)
-    ).map((clips) => ({
-      tracks: trackIds.map((id) => ({
-        id,
-        clips: clips.filter((c) => c.trackId === id).sort((a, b) => (a.id < b.id ? -1 : 1)),
+    ).chain((clips) =>
+      timelineArb.map((timeline) => ({
+        tracks: trackIds.map((id) => ({
+          id,
+          clips: clips.filter((c) => c.trackId === id).sort((a, b) => (a.id < b.id ? -1 : 1)),
+        })),
+        timeline,
       })),
-    })),
+    ),
   );
 
 describe('diff', () => {
@@ -186,8 +203,8 @@ describe('diff', () => {
       sampleHash: hash(1),
       file: '/s/a.wav',
     };
-    const from = { tracks: [{ id: 't1', clips: [clip] }] };
-    const to = { tracks: [{ id: 't1', clips: [{ ...clip, start: 2 }] }] };
+    const from = { tracks: [{ id: 't1', clips: [clip] }], timeline: defaultTimeline };
+    const to = { tracks: [{ id: 't1', clips: [{ ...clip, start: 2 }] }], timeline: defaultTimeline };
     expect(diff(from, to)).toEqual([
       {
         type: 'clipSet',
@@ -388,7 +405,10 @@ describe('EngineProjector', () => {
 
     // Everything but k is in the engine; k is listed as missing.
     const want = project(session, refusing).document;
-    const withoutK = { tracks: want.tracks.map((t) => ({ id: t.id, clips: t.clips.filter((c) => c.id !== 'k') })) };
+    const withoutK = {
+      tracks: want.tracks.map((t) => ({ id: t.id, clips: t.clips.filter((c) => c.id !== 'k') })),
+      timeline: want.timeline,
+    };
     expect(firstDifference(link.engine.document, withoutK)).toBeUndefined();
     expect(p.status().missing).toContain('k');
     expect(warnings.some((w) => w.includes('refused clip k'))).toBe(true);

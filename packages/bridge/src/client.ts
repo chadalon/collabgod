@@ -86,6 +86,22 @@ export interface ClientOptions {
   timeoutMs?: number;
 }
 
+/**
+ * Marks a backend that has a client. From the global symbol registry, so that a second
+ * copy of this module (a second bundle, or the page set up again without a reload) sees it.
+ */
+const clientMark = Symbol.for('collabgod.bridge.client');
+
+/**
+ * The page's one connection to the app. There is one per page (#158): every client numbers
+ * its calls from 0, and the app's answers reach every listener on the page, matched only by
+ * that number. Two clients would each take the other's answers, and when the shapes happen
+ * to fit, with no error. So a second client on a backend that has one throws.
+ *
+ * JUCE's own `@juce-framework/webview` package would collide the same way: it counts from
+ * 0 too and listens on the same `__juce__complete` event. This guard cannot see it, so do
+ * not add that package beside this one without giving calls ids that cannot collide.
+ */
 export class BridgeClient {
   private nextId = 0;
   private readonly pending = new Map<number, Pending>();
@@ -95,6 +111,12 @@ export class BridgeClient {
     private readonly backend: JuceBackend,
     options: ClientOptions = {},
   ) {
+    if (Object.hasOwn(backend, clientMark)) {
+      throw new Error(
+        "This backend already has a BridgeClient. A page has one: two would take each other's answers (#158)",
+      );
+    }
+    Object.defineProperty(backend, clientMark, { value: true });
     this.timeoutMs = options.timeoutMs ?? 5000;
     backend.addEventListener('__juce__complete', (payload) => {
       const { promiseId, result } = (payload ?? {}) as { promiseId?: unknown; result?: unknown };

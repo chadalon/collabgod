@@ -4,6 +4,7 @@
 #include "BridgeHost.h"
 #include "EngineHost.h"
 #include "EngineProjection.h"
+#include "EngineTransport.h"
 #include "Log.h"
 #include "ProjectHost.h"
 #include "Samples.h"
@@ -156,6 +157,16 @@ namespace collabgod
         frame.hostTimeMs = hostTimeMs();
         frame.lastProbe = lastProbe;
         frame.lateCallbacks = engine != nullptr ? engine->lateCallbacks() : 0;
+        if (transport != nullptr)
+        {
+            const auto t = transport->state();
+            frame.transport = { t.playing,   t.waiting, t.position,  t.looping,
+                                t.loopStart, t.loopEnd, t.metronome, t.resumes };
+        }
+        else
+        {
+            frame.transport.loopEnd = EngineTransport::defaultLoopEnd;
+        }
         return frame;
     }
 
@@ -569,10 +580,55 @@ namespace collabgod
             projection->reset (c.reason);
     }
 
+    void BridgeHost::timelineSet (const bridge::TimelineSetCommand& c)
+    {
+        count ("timelineSet");
+        // Outside int's range is outside what the engine takes, and it says so.
+        const auto toInt = [] (juce::int64 v) { return static_cast<int> (juce::jlimit<juce::int64> (-1, 1 << 20, v)); };
+        if (projection != nullptr)
+            projection->timelineSet ({ c.tempo, toInt (c.numerator), toInt (c.denominator) });
+    }
+
+    void BridgeHost::transportPlay (const bridge::TransportPlayCommand&)
+    {
+        count ("transportPlay");
+        if (transport != nullptr)
+            transport->play();
+    }
+
+    void BridgeHost::transportStop (const bridge::TransportStopCommand&)
+    {
+        count ("transportStop");
+        if (transport != nullptr)
+            transport->stop();
+    }
+
+    void BridgeHost::transportSeek (const bridge::TransportSeekCommand& c)
+    {
+        count ("transportSeek");
+        if (transport != nullptr)
+            transport->seek (c.position);
+    }
+
+    void BridgeHost::transportLoop (const bridge::TransportLoopCommand& c)
+    {
+        count ("transportLoop");
+        if (transport != nullptr)
+            transport->setLoop (c.looping, c.start, c.end);
+    }
+
+    void BridgeHost::metronome (const bridge::MetronomeCommand& c)
+    {
+        count ("metronome");
+        if (transport != nullptr)
+            transport->setMetronome (c.on);
+    }
+
     bridge::EngineReadback BridgeHost::engineReadback()
     {
         count ("engineReadback");
         bridge::EngineReadback out;
+        out.timeline = { 120.0, 4, 4 };
         if (projection == nullptr)
             return out;
 
@@ -599,6 +655,9 @@ namespace collabgod
             }
             out.tracks.push_back (std::move (t));
         }
+
+        const auto timeline = projection->timeline();
+        out.timeline = { timeline.tempo, timeline.numerator, timeline.denominator };
 
         const auto s = projection->stats();
         out.stats.batches = s.batches;
