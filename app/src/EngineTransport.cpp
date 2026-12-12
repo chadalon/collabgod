@@ -129,6 +129,13 @@ namespace collabgod
         auto range = edit.getTransport().getLoopRange();
         range = range.withEnd (std::max (range.getEnd(), range.getStart() + te::TimeDuration::fromSeconds (0.001)));
         const auto samplesRange = te::toSamples (range, context->getSampleRate());
+        // The node playhead counts on past the loop's end and wraps the count into the loop each
+        // time it is read. Once it has gone round, the count is past the end, and a new range
+        // wraps it somewhere else: dragging an end of the loop dragged the playhead with it.
+        // So the count is first put back to where the playhead is in the loop now, which is no
+        // move under the old range; a seek still on its way to the audio thread replaces it.
+        if (playhead->getLoopRange() != samplesRange)
+            playhead->overridePosition (playhead->getPosition());
         playhead->setLoopRange (true, samplesRange, false);
         // Before the loop it plays into it; the playhead clamps into the loop otherwise.
         if (samples < samplesRange.getStart())

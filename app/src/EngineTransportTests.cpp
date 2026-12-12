@@ -638,6 +638,141 @@ namespace collabgod
                       "the loop turned on after its end lets it play on: " + juce::String (turnedOn, 3));
         }
 
+        /** Dragging an end of the loop while it plays, after it has gone round at least once,
+            leaves the playhead where it is: it plays on steadily, as it did before it went round.
+            Tracktion's node playhead counts on past the loop's end and wraps that count into the
+            loop as it is read, so a new range with the count left as it was put the playhead
+            somewhere else, and each step of the drag moved it again. */
+        void testLoopDraggedAfterGoingRound (Results& r)
+        {
+            say ("The loop dragged while it plays, after it has gone round");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+            const auto at = [&] { return f.transport->state().position; };
+
+            // One drag, a step every two blocks as a pointer would move it, measured each step.
+            struct Drag
+            {
+                bool steady = true;
+                double worstStep = 0.0;
+                double lowest = 1e9, highest = -1e9;
+                juce::String seen;
+            };
+            const auto drag = [&] (double start, double end, double toStart, double toEnd, int steps)
+            {
+                Drag d;
+                double last = at();
+                d.seen << juce::String (last, 3);
+                for (int i = 1; i <= steps; ++i)
+                {
+                    const auto t = static_cast<double> (i) / steps;
+                    f.transport->setLoop (true, start + (toStart - start) * t, end + (toEnd - end) * t);
+                    f.render (2);
+                    f.transport->poll();
+                    const auto p = at();
+                    const auto step = p - last;
+                    // Two blocks on, give or take the block the loop took effect in.
+                    d.steady = d.steady && step > -1e-6 && step < 4 * blockSeconds;
+                    d.worstStep = std::abs (step - 2 * blockSeconds) > std::abs (d.worstStep - 2 * blockSeconds)
+                                      ? step
+                                      : d.worstStep;
+                    d.lowest = std::min (d.lowest, p);
+                    d.highest = std::max (d.highest, p);
+                    if (i % 5 == 0)
+                        d.seen << " " << juce::String (p, 3);
+                    last = p;
+                }
+                return d;
+            };
+
+            // Plays round a loop of 1 to 2 s twice, to 1.2 s or so on its third time round.
+            const auto goneRound = [&]
+            {
+                f.transport->stop();
+                f.render (2);
+                f.transport->setLoop (true, 1.0, 2.0);
+                f.transport->seek (1.0);
+                const auto plays = f.start();
+                bool wrapped = false;
+                double last = at();
+                for (int i = 0; i < 55; ++i)
+                {
+                    f.play (4);
+                    wrapped = wrapped || at() < last;
+                    last = at();
+                }
+                return plays && wrapped && at() >= 1.0 && at() < 2.0;
+            };
+
+            const auto report = [] (const Drag& d)
+            {
+                return juce::String (d.lowest, 3) + " to " + juce::String (d.highest, 3) + ", worst step "
+                       + juce::String (d.worstStep * 1000.0, 1) + " ms (" + d.seen + ")";
+            };
+
+            // The end dragged out, and in, staying ahead of the playhead.
+            auto played = f.unstopped (
+                [&]
+                {
+                    if (! goneRound())
+                        return std::pair { false, Drag {} };
+                    return std::pair { true, drag (1.0, 2.0, 1.0, 2.5, 30) };
+                });
+            r.expect (played.first, "it plays round the loop");
+            r.expect (played.second.steady && played.second.lowest >= 1.0,
+                      "the loop's end dragged out does not move the playhead: " + report (played.second));
+
+            played = f.unstopped (
+                [&]
+                {
+                    if (! goneRound())
+                        return std::pair { false, Drag {} };
+                    return std::pair { true, drag (1.0, 2.0, 1.0, 1.75, 20) };
+                });
+            r.expect (played.first && played.second.steady,
+                      "the loop's end dragged in does not move the playhead: " + report (played.second));
+
+            // The start dragged in and out, staying behind the playhead.
+            played = f.unstopped (
+                [&]
+                {
+                    if (! goneRound())
+                        return std::pair { false, Drag {} };
+                    return std::pair { true, drag (1.0, 2.0, 0.5, 2.0, 30) };
+                });
+            r.expect (played.first && played.second.steady,
+                      "the loop's start dragged out does not move the playhead: " + report (played.second));
+
+            played = f.unstopped (
+                [&]
+                {
+                    if (! goneRound())
+                        return std::pair { false, Drag {} };
+                    return std::pair { true, drag (1.0, 2.0, 1.15, 2.0, 30) };
+                });
+            r.expect (played.first && played.second.steady,
+                      "the loop's start dragged in does not move the playhead: " + report (played.second));
+
+            // After the drag it still loops, in the new range.
+            f.play (200);
+            double lowest = 1e9, highest = -1e9;
+            bool wrapped = false;
+            double last = at();
+            for (int i = 0; i < 50; ++i)
+            {
+                f.play (4);
+                lowest = std::min (lowest, at());
+                highest = std::max (highest, at());
+                wrapped = wrapped || at() < last;
+                last = at();
+            }
+            r.expect (wrapped && lowest >= 1.15 - 1e-6 && highest <= 2.0 + 1e-6,
+                      "and then loops in the new range: " + juce::String (lowest, 3) + " to "
+                          + juce::String (highest, 3) + (wrapped ? ", went back" : ", never went back"));
+        }
+
         /** A tempo change while it loops keeps it looping, in the loop at its new place (#187).
             The page sends the new tempo, every clip's new place, a seek and the loop's new
             range in one batch. The seek reaches the audio thread only at its next block, so the
@@ -1065,6 +1200,7 @@ namespace collabgod
         testPositionMovesAndStops (r);
         testLoop (r);
         testLoopFromOutside (r);
+        testLoopDraggedAfterGoingRound (r);
         testTempoChangeWhileLooping (r);
         testMetronome (r);
         testTempoMovesNoClip (r);
