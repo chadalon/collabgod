@@ -38,7 +38,7 @@ These are decisions recorded in [`docs/adr`](docs/adr). Phase 0 tested them with
 
 ## Building
 
-You need Node 22 or newer, CMake 3.22 or newer, git, and a C++20 compiler: Visual Studio 2022 or newer on Windows, Xcode 15 or newer on macOS 12 or newer. [`docs/development.md`](docs/development.md) says how to set up a Windows or macOS machine from scratch, and what to do when the build goes wrong.
+You need Node 22 or newer, CMake 3.22 or newer, git, and a C++20 compiler: Visual Studio 2022 or newer on Windows, Xcode 15 or newer on a Mac, which needs macOS 13.5 or newer to build on. The app itself runs on macOS 12 or newer. [`docs/development.md`](docs/development.md) says how to set up a Windows or macOS machine from scratch, and what to do when the build goes wrong.
 
 From the repository root:
 

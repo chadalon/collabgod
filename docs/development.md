@@ -1,23 +1,23 @@
 # Setting up a machine to work on CollabGod
 
-How to go from a clean Windows or macOS machine to a built app with its tests passing, and what to do when that goes wrong. Every fact here comes from the repository: the spikes' findings, the build files and what CI installs. Where the repository does not settle something, this guide says so.
+How to go from a clean Windows or macOS machine to a built app with its tests passing, and what to do when that goes wrong. Every fact here comes from the repository (the spikes' findings, the build files and what CI installs) except two version requirements that are Apple's and Kitware's, which say so where they appear. Where the repository does not settle something, this guide says so.
 
 Once you are set up, [`AGENTS.md`](../AGENTS.md#commands) has every command and [`CONTRIBUTING.md`](../CONTRIBUTING.md) the workflow.
 
-> **Not yet checked on a clean machine (#34).** CI builds and tests the app from these commands on GitHub's Windows and macOS runners, but those come with the tools already installed, so the install steps below have not been walked through from nothing. If you do, and a step is wrong or missing, fix it here.
+> **Not yet checked on a clean machine (#34).** CI builds and tests the app from these commands on GitHub's Windows and macOS runners, but those come with the tools already installed, so the install steps below have not been walked through from nothing. On Windows, CI also builds differently: with Ninja, in the environment `vcvars64.bat` sets up, so that it can cache compiler output (the comment above the `app` job in `.github/workflows/ci.yml`). The Visual Studio generator this guide describes is not checked by CI. If you walk through it, and a step is wrong or missing, fix it here.
 
 ## What you need
 
 | | Windows | macOS |
 | --- | --- | --- |
-| System | Not decided yet: `docs/requirements.md` does not name a minimum Windows version (#145). The app has run on Windows 11 and on CI's Windows runner. The WebView2 runtime the interface uses comes with Windows 10 and 11 | **macOS 12 (Monterey) or newer** (#145). The build targets macOS 12.0 and refuses anything lower. The TypeScript tools do not install on macOS 11 at all (see [troubleshooting](#npm-ci-fails-on-macos-11)) |
-| C++ compiler | Visual Studio 2022 or newer, with the **Desktop development with C++** workload | Xcode 15 or newer, or its command line tools. **Which Xcode can build for macOS 12 is not settled yet** (#145); see [Xcode and macOS 12](#xcode-and-macos-12) |
-| CMake | 3.22 or newer. The one that comes with Visual Studio works, from a Developer PowerShell | 3.22 or newer |
+| System | Not decided yet: `docs/requirements.md` does not name a minimum Windows version (#145). The app has run on Windows 11 and on CI's Windows runner. The WebView2 runtime the interface uses comes with Windows 10 and 11 | **To build: macOS 13.5 or newer**, which Xcode 15 needs. **To run the app: macOS 12 (Monterey) or newer** (#145); the build targets macOS 12.0 and refuses a lower target. See [Xcode and macOS 12](#xcode-and-macos-12). The TypeScript tools do not install on macOS 11 at all (see [troubleshooting](#npm-ci-fails-on-macos-11)) |
+| C++ compiler | Visual Studio 2022 or newer, with the **Desktop development with C++** workload | Xcode 15 or newer, or its command line tools. Whether an older Xcode builds the app has not been tried (#145) |
+| CMake | The one that comes with Visual Studio, from a Developer PowerShell. A CMake you install yourself must be 3.22 or newer and know your Visual Studio: 4.2 or newer for Visual Studio 2026 (see [below](#windows)) | 3.22 or newer |
 | Node | 22 or newer, with the npm that comes with it. Older versions are refused (`engine-strict` in `.npmrc`) | Same |
 | Git | Git for Windows | Comes with the Xcode tools |
 | Memory | 8 GB is enough with 2 parallel compile jobs, which the build picks by itself on 8 GB | Same |
 | Disk | About 2 GB for the downloaded sources and a build (measured for `spikes/engine-toolchain`, which builds the same JUCE and Tracktion Engine; the app's own build folder is larger, see [below](#disk-and-download-sizes)) | Same |
-| Network | Needed for `npm ci` and for the first configure, which downloads JUCE and Tracktion Engine (about 250 MB) and, on Windows, the WebView2 SDK | Same, without WebView2 |
+| Network | Needed for `npm ci` and for the first configure, which fetches JUCE and Tracktion Engine (about 250 MB on disk once checked out; the download is smaller) and, on Windows, the WebView2 SDK | Same, without WebView2 |
 
 Nothing else is installed by hand. JUCE and Tracktion Engine are fetched by CMake at a pinned commit (ADR-0009, `cmake/Dependencies.cmake`); the WebView2 SDK by `cmake/WebView2.cmake`, checked against the hash nuget.org publishes. The formatters and linters are installed into `tools/lint` by `npm run lint` the first time it runs.
 
@@ -25,8 +25,10 @@ Nothing else is installed by hand. JUCE and Tracktion Engine are fetched by CMak
 
 ### Windows
 
-1. Install **Visual Studio 2022 or newer** with the **Desktop development with C++** workload. CI's Windows runner builds with Visual Studio 2026.
-2. Install **CMake 3.22 or newer**, or use the one that comes with Visual Studio. Visual Studio's is on the path only in the **Developer PowerShell for VS** (or the Developer Command Prompt), so build from there if you use it. `npm run build` runs `cmake` from the path.
+1. Install **Visual Studio 2022 or newer** with the **Desktop development with C++** workload. CI's Windows runner has Visual Studio 2026.
+2. Use the **CMake that comes with Visual Studio**. It is on the path only in the **Developer PowerShell for VS** (or the Developer Command Prompt), so build from there. `npm run build` runs `cmake` from the path.
+
+   If you install CMake yourself instead, it must know your Visual Studio. The `Visual Studio 18 2026` generator came in CMake 4.2 (Kitware's 4.2 release notes), so Visual Studio 2026 needs 4.2 or newer; Visual Studio 2022 works with 3.22. A CMake that finds no Visual Studio it knows falls back to NMake: configure then fails in a plain PowerShell, and in a Developer PowerShell it builds one file at a time, with no Visual Studio solution. `cmake --version` tells you which one you have.
 3. Install **Git for Windows**.
 4. Install **Node 22 or newer**.
 5. In the shell you will build from, check that each one answers:
@@ -39,7 +41,7 @@ Nothing else is installed by hand. JUCE and Tracktion Engine are fetched by CMak
 
 ### macOS
 
-1. Install **Xcode 15 or newer** from the App Store, or only its command line tools: `xcode-select --install`. Read [Xcode and macOS 12](#xcode-and-macos-12) first if your Mac is on macOS 12 or 13.
+1. Install **Xcode 15 or newer** from the App Store, or only its command line tools: `xcode-select --install`. Xcode 15 needs macOS 13.5 or newer; if your Mac is older than that, or on macOS 13, read [Xcode and macOS 12](#xcode-and-macos-12) first.
 2. Install **CMake 3.22 or newer**, for example with Homebrew: `brew install cmake`.
 3. Install **Node 22 or newer**.
 4. Git comes with the Xcode tools. Check that each one answers:
@@ -59,14 +61,16 @@ From a terminal (on Windows, the Developer PowerShell if you use Visual Studio's
 ```sh
 git clone https://github.com/chadalon/collabgod.git
 cd collabgod
-npm ci          # the TypeScript packages' pinned dependencies; again whenever package-lock.json changes
-npm run build   # the TypeScript packages, then the app
-npm test        # every test
+npm ci
+npm run build
+npm test
 ```
+
+`npm ci` installs the TypeScript packages' pinned dependencies; run it again whenever `package-lock.json` changes. `npm run build` builds the TypeScript packages, then the app. `npm test` runs every test.
 
 What to expect the first time:
 
-- `npm run build` type checks and builds the TypeScript packages in seconds, then configures the app. **The first configure downloads about 250 MB** (JUCE and Tracktion Engine, each one commit with no history) and takes a minute or two: 2 minutes on the Intel MacBook, a little over a minute on CI's runners. Later configures take seconds.
+- `npm run build` type checks and builds the TypeScript packages in seconds, then configures the app. **The first configure fetches JUCE and Tracktion Engine**, each one commit with no history, about 250 MB on disk once checked out, and takes a minute or two: 2 minutes on the Intel MacBook, a little over a minute on CI's runners. Later configures take seconds.
 - It then **compiles all of JUCE and Tracktion Engine, about 5 to 15 minutes** depending on the machine. It prints how many parallel jobs it chose from the machine's memory. After that, only what changed is compiled. Measured cold builds are under [Build times](#build-times).
 - `npm test` runs the build scripts' tests, the TypeScript packages' tests and then the app's tests with `ctest`. The app's tests use simulated sound cards, so they need no audio device, and they open the app's window briefly for the bridge check.
 
@@ -83,10 +87,11 @@ If you only work on the TypeScript packages, `npm run build:ts` and `npm run tes
 
 ## Day to day
 
-- **After pulling**, run `npm ci` if `package-lock.json` changed, then `npm run build`. It configures again every time, which takes seconds, so new source files and changed pins are picked up.
-- **A Debug build** goes in the same folder: `npm run build -- --config Debug`, tested with `npm test -- --config Debug`. A Debug build of the app reloads the interface's page when it changes; see [Working on the page](../packages/interface/README.md#working-on-the-page).
+- **After pulling**, run `npm ci` if `package-lock.json` changed, and `npm ci --prefix tools/lint` if `tools/lint/package-lock.json` changed: `npm run lint` installs its tools only when they are missing, so it would keep the old versions and pass where CI fails. Then run `npm run build`. It configures again every time, which takes seconds, so new source files and a moved JUCE or Tracktion Engine pin are picked up (unless you turned on `FETCHCONTENT_FULLY_DISCONNECTED`, [below](#the-first-build-takes-a-long-time-or-seems-stuck-downloading)).
+- **On Windows, a new WebView2 SDK version is not picked up** by an existing `build` folder: the first configure remembers where the SDK is, and later ones skip the download. After a change to the version in `cmake/WebView2.cmake`, configure once with `cmake -S . -B build -U JUCE_WEBVIEW2_PACKAGE_LOCATION`, or delete `build/`.
+- **A Debug build** goes in a folder of its own: `npm run build -- --config Debug --build-dir build-debug`, tested with `npm test -- --config Debug --build-dir build-debug`. On macOS and Linux the default generator builds one configuration per folder, so switching `build/` between Debug and Release compiles all of JUCE and Tracktion Engine again each time. A Debug build of the app reloads the interface's page when it changes; see [Working on the page](../packages/interface/README.md#working-on-the-page).
 - **Before committing**, run `npm run format`, then `npm run lint` to see what is left. CI fails on anything `npm run lint` finds. clang-tidy runs in CI; `npm run lint:tidy` runs it locally on macOS, but not on Windows ([`tools/lint/README.md`](../tools/lint/README.md)).
-- **In an IDE.** On Windows, CMake's default generator is Visual Studio, so the `build` folder holds a Visual Studio solution. On macOS the spikes were opened in Xcode by configuring a separate folder with `-G Xcode`; that has not been tried for the app.
+- **In an IDE, or with `cmake --build`.** These build only the C++. After a change to `packages/bridge` or `packages/interface`, run `npm run build:ts` first: the app's CMake stops only when the bridge contract or the page is missing, not when it is out of date, so without it the app compiles against the old contract and ships the old page. On Windows, CMake's default generator is Visual Studio when CMake knows your version ([above](#windows)), so the `build` folder holds a Visual Studio solution. On macOS the spikes were opened in Xcode by configuring a separate folder with `-G Xcode`; that has not been tried for the app.
 - **Checking sound on your own machine.** `--edit-check` plays and edits a generated session on the output you chose and writes a report; see [Checking edits on a real machine](realtime.md#checking-edits-on-a-real-machine).
 
 ## Troubleshooting
@@ -98,16 +103,22 @@ Memory, not the processor, limits a parallel build: some Tracktion Engine files 
 `npm run build` picks the number from your memory, one job for every 3.5 GB (2 on 8 GB), and prints it. To choose fewer, for example while other programs need the memory:
 
 ```sh
-npm run build -- --jobs 2       # or set COLLABGOD_JOBS=2
+npm run build -- --jobs 2
 ```
+
+Setting `COLLABGOD_JOBS=2` does the same.
 
 In PowerShell, quote the separator: `npm run build '--' --jobs 2` ([below](#powershell-drops----after-npm-run)).
 
 ### The first build takes a long time, or seems stuck downloading
 
-That is expected once. The first configure fetches JUCE and Tracktion Engine, about 250 MB together, plus the WebView2 SDK on Windows; the first build compiles both libraries, 5 to 15 minutes. Both are kept in `build/`, so later builds skip them. Deleting `build/` starts over.
+That is expected once. The first configure fetches JUCE and Tracktion Engine, about 250 MB on disk together, plus the WebView2 SDK on Windows; the first build compiles both libraries, 5 to 15 minutes. Both are kept in `build/`, so later builds skip them. Deleting `build/` starts over.
 
-Configure needs the network until it has downloaded everything once. After that, `cmake -S . -B build -DFETCHCONTENT_FULLY_DISCONNECTED=ON` configures without it.
+Configure needs the network until it has downloaded everything once. After that, `cmake -S . -B build -DFETCHCONTENT_FULLY_DISCONNECTED=ON` configures without it. **The setting stays**: it is written into `build/CMakeCache.txt`, and every later configure, `npm run build` included, skips the fetch. When a pin moves, the build then keeps the old JUCE and Tracktion Engine without saying so. Turn it off again once you are online:
+
+```sh
+cmake -S . -B build -DFETCHCONTENT_FULLY_DISCONNECTED=OFF
+```
 
 A one-line change should rebuild in seconds. JUCE's link-time optimisation is off for that reason: with it, every relink took about 4 minutes; without it, 13 seconds (finding 6). Leave `COLLABGOD_LTO` off unless you are making a release package.
 
@@ -128,23 +139,27 @@ These are `spikes/engine-toolchain`'s (finding 7 and its CI table), which compil
 | --- | --- |
 | JUCE, checked out | 130 MB |
 | Tracktion Engine, checked out | 112 MB |
+| Tracktion Engine, downloaded | about 40 MB |
 | WebView2 SDK, Windows only | 9 MB |
 | A spike's sources and build | about 2 GB |
 
-From `spikes/engine-toolchain` finding 4 and its prerequisites, and `spikes/webview-ui`. How large the app's own `build` folder grows on Windows and macOS is not recorded.
+From `spikes/engine-toolchain` finding 4 and its prerequisites, `cmake/ShallowFetchCommit.cmake` and `spikes/webview-ui`. ADR-0009 calls the 250 MB "downloads", but the measured figures are the checked-out sizes. How much JUCE's download is, and how large the app's own `build` folder grows on Windows and macOS, are not recorded.
 
 ### Xcode and macOS 12
 
-The app is built for macOS 12.0 (`COLLABGOD_MACOS_MINIMUM` in the root `CMakeLists.txt`, the only place it is set), and `ctest` checks that the built program asks for exactly that.
+Two different versions matter on a Mac: the macOS the app **runs** on, and the macOS you **build** on.
 
-**Which Xcode versions can build for macOS 12 is not settled.** It is part of #145, which is open. What the repository knows:
+- **Running:** macOS 12.0 or newer. The app is built for 12.0 (`COLLABGOD_MACOS_MINIMUM` in the root `CMakeLists.txt`, the only place it is set), and `ctest` checks that the built program asks for exactly that.
+- **Building:** macOS 13.5 or newer, because that is what Xcode 15 needs to run (Apple's Xcode 15 release notes; Apple's developer forums say Xcode 15.3 and later need macOS 14, so on macOS 13 the newest is 15.2). A Mac on macOS 12, or on 13.0 to 13.4, can run Xcode 14 and Apple clang 14 at most, and nobody has tried whether that builds the app.
 
-- Xcode 15 (Apple clang 15) builds the app. It is the newest Xcode that runs on macOS 13, the system of the Intel MacBook the app is tested on, and that MacBook is the real test for it.
-- Xcode 16 and newer need macOS 14 or newer to run (`spikes/engine-toolchain` finding 11), so they are not an option on a macOS 12 or 13 Mac.
+**Which Xcode versions can build the app for macOS 12 is not settled.** It is part of #145, which is open. What is known:
+
+- Xcode 15 (Apple clang 15) builds the app. The Intel MacBook the app is tested on is on macOS 13.7 with Apple clang 15, and it is the real test for that compiler.
+- Xcode 16 and newer need macOS 14 or newer to run (`spikes/engine-toolchain` finding 11).
 - CI builds with the Xcode on GitHub's `macos-latest` runner (AppleClang 21 when the spike measured it) and checks that the result asks for macOS 12.0.
 - How long newer Xcode versions will keep building for macOS 12 is not known. #145 notes a JUCE forum thread titled "Xcode 27 MACOSX_DEPLOYMENT_TARGET>=12", of which only the title was read.
 
-When #145 names the version, it goes here.
+So a Mac that cannot go past macOS 12 can run the app, but cannot build it until someone shows that Xcode 14 does. When #145 names the versions, they go here.
 
 ### macOS: `no matching constructor for initialization of 'ExportableUpdate'`, or `no matching function for call to 'construct_at'` for `ChannelMap::Entry`
 
@@ -153,15 +168,20 @@ These are Apple clang 15 (Xcode 15) errors: it lacks C++20's parenthesised aggre
 If you see them:
 
 - You may be building against your own Tracktion Engine checkout (`FETCHCONTENT_SOURCE_DIR_TRACKTION`) at an older commit. A local checkout is never patched; move it to the pinned commit.
+- `FETCHCONTENT_FULLY_DISCONNECTED` may still be on in `build/CMakeCache.txt`, so the build kept a Tracktion Engine from before the pin moved. Turn it off ([above](#the-first-build-takes-a-long-time-or-seems-stuck-downloading)) and build again.
 - Or a new pin, or new code, uses something else Apple clang 15 lacks. CI's `app-clang-15` job builds with open-source clang 15 as a stand-in, to catch this before it reaches a Mac, but it is only a stand-in. Report it on an issue, with the error.
 
 ### Configure prints `A patch no longer matches ...`
 
-`cmake/TracktionPatches.cmake` and `cmake/JucePatches.cmake` patch the downloaded sources at configure time. The warning means an upstream change moved the code a patch expects, which should only happen in a change that moves a pin. Check whether upstream fixed it, and remove the patch if so; the comment on each patch says what it fixes and which test fails without it.
+`cmake/TracktionPatches.cmake` and `cmake/JucePatches.cmake` patch the downloaded sources in place, in `build/_deps/tracktion-src` and `build/_deps/juce-src`, at configure time. The warning means configure found neither the text a patch replaces nor its replacement. There are three causes:
+
+- **A change edited a patch without moving a pin.** The fetch leaves a tree that is already at the pinned commit alone, so your `build` folder still holds the old patched text, and the build compiles the old patch without saying so. Delete `build/_deps/tracktion-src` (or `build/_deps/juce-src`), or all of `build/`, and build again.
+- **`FETCHCONTENT_FULLY_DISCONNECTED` is on**, so the build kept the sources from before a pin moved. Turn it off ([above](#the-first-build-takes-a-long-time-or-seems-stuck-downloading)).
+- **Upstream changed the code a patch expects**, which should only happen in a change that moves a pin. Check whether upstream fixed it, and remove the patch if so; the comment on each patch says what it fixes and which test fails without it.
 
 ### New source files are not built
 
-`npm run build` configures before every build, so this should not happen with it. The app's source files are listed by name in `app/CMakeLists.txt`, so a change that adds one changes that file too, and a build started any other way normally configures again by itself. If a build from an IDE or from `cmake --build` still seems to miss new code, configure again: run `npm run build`, or `cmake -S . -B build`. The spikes hit this when a build folder was older than the code (`spikes/plugin-params/README-STATE.md`).
+`npm run build` builds the TypeScript packages and configures before every build, so this should not happen with it. The app's source files are listed by name in `app/CMakeLists.txt`, so a change that adds one changes that file too, and a build started any other way normally configures again by itself. If a build from an IDE or from `cmake --build` still seems to miss new code, run `npm run build`. Configuring alone (`cmake -S . -B build`) picks up new C++ files, but not a changed bridge contract or page, which need `npm run build:ts`. The spikes hit this when a build folder was older than the code (`spikes/plugin-params/README-STATE.md`).
 
 ### Windows: the build cannot replace `CollabGod.exe`
 
@@ -195,7 +215,7 @@ $LASTEXITCODE
 
 ### `npm ci` fails on macOS 11
 
-esbuild 0.28.2, which the workspace pins in the root `package.json`, needs macOS 12, so `npm ci` fails on macOS 11 (#142, `spikes/sample-transfer`'s two-homes results). The app needs macOS 12 too, so update the Mac to 12 or newer. A workaround that ran the sample spikes on macOS 11 is described in #142; it is not a supported setup.
+esbuild 0.28.2, which the workspace pins in the root `package.json`, needs macOS 12, so `npm ci` fails on macOS 11 (#142, `spikes/sample-transfer`'s two-homes results). Update the Mac: the app runs on macOS 12 or newer, but building it needs macOS 13.5 or newer ([Xcode and macOS 12](#xcode-and-macos-12)). A workaround that ran the sample spikes on macOS 11 is described in #142; it is not a supported setup.
 
 ### `npm install` fails with `Cannot read properties of null (reading 'edgesOut')`
 
