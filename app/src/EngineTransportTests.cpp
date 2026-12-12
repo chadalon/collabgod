@@ -615,6 +615,128 @@ namespace collabgod
                       "the loop turned on after its end lets it play on: " + juce::String (turnedOn, 3));
         }
 
+        /** A tempo change while it loops keeps it looping, in the loop at its new place (#187).
+            The page sends the new tempo, every clip's new place, a seek and the loop's new
+            range in one batch. The seek reaches the audio thread only at its next block, so the
+            loop's new range must be judged from where the seek goes, not where the playhead was:
+            at a faster tempo that was past the new loop's end, the loop was turned off, and the
+            playhead played on out of it (heard on the MacBook going from 120 to 170 BPM in a
+            one-bar loop with three tracks). */
+        void testTempoChangeWhileLooping (Results& r)
+        {
+            say ("A tempo change while looping keeps the playhead in the loop at its new place");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+
+            // Three tracks, each with a clip on every bar of four at 120 BPM in 4/4 (2 s a bar).
+            const auto tone = writeTone (temp.folder.getChildFile ("tone.wav"), 220.0, 2.0);
+            const auto clip = [&] (const juce::String& type, int track, int bar, double scale)
+            {
+                auto* a = new juce::DynamicObject();
+                a->setProperty ("id", "c" + juce::String (track) + "-" + juce::String (bar));
+                a->setProperty ("trackId", "t" + juce::String (track));
+                a->setProperty ("start", 2.0 * bar * scale);
+                a->setProperty ("length", 2.0 * scale);
+                a->setProperty ("offset", 0.0);
+                a->setProperty ("gainDb", -12.0);
+                a->setProperty ("fadeIn", 0.0);
+                a->setProperty ("fadeOut", 0.0);
+                if (type == "clipAdd")
+                {
+                    a->setProperty ("sampleHash", "hash-tone");
+                    a->setProperty ("file", tone.getFullPathName());
+                }
+                return command (type, a);
+            };
+            juce::Array<juce::var> build;
+            for (int t = 0; t < 3; ++t)
+            {
+                auto* a = new juce::DynamicObject();
+                a->setProperty ("id", "t" + juce::String (t));
+                a->setProperty ("after", t == 0 ? juce::String() : "t" + juce::String (t - 1));
+                build.add (command ("trackAdd", a));
+                for (int bar = 0; bar < 4; ++bar)
+                    build.add (clip ("clipAdd", t, bar, 1.0));
+            }
+            r.expect (static_cast<bool> (f.batch (build)["ok"]), "three tracks of clips are added");
+            f.projection->finishFades();
+
+            // A one-bar loop, playing in its second half: where 170 BPM's shorter bar has ended.
+            f.transport->setLoop (true, 0.0, 2.0);
+            f.transport->seek (1.5);
+            if (! r.expect (f.start(), "it plays"))
+                return;
+            f.play (8);
+            const auto before = f.transport->state().position;
+            if (! r.expect (before > 1.5 && before < 1.95,
+                            "it plays in the loop's second half: " + juce::String (before, 3)))
+                return;
+
+            // The page's batch for 170 BPM.
+            const auto scale = 120.0 / 170.0;
+            juce::Array<juce::var> change;
+            auto* timeline = new juce::DynamicObject();
+            timeline->setProperty ("tempo", 170.0);
+            timeline->setProperty ("numerator", 4);
+            timeline->setProperty ("denominator", 4);
+            change.add (command ("timelineSet", timeline));
+            for (int t = 0; t < 3; ++t)
+                for (int bar = 0; bar < 4; ++bar)
+                    change.add (clip ("clipSet", t, bar, scale));
+            auto* seek = new juce::DynamicObject();
+            seek->setProperty ("position", before * scale);
+            change.add (command ("transportSeek", seek));
+            auto* loop = new juce::DynamicObject();
+            loop->setProperty ("looping", true);
+            loop->setProperty ("start", 0.0);
+            loop->setProperty ("end", 2.0 * scale);
+            change.add (command ("transportLoop", loop));
+            const auto resumes = f.transport->state().resumes;
+            r.expect (static_cast<bool> (f.batch (change)["ok"]), "the tempo change is carried out");
+
+            // The clips play on through the change. Moving a sounding clip reads its file afresh,
+            // and a read the file cache cannot answer yet plays silence rather than wait
+            // (engine-projection finding 4), as a seek's does: at most the blocks a seek may take
+            // (testHeardWithinABlock). Rendered at about real time, so the cache has the time it
+            // would on a sound card: here 0 or 1 block; rendered ten times faster, up to 4.
+            auto* d = f.device();
+            d->startRecording (100 * block);
+            for (int i = 0; i < 100; ++i)
+            {
+                f.render (1);
+                pumpFor (10);
+            }
+            const auto heard = d->getRecording();
+            int silentBlocks = 0;
+            for (int b = 0; b < heard.getNumSamples() / block; ++b)
+                if (peakOf (heard, b * block, block) < 0.01f)
+                    ++silentBlocks;
+
+            double highest = -1e9;
+            bool wrapped = false;
+            double last = f.transport->state().position;
+            for (int i = 0; i < 75; ++i)
+            {
+                f.play (4);
+                const auto p = f.transport->state().position;
+                highest = std::max (highest, p);
+                wrapped = wrapped || p < last;
+                last = p;
+            }
+            const auto s = f.transport->state();
+            if (s.resumes != resumes || ! s.playing)
+                return; // Tracktion stopped it by itself (#101): what was heard holds a gap of its own.
+            r.expect (silentBlocks < 3, "the clips play on through the change: " + juce::String (silentBlocks)
+                                            + " silent blocks of " + juce::String (heard.getNumSamples() / block));
+            r.expect (s.looping, "it is still looping");
+            r.expect (wrapped, "the playhead goes back to the start of the loop");
+            r.expect (highest <= 2.0 * scale + 0.05, "the playhead stays in the loop at its new place, to "
+                                                         + juce::String (2.0 * scale, 3) + " s: it reached "
+                                                         + juce::String (highest, 3));
+        }
+
         void testMetronome (Results& r)
         {
             say ("The metronome");
@@ -920,6 +1042,7 @@ namespace collabgod
         testPositionMovesAndStops (r);
         testLoop (r);
         testLoopFromOutside (r);
+        testTempoChangeWhileLooping (r);
         testMetronome (r);
         testTempoMovesNoClip (r);
         testKeepsPlaying (r);

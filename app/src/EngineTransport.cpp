@@ -234,7 +234,12 @@ namespace collabgod
         auto* playhead = context != nullptr ? context->getNodePlayHead() : nullptr;
         if (playhead == nullptr)
             return;
-        const auto at = playhead->getPosition();
+        // A seek in the same batch reaches the playhead only at its next block: the loop is
+        // judged from where it goes. A tempo change sends one with the loop's new range, and
+        // where the playhead was could be past the new end, which turned the loop off (#187).
+        const auto at = seekPending()
+                            ? te::toSamples (te::TimePosition::fromSeconds (seekTarget), context->getSampleRate())
+                            : playhead->getPosition();
         const auto loops = loopsFrom (te::TimePosition::fromSamples (at, context->getSampleRate()).inSeconds());
         loopPlayhead (loops, at);
         if (loops)
