@@ -666,6 +666,8 @@ namespace collabgod
                 a->setProperty ("gainDb", -12.0);
                 a->setProperty ("fadeIn", 0.0);
                 a->setProperty ("fadeOut", 0.0);
+                a->setProperty ("fadeInCurve", 0.0);
+                a->setProperty ("fadeOutCurve", 0.0);
                 if (type == "clipAdd")
                 {
                     a->setProperty ("sampleHash", "hash-tone");
