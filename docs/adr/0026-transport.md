@@ -1,6 +1,6 @@
 # ADR-0026: The transport is personal, sent as engine commands, and reported in every frame
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-05
 - **Deciders:** Chad
 
@@ -14,7 +14,7 @@ Tracktion's tempo calls move clips to keep their beat, cap the tempo at 300, han
 
 1. **The transport is personal and lives in the page.** `Transport` (`packages/interface/src/transport.ts`) keeps play, the playhead and the loop in ticks, and the metronome, and is never an operation, never in the session and never in the project file. The tempo and time signature are edits to the session, so they reach everyone and can be undone.
 2. **It reaches the engine as bridge commands** in the frame's batch: `transportPlay`, `transportStop`, `transportSeek` and `transportLoop` (in seconds) and `metronome`. The session's tempo and time signature reach it through the projection as `timelineSet`, which the readback includes. A tempo change is one batch: `timelineSet`, a `clipSet` for every clip, and the playhead and loop at their new places in seconds. The engine moves no clip itself when the tempo changes.
-3. **The app's `EngineTransport` carries the commands out.** Play goes through `EngineHost::whenSettled`; a play asked for earlier waits, and a stop forgets it. A loop change is applied to the playing playhead at once. The playhead follows the loop as a DAW's does: from before the loop it plays into it and then loops, and from the loop's end or later it plays on; a seek or play goes where it was asked. Tracktion's own loop clamps a seek into the loop and starts play at the loop's start, so the app sets Tracktion's loop only after placing the playhead, and only while the playhead is before the loop's end. Above Tracktion's 300 the engine is given the same beat length as a slower tempo on a shorter note value. If Tracktion stops the transport while the person wants it playing, it plays again from where it was heard, through `whenSettled`, and counts it. Where play starts is kept by `EngineTransport` itself, never read back from Tracktion's transport position: Tracktion's timer sets that to an audible time only the running audio updates, so while the output is not running, as while it changes or a MIDI rescan settles, it goes back to an earlier place. Tracktion also keeps its playhead's count of samples when the output's sample rate changes, which read at the new rate is somewhere else, so `EngineTransport` puts the playhead back where it was last heard when the rate changes. The transport never stops by itself.
+3. **The app's `EngineTransport` carries the commands out.** Play goes through `EngineHost::whenSettled`; a play asked for earlier waits, and a stop forgets it. A loop change is applied to the playing playhead at once. The playhead follows the loop as a DAW's does: from before the loop it plays into it and then loops, and from the loop's end or later it plays on; a seek or play goes where it was asked. If Tracktion stops the transport while the person wants it playing, it plays again from where it was heard, through `whenSettled`, and counts it. The transport never stops by itself. `EngineTransport` keeps where play starts and the loop itself, and never trusts Tracktion's transport position or loop for them. How Tracktion's own position, loop and tempo limits behave today, and what the app does about each, is in the comments in `app/src/EngineTransport.h`, `EngineTransport.cpp` and `EngineProjection.cpp`, and in #101.
 4. **Every frame reports the transport**: playing, waiting, the position being heard (the playhead less the graph's and the output's latency, never before where play or a seek started), the loop and the metronome. The page draws the playhead from that position and the frame's timestamp by the clock, easing small differences and jumping on large ones.
 5. **The metronome is Tracktion's click**, on the tempo sequence the projection sets, accenting the first beat of each bar.
 
@@ -29,8 +29,8 @@ Tracktion's tempo calls move clips to keep their beat, cap the tempo at 300, han
 
 - A seek or play reaches the engine within a display frame and is heard after the graph and the output's latency. The engine's position runs a block or two behind, which the page's clock hides.
 - A tempo change rewrites every clip, which costs a graph rebuild at the session's size, as any batch does.
-- A click on the ruler sends one seek; a drag there zooms and pans the view and never seeks (#187). A loop a person drags in the ruler's loop band sends a loop command for every new grid position; each is cheap, since no graph is rebuilt.
-- The playhead and loop are lost when the app closes; keeping them between sessions would be a personal setting, not the project file.
+- A click on the ruler sends one seek, and dragging the playhead on the ruler sends a seek for every new grid position; any other drag there zooms and pans the view and never seeks (#187). A loop a person drags in the ruler's loop band sends a loop command for every new grid position. Each is cheap, since no graph is rebuilt.
+- The playhead and loop are lost when the app closes; keeping them between sessions would be a personal setting, not the project file (#214).
 
 ## How we will know
 
