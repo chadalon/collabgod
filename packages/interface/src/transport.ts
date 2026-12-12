@@ -80,7 +80,17 @@ export class Transport {
    * frame that carries it is at the new tempo.
    */
   private frameTempo = DEFAULT_TEMPO;
-  private pendingTempo: { readonly tempo: number; readonly probe: number } | undefined;
+  /**
+   * Tempo changes sent and not yet seen in a frame, oldest first: a second change can go
+   * before a frame carries the first, and frames in between are at the first one's tempo.
+   * `probe` is undefined until the batch that carries it is made.
+   */
+  private pendingTempos: { readonly tempo: number; probe: number | undefined }[] = [];
+  /**
+   * A seek not yet seen in a frame: until a frame made after it comes, frames still have
+   * the old place, which would put the playhead back there for a frame or two (#187).
+   */
+  private pendingSeek: { readonly tick: number; probe: number | undefined } | undefined;
 
   constructor(private readonly link: TransportLink) {}
 
@@ -123,7 +133,7 @@ export class Transport {
     const wasPlaying = this.wantPlaying;
     this.wantPlaying = false;
     this.send({ type: 'transportStop', args: {} });
-    if (wasPlaying) this.send({ type: 'transportSeek', args: { position: this.seconds(this.playheadTick) } });
+    if (wasPlaying) this.sendSeek(this.playheadTick);
   }
 
   toggle(): void {
@@ -134,7 +144,7 @@ export class Transport {
   /** Moves the playhead, playing or not. */
   seek(tick: number): void {
     this.playheadTick = Math.max(0, tick);
-    this.send({ type: 'transportSeek', args: { position: this.seconds(this.playheadTick) } });
+    this.sendSeek(this.playheadTick);
   }
 
   /** Sets the loop range, and turns the loop on. A range with no length is ignored. */
@@ -182,26 +192,37 @@ export class Transport {
   }
 
   /**
-   * Another project was opened, or a new one made: stopped at the start with no loop. The
-   * metronome stays as the person left it: it is about them, not the project.
+   * Another project was opened, or a new one made, or the page started: stopped at the
+   * start with no loop. The metronome stays as the person left it: it is about them, not the
+   * project. It is sent too, since the engine may still hold what an earlier page asked for.
    */
   reset(timeline: TimelineValues): void {
     this.timeline = timeline;
     this.sentTempo = timeline.tempo;
     this.frameTempo = timeline.tempo;
-    this.pendingTempo = undefined;
+    this.pendingTempos = [];
     this.wantPlaying = false;
     this.looping = false;
     this.loop = undefined;
     this.playheadTick = 0;
     this.send({ type: 'transportStop', args: {} });
-    this.send({ type: 'transportSeek', args: { position: 0 } });
+    this.sendSeek(0);
     this.sendLoop();
+    this.send({ type: 'metronome', args: { on: this.metronomeOn } });
   }
 
-  /** The playhead as the latest frame shows it, in seconds, so a tempo change keeps its place. */
-  observe(positionSeconds: number): void {
+  /**
+   * The playhead for a drawn frame, in ticks: where the latest frame shows it
+   * (`positionSeconds`, from the playhead clock), unless a seek is waiting for a frame made
+   * after it, when it is where the seek put it. The page's own idea of the playhead, which a
+   * tempo change and a stop work from, follows the same.
+   */
+  shownPlayhead(positionSeconds: number, lastProbe: number): number {
+    const seek = this.pendingSeek;
+    if (seek !== undefined && (seek.probe === undefined || lastProbe < seek.probe)) return seek.tick;
+    this.pendingSeek = undefined;
     this.playheadTick = this.frameTicks(positionSeconds);
+    return this.playheadTick;
   }
 
   /**
@@ -210,17 +231,59 @@ export class Transport {
    * music (the old tempo over the new), for the playhead clock; otherwise undefined.
    */
   frameSeen(lastProbe: number): number | undefined {
-    const pending = this.pendingTempo;
-    if (pending === undefined || lastProbe < pending.probe) return undefined;
-    const ratio = this.frameTempo / pending.tempo;
-    this.frameTempo = pending.tempo;
-    this.pendingTempo = undefined;
+    let reached: number | undefined;
+    while (this.pendingTempos.length > 0) {
+      const next = this.pendingTempos[0];
+      if (next === undefined || next.probe === undefined || lastProbe < next.probe) break;
+      reached = next.tempo;
+      this.pendingTempos.shift();
+    }
+    if (reached === undefined) return undefined;
+    const ratio = this.frameTempo / reached;
+    this.frameTempo = reached;
     return ratio;
+  }
+
+  /**
+   * The app refused a batch, at command `failedAt` if it says: it carried out the commands
+   * before that and none after (#187). What this transport sent after it goes again with the
+   * next batch: the playhead, the loop, play or stop and the metronome as the person now
+   * wants them, and a probe for a tempo change or a seek still waiting for its first frame.
+   * The refused command itself is not sent again. If the app does not say where it stopped,
+   * nothing is sent again, and a tempo change is taken as heard.
+   */
+  batchRefused(batch: readonly Command[], failedAt: number | undefined): void {
+    if (failedAt === undefined) {
+      const last = this.pendingTempos[this.pendingTempos.length - 1];
+      if (last !== undefined) this.frameTempo = last.tempo;
+      this.pendingTempos = [];
+      this.pendingSeek = undefined;
+      return;
+    }
+    const lost = batch.slice(failedAt + 1);
+    const lostProbes = new Set(lost.flatMap((c) => (c.type === 'probe' ? [c.args.id] : [])));
+    for (const pending of this.pendingTempos) {
+      if (pending.probe !== undefined && lostProbes.has(pending.probe)) pending.probe = undefined;
+    }
+    if (this.pendingSeek?.probe !== undefined && lostProbes.has(this.pendingSeek.probe))
+      this.pendingSeek.probe = undefined;
+    const lostType = (type: Command['type']): boolean => lost.some((c) => c.type === type);
+    if (lostType('transportPlay') || lostType('transportStop'))
+      this.send(this.wantPlaying ? { type: 'transportPlay', args: {} } : { type: 'transportStop', args: {} });
+    if (lostType('transportSeek')) this.sendSeek(this.pendingSeek?.tick ?? this.playheadTick);
+    if (lostType('transportLoop')) this.sendLoop();
+    if (lostType('metronome')) this.send({ type: 'metronome', args: { on: this.metronomeOn } });
+    if (lostProbes.size > 0) this.link.request();
   }
 
   /** A frame's position, in seconds at the tempo it was made at, in ticks. */
   frameTicks(seconds: number): number {
     return secondsToTicks(seconds, this.frameTempo);
+  }
+
+  /** Ticks as seconds at the tempo frames are read at now. */
+  frameSeconds(ticks: number): number {
+    return ticksToSeconds(ticks, this.frameTempo);
   }
 
   /** The tempo frames are read at now. */
@@ -234,32 +297,44 @@ export class Transport {
   }
 
   /**
-   * The command queue's producer, after the projector's: after a tempo change, the
+   * The command queue's producer, before the projector's: after a tempo change, the
    * playhead and the loop at their new places in seconds, in the same batch as the clips.
+   * Before them, so that a clip the engine refuses, which ends the batch, cannot leave
+   * them out (#187).
    */
   produce(): void {
     if (this.timeline.tempo === this.sentTempo) return;
     this.sentTempo = this.timeline.tempo;
     this.link.push({ type: 'transportSeek', args: { position: this.seconds(this.playheadTick) } });
     this.link.push(this.loopCommand());
-    const probe = this.link.probe?.();
-    if (probe === undefined) {
-      this.frameTempo = this.sentTempo;
-      this.pendingTempo = undefined;
-    } else {
-      this.link.push({ type: 'probe', args: { id: probe } });
-      this.pendingTempo = { tempo: this.sentTempo, probe };
-    }
+    this.pendingTempos.push({ tempo: this.sentTempo, probe: undefined });
   }
 
   /**
-   * Puts the engine back as the person left it, after the page loads: the engine may still
-   * hold what an earlier page asked for.
+   * The command queue's last producer, after the projector's: one probe for whatever is
+   * waiting for a frame made after this batch, a tempo change or a seek. Without probes, a
+   * tempo change is taken as heard at once and a seek is not held.
    */
-  resend(): void {
-    this.send(this.wantPlaying ? { type: 'transportPlay', args: {} } : { type: 'transportStop', args: {} });
-    this.sendLoop();
-    this.send({ type: 'metronome', args: { on: this.metronomeOn } });
+  produceProbe(): void {
+    const tempoWaits = this.pendingTempos.some((p) => p.probe === undefined);
+    const seekWaits = this.pendingSeek !== undefined && this.pendingSeek.probe === undefined;
+    if (!tempoWaits && !seekWaits) return;
+    const probe = this.link.probe?.();
+    if (probe === undefined) {
+      const last = this.pendingTempos[this.pendingTempos.length - 1];
+      if (last !== undefined) this.frameTempo = last.tempo;
+      this.pendingTempos = [];
+      this.pendingSeek = undefined;
+      return;
+    }
+    this.link.push({ type: 'probe', args: { id: probe } });
+    for (const pending of this.pendingTempos) pending.probe ??= probe;
+    if (this.pendingSeek !== undefined) this.pendingSeek.probe ??= probe;
+  }
+
+  private sendSeek(tick: number): void {
+    this.send({ type: 'transportSeek', args: { position: this.seconds(tick) } });
+    this.pendingSeek = { tick, probe: undefined };
   }
 
   private sendLoop(): void {

@@ -553,6 +553,29 @@ namespace collabgod
             r.expect (between (outOfLoop, 5.2, 5.4),
                       "a seek out of the loop while looping lands: " + juce::String (outOfLoop, 3));
 
+            // Into the loop from before it, block by block: as the playhead crosses the loop's
+            // start, what is heard is still before it, never the loop's end (#187).
+            const auto entering = f.unstopped (
+                [&]
+                {
+                    f.transport->seek (1.9);
+                    f.play (8);
+                    double previous = at(), top = previous;
+                    bool steady = true;
+                    for (int i = 0; i < 40; ++i)
+                    {
+                        f.render (1);
+                        const auto p = at();
+                        steady = steady && p >= previous - 1e-6;
+                        top = std::max (top, p);
+                        previous = p;
+                    }
+                    return std::pair { steady, top };
+                });
+            r.expect (entering.first && entering.second < 2.6,
+                      "into the loop from before it, the position only goes forward, to "
+                          + juce::String (entering.second, 3));
+
             // Play from the loop's start: never the loop's end first, while the latency drains.
             f.transport->stop();
             f.render (2);

@@ -4,7 +4,7 @@
 // loop in place in the music, the playhead clock and the position readout. None of it is
 // an operation: the transport never touches the session.
 
-import type { Command } from '@collabgod/bridge';
+import { type Command, CommandBatchError } from '@collabgod/bridge';
 import { Session, secondsToTicks } from '@collabgod/session';
 import { describe, expect, it } from 'vitest';
 import { EngineProjector } from '../src/engine/projector';
@@ -28,6 +28,21 @@ function transport() {
   let requests = 0;
   const t = new Transport({ push: (c) => sent.push(c), request: () => (requests += 1) });
   return { t, sent, requests: () => requests };
+}
+
+/** A transport with probes, numbered from 41. */
+function probing() {
+  const sent: Command[] = [];
+  let requests = 0;
+  let probes = 40;
+  const t = new Transport({ push: (c) => sent.push(c), request: () => (requests += 1), probe: () => ++probes });
+  return { t, sent, requests: () => requests };
+}
+
+/** The playhead clock shows `seconds` for a frame that carries every probe sent so far. */
+function observe(t: Transport, seconds: number): void {
+  t.produceProbe();
+  t.shownPlayhead(seconds, Number.MAX_SAFE_INTEGER);
 }
 
 describe('Transport', () => {
@@ -62,7 +77,7 @@ describe('Transport', () => {
     const { t, sent } = transport();
     t.play();
     // The playhead clock's position for the latest drawn frame: 2.5 s at 120 BPM.
-    t.observe(2.5);
+    observe(t, 2.5);
     t.stop();
     expect(sent.slice(1)).toEqual([
       { type: 'transportStop', args: {} },
@@ -105,7 +120,7 @@ describe('Transport', () => {
     const { t, sent, requests } = transport();
     t.reset(at120);
     t.setLoop({ start: BAR, end: 2 * BAR });
-    t.observe(3); // Bar 2, beat 3, at 120.
+    observe(t, 3); // Bar 2, beat 3, at 120.
     sent.length = 0;
 
     t.setTimeline({ ...at120, tempo: 60 });
@@ -120,28 +135,122 @@ describe('Transport', () => {
   });
 
   it('reads frames at the tempo they were made at until the frame with the new tempo comes (#187)', () => {
-    const sent: Command[] = [];
-    let probes = 40;
-    const t = new Transport({ push: (c) => sent.push(c), request: () => undefined, probe: () => ++probes });
+    const { t, sent } = probing();
     t.reset(at120);
-    t.observe(3); // Bar 2, beat 3, at 120.
+    t.produceProbe(); // The reset's seek, probe 41.
+    t.shownPlayhead(3, 41); // Bar 2, beat 3, at 120.
     sent.length = 0;
 
     t.setTimeline({ ...at120, tempo: 60 });
     t.produce();
+    t.produceProbe();
     // The playhead's new place, then a probe: the first frame that carries it is at 60.
     expect(sent).toEqual([
       { type: 'transportSeek', args: { position: 6 } },
       { type: 'transportLoop', args: { looping: false, start: 0, end: 16 } },
-      { type: 'probe', args: { id: 41 } },
+      { type: 'probe', args: { id: 42 } },
     ]);
     // A frame from before the batch: 3.1 s at 120 is still bar 2, beat 3 and a bit.
-    expect(t.frameSeen(40)).toBeUndefined();
+    expect(t.frameSeen(41)).toBeUndefined();
     expect(t.frameTicks(3.1)).toBeCloseTo(secondsToTicks(3.1, 120), 9);
     // The frame with the probe: from here, seconds are at 60, twice as many for the same place.
-    expect(t.frameSeen(41)).toBe(2);
+    expect(t.frameSeen(42)).toBe(2);
     expect(t.frameTicks(6.2)).toBeCloseTo(secondsToTicks(6.2, 60), 9);
+    expect(t.frameSeen(43)).toBeUndefined();
+  });
+
+  it('steps through two tempo changes sent before a frame carries the first (#187)', () => {
+    const { t } = probing();
+    t.reset(at120);
+    t.produceProbe(); // 41
+    t.setTimeline({ ...at120, tempo: 60 });
+    t.produce();
+    t.produceProbe(); // 42
+    t.setTimeline({ ...at120, tempo: 30 });
+    t.produce();
+    t.produceProbe(); // 43
+    // Frames between the two batches are at 60, not 30.
+    expect(t.frameSeen(42)).toBe(2);
+    expect(t.framesTempo).toBe(60);
+    expect(t.frameSeen(43)).toBe(2);
+    expect(t.framesTempo).toBe(30);
+  });
+
+  it('goes straight to the last tempo when a frame carries both probes at once', () => {
+    const { t } = probing();
+    t.reset(at120);
+    t.produceProbe();
+    for (const tempo of [60, 30]) {
+      t.setTimeline({ ...at120, tempo });
+      t.produce();
+      t.produceProbe();
+    }
+    expect(t.frameSeen(43)).toBe(4);
+    expect(t.framesTempo).toBe(30);
+  });
+
+  it('holds the playhead at a seek until a frame made after it comes (#187)', () => {
+    const { t, sent } = probing();
+    t.reset(at120);
+    observe(t, 0);
+    t.seek(2 * BAR);
+    // Before the batch is made, and after it, frames still at the old place show the seek.
+    expect(t.shownPlayhead(0.5, 41)).toBe(2 * BAR);
+    t.produceProbe();
+    expect(sent.at(-1)).toEqual({ type: 'probe', args: { id: 42 } });
+    expect(t.shownPlayhead(0.52, 41)).toBe(2 * BAR);
+    // The frame with the probe: from here, frames say where the playhead is.
+    expect(t.shownPlayhead(4.01, 42)).toBeCloseTo(secondsToTicks(4.01, 120), 9);
+    expect(t.playhead).toBeCloseTo(secondsToTicks(4.01, 120), 9);
+  });
+
+  it('after a refused clip, still moves the playhead and the loop, and probes again (#187)', () => {
+    const { t, sent, requests } = probing();
+    t.reset(at120);
+    t.produceProbe(); // 41
+    t.shownPlayhead(3, 41);
+    sent.length = 0;
+    t.setTimeline({ ...at120, tempo: 60 });
+    t.produce();
+    sent.push({ type: 'clipSet', args: { id: 'c1', start: 0 } } as unknown as Command);
+    t.produceProbe(); // 42
+    const batch = [...sent];
+    expect(batch.map((c) => c.type)).toEqual(['transportSeek', 'transportLoop', 'clipSet', 'probe']);
+    const before = requests();
+    // The clip is refused: the seek and the loop before it were carried out, the probe was not.
+    t.batchRefused(batch, 2);
+    expect(requests()).toBe(before + 1);
     expect(t.frameSeen(42)).toBeUndefined();
+    sent.length = 0;
+    t.produceProbe();
+    expect(sent).toEqual([{ type: 'probe', args: { id: 43 } }]);
+    expect(t.frameSeen(43)).toBe(2);
+  });
+
+  it('sends again what a refused batch left out after the refused command', () => {
+    const { t, sent } = probing();
+    t.reset(at120);
+    observe(t, 0);
+    t.play();
+    t.setMetronome(true);
+    t.setLoop({ start: 0, end: BAR });
+    t.seek(BAR);
+    const batch: Command[] = [
+      { type: 'clipSet', args: { id: 'c1', start: 0 } } as unknown as Command,
+      ...sent.slice(-4),
+    ];
+    sent.length = 0;
+    t.batchRefused(batch, 0);
+    expect(sent).toEqual([
+      { type: 'transportPlay', args: {} },
+      { type: 'transportSeek', args: { position: 2 } },
+      { type: 'transportLoop', args: { looping: true, start: 0, end: 2 } },
+      { type: 'metronome', args: { on: true } },
+    ]);
+    // The refused command itself, if it was the transport's, is not sent again.
+    sent.length = 0;
+    t.batchRefused([{ type: 'transportLoop', args: { looping: true, start: 0, end: 2 } }], 0);
+    expect(sent).toEqual([]);
   });
 
   it('asks for no batch when only the time signature changes', () => {
@@ -163,19 +272,16 @@ describe('Transport', () => {
     expect(t.isLooping).toBe(false);
     expect(t.loopRange).toBeUndefined();
     expect(t.metronome).toBe(true);
-    expect(sent.map((c) => c.type)).toEqual(['transportStop', 'transportSeek', 'transportLoop']);
+    // The metronome too: the engine may still hold what an earlier page asked for (#187).
+    expect(sent).toEqual([
+      { type: 'transportStop', args: {} },
+      { type: 'transportSeek', args: { position: 0 } },
+      { type: 'transportLoop', args: { looping: false, start: 0, end: (4 * 4 * 60) / 90 } },
+      { type: 'metronome', args: { on: true } },
+    ]);
     // No tempo change waits to be sent: the reset was at the new tempo.
     t.produce();
-    expect(sent).toHaveLength(3);
-  });
-
-  it('resends what the person asked for', () => {
-    const { t, sent } = transport();
-    t.play();
-    t.setMetronome(true);
-    sent.length = 0;
-    t.resend();
-    expect(sent.map((c) => c.type)).toEqual(['transportPlay', 'transportLoop', 'metronome']);
+    expect(sent).toHaveLength(4);
   });
 
   it('never changes the session', () => {
@@ -189,6 +295,7 @@ describe('Transport', () => {
     t.setMetronome(true);
     t.setTimeline({ ...session.timeline, tempo: 140 });
     t.produce();
+    t.produceProbe();
     t.stop();
     expect(JSON.stringify(session.snapshot())).toBe(before);
   });
@@ -214,14 +321,16 @@ describe('a tempo change', () => {
     const link = new FakeLink();
     const p = new EngineProjector(link, resolver, () => undefined);
     const t = new Transport(link);
+    // In the shell's order: the transport's, the projector's, then the probe.
     link.produce = () => {
-      p.produce();
       t.produce();
+      p.produce();
+      t.produceProbe();
     };
     p.setSession(session);
     t.reset(session.timeline);
     t.setLoop({ start: 0, end: BAR });
-    t.observe(1);
+    observe(t, 1);
     link.frame();
     const before = link.engine.batches.length;
 
@@ -245,6 +354,53 @@ describe('a tempo change', () => {
     expect(batch).toContainEqual({ type: 'transportLoop', args: { looping: true, start: 0, end: 4 } });
     expect(link.engine.document.timeline.tempo).toBe(60);
     expect(link.engine.document.tracks[0]?.clips.map((c) => c.start)).toEqual([0, 1, 2]);
+  });
+
+  it('moves the playhead and the loop even when the engine refuses a clip (#187)', () => {
+    const session = Session.empty('p');
+    let n = 0;
+    const apply = (change: Parameters<Session['apply']>[0]['change']): void => {
+      const result = session.apply({ id: `e${(n += 1)}`, author: 'm1', change });
+      if (!result.applied) throw new Error(`${change.type}: ${result.reason}`);
+    };
+    apply({ type: 'track.add', track: { id: 'a', name: 'A', position: 'i' } });
+    const clip = { offset: 0, gain: 0, fadeIn: 0, fadeOut: 0, length: 960 };
+    apply({ type: 'clip.add', clip: { id: 'c1', trackId: 'a', start: 960, sample: sample(1), ...clip } });
+
+    const link = new FakeLink();
+    const p = new EngineProjector(link, resolver, () => undefined);
+    let probes = 0;
+    const t = new Transport({ push: (c) => link.push(c), request: () => link.request(), probe: () => ++probes });
+    link.produce = () => {
+      t.produce();
+      p.produce();
+      t.produceProbe();
+    };
+    link.onRefused = (e, batch) => {
+      p.batchRefused(e, batch);
+      t.batchRefused(batch, e instanceof CommandBatchError ? e.failedAt : undefined);
+    };
+    p.setSession(session);
+    t.reset(session.timeline);
+    t.setLoop({ start: 0, end: BAR });
+    observe(t, 1);
+    link.frame();
+
+    link.engine.refuse = (c) => (c.type === 'clipSet' ? 'no' : undefined);
+    apply({ type: 'tempo.set', tempo: 60 });
+    p.sessionChanged();
+    t.setTimeline(session.timeline);
+    link.frame();
+    // The seek and the loop come before the refused clip, so they were carried out.
+    const batch = link.engine.batches.at(-1) ?? [];
+    const refusedAt = batch.findIndex((c) => c.type === 'clipSet');
+    expect(batch.findIndex((c) => c.type === 'transportSeek')).toBeLessThan(refusedAt);
+    expect(batch.findIndex((c) => c.type === 'transportLoop')).toBeLessThan(refusedAt);
+    expect(batch).toContainEqual({ type: 'transportSeek', args: { position: 2 } });
+    expect(batch).toContainEqual({ type: 'transportLoop', args: { looping: true, start: 0, end: 4 } });
+    // The probe after it was not: the next batch sends one again.
+    link.frame();
+    expect(link.engine.batches.at(-1)?.some((c) => c.type === 'probe')).toBe(true);
   });
 });
 

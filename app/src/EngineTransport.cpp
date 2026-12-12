@@ -102,6 +102,7 @@ namespace collabgod
         if (loopsFrom (from))
             transport.looping = true;
         heardFrom = from;
+        heardInLoop = false;
         stoppedSince = -1.0;
         if (auto* context = transport.getCurrentPlaybackContext())
             knownRate = context->getSampleRate();
@@ -199,6 +200,7 @@ namespace collabgod
         seekTarget = seconds;
         seekedAt = playing ? nowMs() : -1.0;
         heardFrom = playing ? seconds : -1.0;
+        heardInLoop = false;
     }
 
     bool EngineTransport::seekPending() const
@@ -219,6 +221,7 @@ namespace collabgod
         loopOn = looping;
         loopStart = start;
         loopEnd = end;
+        heardInLoop = false;
         auto& transport = edit.getTransport();
         if (transport.looping.get())
             transport.looping = false;
@@ -273,14 +276,21 @@ namespace collabgod
         auto position = playhead - latencySeconds();
         // Just after play or a seek, what is heard is where it started, not the latency before it.
         if (heardFrom >= 0.0 && playhead >= heardFrom && position < heardFrom)
-            return heardFrom;
-        if (transport.looping.get())
+            position = heardFrom;
+        else if (transport.looping.get())
         {
             const auto loop = transport.getLoopRange();
             const auto start = loop.getStart().inSeconds(), end = loop.getEnd().inSeconds();
-            // Just after the loop went back, what is heard is still the end of the loop.
-            if (position < start && playhead >= start && end > start)
+            // Just after the loop went back, what is heard is still the end of the loop. Not
+            // while playing into it from before it: what is heard then is before it (#187).
+            if (heardInLoop && position < start && playhead >= start && end > start)
                 position = end - (start - position);
+        }
+        if (transport.looping.get())
+        {
+            const auto loop = transport.getLoopRange();
+            if (position >= loop.getStart().inSeconds() && position < loop.getEnd().inSeconds())
+                heardInLoop = true;
         }
         return juce::jmax (0.0, position);
     }

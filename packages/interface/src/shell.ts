@@ -3,7 +3,7 @@
 // The app shell's page: connects to the app over the bridge, keeps engine frames
 // coming (pushed or pulled), draws the timeline, and shows the diagnostics panel.
 
-import { BridgeClient, CommandQueue, type EventName, type JuceBackend } from '@collabgod/bridge';
+import { BridgeClient, CommandBatchError, CommandQueue, type EventName, type JuceBackend } from '@collabgod/bridge';
 import { AudioPanel, type AudioStatus } from './audio';
 import { isTempo, isTimeSignature } from '@collabgod/session';
 import { ClipEditor } from './clipEditor';
@@ -219,6 +219,7 @@ export class Shell {
       onError: (e, batch) => {
         if (holdsEngineCommands(batch)) this.projector.batchRefused(e, batch);
         else this.report('error', `Commands refused: ${message(e)}`);
+        this.transport.batchRefused(batch, e instanceof CommandBatchError ? e.failedAt : undefined);
       },
     });
     // The open project finds where its samples are on this machine (#161, #32); a clip whose
@@ -234,14 +235,17 @@ export class Shell {
       (sample) => this.project.samplePath(sample),
       (level, text) => this.report(level, text),
     );
-    this.queue.addProducer(() => this.projector.produce());
-    // After the projector's, so a tempo change's new playhead and loop go with the clips' moves.
     this.transport = new Transport({
       push: (command) => this.queue.pushCommand(command),
       request: () => this.queue.request(),
       probe: () => this.probes.next(performance.now()),
     });
+    // A tempo change's new playhead and loop go in the same batch as the clips' moves, before
+    // them, so a clip the engine refuses cannot leave them out (#187). The probe that says
+    // which frames are at the new tempo, or after a seek, goes last.
     this.queue.addProducer(() => this.transport.produce());
+    this.queue.addProducer(() => this.projector.produce());
+    this.queue.addProducer(() => this.transport.produceProbe());
     this.bar = options.transportBar;
     if (this.bar !== undefined) this.attachTransportBar(this.bar);
     this.feed = new FrameFeed(
@@ -530,12 +534,14 @@ export class Shell {
     // The first frame at a new tempo: the clock's seconds change with it, the music does not.
     const retimed = frame === undefined ? undefined : this.transport.frameSeen(frame.lastProbe);
     if (retimed !== undefined) this.clock.retime(retimed);
-    const seconds = this.clock.position(state, frame?.hostTimeMs ?? 0, hostNow);
-    this.transport.observe(seconds);
+    const clockSeconds = this.clock.position(state, frame?.hostTimeMs ?? 0, hostNow);
+    // Until a frame made after a seek comes, the playhead stays where the seek put it (#187).
+    const playhead = this.transport.shownPlayhead(clockSeconds, frame?.lastProbe ?? -1);
+    const seconds = this.transport.frameSeconds(playhead);
     const view = this.project.view;
     const loop = this.transport.loopRange;
     if (this.timeline !== undefined && !this.benchmarkOnScreen) {
-      this.timeline.setPlayhead(this.transport.frameTicks(seconds));
+      this.timeline.setPlayhead(playhead);
       this.timeline.setLoop(loop === undefined ? undefined : { ...loop, on: this.transport.isLooping });
     }
     const bar = this.bar;
@@ -780,7 +786,8 @@ export class Shell {
       }
     } else if (isSpace(e) && !takesSpace(e.target)) {
       // Space plays and stops wherever the focus is, as in other DAWs, except in a field
-      // where it types a space. It never presses the focused button.
+      // where it types a space or in an open dialog. It never presses the focused button
+      // outside a dialog.
       e.preventDefault();
       if (!e.repeat) this.transportCommand('play');
     } else if (bare && e.key.toLowerCase() === 'l') {
@@ -860,18 +867,25 @@ function isSpace(e: KeyboardEvent): boolean {
   return e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey;
 }
 
-/** Whether Space types a space where the focus is, so is not play and stop there. */
+/** Whether Space does its own thing where the focus is, so is not play and stop there. */
 function takesSpace(target: EventTarget | null): boolean {
   if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false;
-  return typesSpace(target);
+  return keepsSpace(target);
 }
 
-/** Text fields take a typed space; buttons, lists, numbers and the rest do not (#187). */
-export function typesSpace(element: {
+/**
+ * Whether Space keeps its own meaning on this element: text fields take a typed space,
+ * and in an open dialog Space presses the focused button, as the dialog's keyboard use
+ * expects (#187). Elsewhere buttons, lists, numbers and the rest leave it to play and stop.
+ */
+export function keepsSpace(element: {
   readonly tagName: string;
   readonly isContentEditable: boolean;
   readonly type?: string;
+  closest?(selector: string): unknown;
 }): boolean {
+  const dialog = element.closest?.('dialog[open]');
+  if (dialog !== null && dialog !== undefined) return true;
   if (element.isContentEditable || element.tagName === 'TEXTAREA') return true;
   if (element.tagName !== 'INPUT') return false;
   return ['text', 'search', 'email', 'url', 'password', 'tel', ''].includes((element.type ?? 'text').toLowerCase());

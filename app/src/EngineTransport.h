@@ -132,6 +132,11 @@ namespace collabgod
         /** Where play or a seek while playing started: what is heard is never before it until the
             audio has played past it. Negative when there is none. */
         double heardFrom = -1.0;
+        /** Whether what is heard has been inside the loop since play, the last seek or the loop
+            last changed. Only then can the playhead's being past the loop's start while what is
+            heard is before it mean the loop went back; before, it is playing into the loop from
+            before it, and what is heard is before the start (#187). Kept by `playedPosition`. */
+        mutable bool heardInLoop = false;
         bool waiting = false;
         /** Counts play requests, so one that waited is dropped if stop or another play came since. */
         juce::uint32 request = 0;

@@ -10,7 +10,7 @@ import { projectOf, saveProject } from '@collabgod/project';
 import { opIdSource, Replica, Sequencer, Session } from '@collabgod/session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MEMBER_COLOURS } from '../src/project';
-import { Shell, typesSpace } from '../src/shell';
+import { keepsSpace, Shell } from '../src/shell';
 import type { Surface } from '../src/surface';
 
 const hex = (n: number, length = 64): string => n.toString(16).padStart(length, '0');
@@ -42,9 +42,9 @@ function commandsSince(host: FakeHost, from: number): string[] {
 
 const transportCommands = new Set(['transportPlay', 'transportStop', 'transportSeek', 'transportLoop', 'metronome']);
 
-/** The engine commands since `from`, without the transport's. */
+/** The engine commands since `from`, without the transport's or probes. */
 function engineCommandsSince(host: FakeHost, from: number): string[] {
-  return commandsSince(host, from).filter((c) => !transportCommands.has(c));
+  return commandsSince(host, from).filter((c) => !transportCommands.has(c) && !c.startsWith('probe'));
 }
 
 /** The transport's commands since `from`. */
@@ -96,8 +96,14 @@ describe('the shell', () => {
     expect(await shell.project.openPath('/songs/theirs.collabgod')).toBe(true);
     expect(shell.projector.session).toBe(shell.project.view);
     await vi.waitFor(() => expect(engineCommandsSince(host, from)).toEqual(['trackAdd t1']));
-    // Another project: the transport stops at the start with no loop (#30).
-    expect(transportCommandsSince(host, from)).toEqual(['transportStop', 'transportSeek', 'transportLoop']);
+    // Another project: the transport stops at the start with no loop (#30), and the
+    // metronome is sent as the person left it.
+    expect(transportCommandsSince(host, from)).toEqual([
+      'transportStop',
+      'transportSeek',
+      'transportLoop',
+      'metronome',
+    ]);
 
     from = host.batches.length;
     expect(await shell.project.edit({ type: 'track.add', track: { id: 't2', name: 'Bass', position: 'r' } })).toBe(
@@ -121,7 +127,12 @@ describe('the shell', () => {
     await vi.waitFor(() =>
       expect(engineCommandsSince(host, from).sort()).toEqual(['trackRemove t1', 'trackRemove t2']),
     );
-    expect(transportCommandsSince(host, from)).toEqual(['transportStop', 'transportSeek', 'transportLoop']);
+    expect(transportCommandsSince(host, from)).toEqual([
+      'transportStop',
+      'transportSeek',
+      'transportLoop',
+      'metronome',
+    ]);
   });
   it('takes the playhead back to the start on Home, and changes nothing in the session', async () => {
     const host = new FakeHost({
@@ -384,8 +395,17 @@ describe('Space', () => {
 
   it('plays and stops on buttons, lists and numbers, and types a space in text fields (#187)', () => {
     for (const target of [el('BUTTON'), el('SELECT'), el('INPUT', 'number'), el('INPUT', 'checkbox'), el('DIV')])
-      expect(typesSpace(target)).toBe(false);
+      expect(keepsSpace(target)).toBe(false);
     for (const target of [el('INPUT', 'text'), el('INPUT', 'search'), el('TEXTAREA'), el('DIV', undefined, true)])
-      expect(typesSpace(target)).toBe(true);
+      expect(keepsSpace(target)).toBe(true);
+  });
+
+  it('presses the focused button in an open dialog, and plays and stops outside one (#187)', () => {
+    const button = (insideOpenDialog: boolean) => ({
+      ...el('BUTTON'),
+      closest: (selector: string) => (selector === 'dialog[open]' && insideOpenDialog ? {} : null),
+    });
+    expect(keepsSpace(button(true))).toBe(true);
+    expect(keepsSpace(button(false))).toBe(false);
   });
 });
