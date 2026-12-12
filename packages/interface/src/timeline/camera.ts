@@ -23,7 +23,7 @@ export interface Camera {
 
 /** What the camera must stay inside. */
 export interface Bounds {
-  /** Where the content ends, in ticks; the camera can scroll a little past it. */
+  /** Where the content ends, in ticks; the camera can scroll far past it (`cameraLimits.pastEndTicks`). */
   readonly endTick: number;
   readonly tracks: number;
   /** The arrangement area's size in CSS pixels. */
@@ -38,6 +38,12 @@ export const cameraLimits = {
   maxTicksPerPx: TICKS_PER_QUARTER * 32,
   minTrackHeight: 16,
   maxTrackHeight: 320,
+  /**
+   * How far past the content's end the left edge can go: 10,000 bars of 4/4, so scrolling
+   * and zooming to the right never meet a wall in practice, as in other DAWs (#187). It is
+   * there only so the numbers cannot run away.
+   */
+  pastEndTicks: TICKS_PER_QUARTER * 4 * 10_000,
 } as const;
 
 export const DEFAULT_TRACK_HEIGHT = 72;
@@ -71,7 +77,7 @@ export function yToRow(camera: Camera, y: number): number {
 export function clampCamera(camera: Camera, bounds: Bounds): Camera {
   const ticksPerPx = clamp(camera.ticksPerPx, cameraLimits.minTicksPerPx, cameraLimits.maxTicksPerPx);
   const trackHeight = clamp(camera.trackHeight, cameraLimits.minTrackHeight, cameraLimits.maxTrackHeight);
-  const maxOrigin = Math.max(0, bounds.endTick);
+  const maxOrigin = Math.max(0, bounds.endTick) + cameraLimits.pastEndTicks;
   const contentHeight = bounds.tracks * trackHeight;
   const maxScroll = Math.max(0, contentHeight - Math.max(0, bounds.height) / 2);
   return {

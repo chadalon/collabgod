@@ -123,6 +123,22 @@ describe('the shell', () => {
     );
     expect(transportCommandsSince(host, from)).toEqual(['transportStop', 'transportSeek', 'transportLoop']);
   });
+  it('takes the playhead back to the start on Home, and changes nothing in the session', async () => {
+    const host = new FakeHost({
+      handlers: { engineReadback: () => ({ ...functions.engineReadback.example.result, tracks: [] }) },
+    });
+    const surface = { gl: null, canvas: {}, setPainter: () => undefined } as unknown as Surface;
+    const panel = { hidden: true, textContent: '' } as unknown as HTMLElement;
+    const shell = new Shell(host, surface, panel);
+    await shell.start();
+    const view = shell.project.view;
+    shell.transport.seek(3840 * 12);
+    expect(shell.transport.playhead).toBe(3840 * 12);
+    shell.home();
+    expect(shell.transport.playhead).toBe(0);
+    expect(shell.project.view).toBe(view);
+  });
+
   it('makes one undo step of a drag that switched between copy and move, whichever it ended as', async () => {
     const file = othersFile();
     const host = new FakeHost({

@@ -567,6 +567,16 @@ export class Shell {
     else this.transport.toggleMetronome();
   }
 
+  /**
+   * Home: the playhead to the start, playing or not, and the view back to bar 1 at the zoom
+   * it has. Personal, as every transport command is: never an edit.
+   */
+  home(): void {
+    this.transport.seek(0);
+    const timeline = this.timeline;
+    if (timeline !== undefined) timeline.setCamera({ ...timeline.currentCamera, originTick: 0 });
+  }
+
   /** Sets the project's tempo: an edit to the session, shared and undoable (DAW-5). */
   setTempo(tempo: number): void {
     if (!isTempo(tempo) || tempo === this.project.view.timeline.tempo) return;
@@ -775,6 +785,9 @@ export class Shell {
       if (!e.repeat) this.transportCommand('play');
     } else if (bare && e.key.toLowerCase() === 'l') {
       this.transportCommand('loop');
+    } else if (bare && e.key === 'Home') {
+      e.preventDefault();
+      this.home();
     } else if (bare && e.key === 'Escape') {
       if (this.editor.cancel()) return;
       if (this.benchmarkOnScreen) {
