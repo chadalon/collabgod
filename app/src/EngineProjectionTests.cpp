@@ -1707,6 +1707,78 @@ namespace collabgod
 
         //==============================================================================
         /**
+            A clip whose fade out is the whole clip, looped, keeps sounding while its curve is
+            wiggled up and down for seconds (#198, found by Chad on Windows). Every edit to it is
+            inside its fade out, where an edit is heard from the clip's end (ADR-0023), and the
+            loop takes the playhead back before it gets there.
+        */
+        void testCurveWiggledInLoop (Results& r)
+        {
+            say ("A whole-clip fade out, looped, with its curve wiggled for seconds keeps sounding (#198)");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            const auto flat = writeWav (temp.folder.getChildFile ("flat.wav"), 2.0, [] (int) { return 0.5f; });
+            const auto hash = juce::String::repeatedString ("e", 64);
+            const auto clip = [] (double curve)
+            {
+                return R"("id":"c","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":2,"fadeInCurve":0,"fadeOutCurve":)"
+                       + juce::String (curve);
+            };
+            f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+            f.batch (commands (R"([{"type":"clipAdd","args":{)" + clip (0.0) + R"(,"sampleHash":")" + hash
+                               + R"(","file":)" + fileJson (flat) + "}}]"));
+            auto& transport = f.host->getEdit().getTransport();
+            transport.setLoopRange ({ te::TimePosition(), te::TimePosition::fromSeconds (2.0) });
+            transport.looping = true;
+            if (! f.start (0.0))
+                return;
+
+            auto* d = f.device();
+            constexpr int seconds = 7;
+            constexpr int blocks = seconds * 100;
+            d->startRecording (blocks * block);
+            // Three seconds of wiggling, a frame (20 ms) apart, then four of listening.
+            for (int i = 0; i < 150; ++i)
+            {
+                f.batch (commands ("[{\"type\":\"clipSet\",\"args\":{" + clip (0.1 * std::sin (i * 0.7)) + "}}]"));
+                f.play (2);
+            }
+            f.play (blocks - 300);
+            const auto heard = d->getRecording();
+            const auto stopped = f.stoppedSinceStart || ! transport.isPlaying();
+            transport.looping = false;
+            f.stop();
+            if (stopped)
+            {
+                say ("  (the transport stopped by itself, #101: skipped)");
+                return;
+            }
+
+            // Silent for a whole pass while it is edited is the bug (2 s, every pass). What is left
+            // is the start of a pass after an edit near the loop's end, silent for up to about the
+            // look-ahead (docs/realtime.md, "Looping is not handled yet"): 20 to 50 ms here, longer
+            // where rebuilds are slower. A quarter of a pass is neither.
+            int longest = 0, run = 0, longestEnd = 0;
+            for (int i = 0; i < heard.getNumSamples(); ++i)
+            {
+                run = std::abs (heard.getSample (0, i)) < 1.0e-4f ? run + 1 : 0;
+                if (run > longest)
+                {
+                    longest = run;
+                    longestEnd = i;
+                }
+            }
+            say ("  the longest silence is " + juce::String (longest / sampleRate, 3) + " s, ending "
+                 + juce::String (longestEnd / sampleRate, 3) + " s into the recording");
+            r.expect (longest < static_cast<int> (0.5 * sampleRate),
+                      "it keeps sounding: the longest silence is " + juce::String (longest / sampleRate, 3)
+                          + " s, ending " + juce::String (longestEnd / sampleRate, 3) + " s in");
+        }
+
+        //==============================================================================
+        /**
             A new graph never costs a block of silence. Every rebuild posts a new graph to
             Tracktion's graph player, and the player's process gives up and plays nothing for the
             block if it cannot take its process lock at once. Tracktion took that lock on every
@@ -1885,6 +1957,7 @@ namespace collabgod
         testEditsInLongFades (r);
         testFadeCurvesAsDrawn (r);
         testCurveChangesWhilePlaying (r);
+        testCurveWiggledInLoop (r);
         testGraphSwapsKeepPlaying (r);
         testHeadroom (r);
         testFilesThatCannotBeRead (r);

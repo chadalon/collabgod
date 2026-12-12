@@ -258,6 +258,9 @@ namespace collabgod
             /** Where it starts: where the copy it replaced hands over. An edit before then must
                 not start it sooner, or both play at once (Chad's review). */
             double from = 0.0;
+            /** When the playhead reaches `from`, in unlooped time. Once past it, the copy it
+                replaced has handed over, even if a loop has gone back to before `from`. */
+            double fromAtUnlooped = 0.0;
         };
         std::map<tracktion::EditItemID, Entry> entries;
 

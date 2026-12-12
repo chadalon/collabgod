@@ -321,9 +321,13 @@ namespace collabgod
             changedThisBatch = true;
 
             // A copy waiting for the one it replaced to hand over (an edit inside a long fade)
-            // still waits: started sooner, both would play at once.
+            // still waits: started sooner, both would play at once. Once the playhead has passed
+            // where it hands over, even by looping back to before it, the old copy has gone, and
+            // waiting again would leave it silent for most of each pass (Chad, on Windows: a
+            // whole-clip fade out wiggled in a loop went silent).
             auto from = n.position + n.lookahead;
-            if (const auto entry = entries.find (clip->itemID); entry != entries.end())
+            if (const auto entry = entries.find (clip->itemID);
+                entry != entries.end() && n.unlooped + n.lookahead < entry->second.fromAtUnlooped)
                 from = std::max (from, entry->second.from);
             entries.erase (clip->itemID);
             write (*clip, v);
@@ -624,7 +628,8 @@ namespace collabgod
         }
         write (clip, entering);
 
-        entries[clip.itemID] = { v, n.unlooped, n.unlooped + (from - n.position) + entering.fadeIn + 0.005, from };
+        entries[clip.itemID] = { v, n.unlooped, n.unlooped + (from - n.position) + entering.fadeIn + 0.005, from,
+                                 n.unlooped + (from - n.position) };
         earliestFade = std::min (earliestFade, from);
         ++counts.fades;
     }
