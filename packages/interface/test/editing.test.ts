@@ -161,6 +161,40 @@ describe('what is under the pointer', () => {
     expect(partAt(clipBox(clipA(s), 0, camera), 960 + 950, 30, true)).toBe('body');
   });
 
+  it("grabs a fade's curve all along its drawn line however far it is zoomed in, steep ends included (#198, Chad's review)", () => {
+    // A fade in 8,000 pixels wide: a one-bar fade at the closest zoom. The body runs from y 14 to 70.
+    const top = 14;
+    const height = 56;
+    const wide = 8000;
+    for (const curve of [0, 1, -1, 0.5, -0.5]) {
+      const exponent = 2 ** (-3 * curve);
+      const box = {
+        x: 0,
+        y: 0,
+        width: 10_000,
+        height: 70,
+        fadeInX: wide,
+        fadeOutX: 10_000,
+        bodyTop: top,
+        fadeInExponent: exponent,
+        fadeOutExponent: 1,
+      };
+      const missed: string[] = [];
+      const check = (x: number, y: number): void => {
+        // Clear of the left edge, the fade's handle and the gain handle, which come first.
+        if (x < 8 || x > wide - 8 || (y < 12 && Math.abs(x - 5000) < 12)) return;
+        if (partAt(box, x, y, true) !== 'fadeInCurve') missed.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      };
+      // Along the line by x, every 7 pixels, and by y for its steep parts, every pixel.
+      for (let x = 0; x <= wide; x += 7) check(x, top + (1 - (x / wide) ** exponent) * height);
+      for (let y = top + 0.5; y < top + height; y += 1) check(wide * (1 - (y - top) / height) ** (1 / exponent), y);
+      expect(missed, `curve ${curve}`).toEqual([]);
+      // And not 12 pixels off the line, halfway along: below it, or above where it is at the bottom.
+      const line = top + (1 - 0.5 ** exponent) * height;
+      expect(partAt(box, wide / 2, line + 12 < 70 ? line + 12 : line - 12, true), `curve ${curve}`).toBe('body');
+    }
+  });
+
   it('finds the clip on the track under the pointer, the later of two that overlap', () => {
     const s = session();
     apply(s, { type: 'clip.add', clip: { ...clipA(s), id: 'b', start: 14_400 } });

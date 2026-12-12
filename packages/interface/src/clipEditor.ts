@@ -13,9 +13,9 @@
 //   drag a clip                move it, along its track or to another; snapped unless Shift
 //   Alt+drag a clip            a copy of it, where it is let go
 //   drag a clip's edge         trim it; the left edge keeps the audio that stays where it was
-//   drag a top corner handle   fade in or out: sideways its length, up and down its curve,
-//                              finely with Shift (#198)
-//   double-click a fade handle its curve back to a straight line; where the handles meet, both
+//   drag a top corner handle   fade in or out: its length, once it has gone 3 px sideways
+//   drag a fade's curve        up and down bends it, finely with Shift (#198)
+//   double-click a fade's curve  back to a straight line
 //   drag the top centre handle clip gain, up louder and down quieter; Shift for fine steps
 //   Escape while dragging      the drag has no effect
 // Keys, with a clip selected:
@@ -229,9 +229,12 @@ export class ClipEditor {
     this.copyIf(drag, mods.alt);
     if (!drag.started) {
       if (Math.hypot(x - drag.downX, y - drag.downY) < DRAG_THRESHOLD) return;
-      // A fade handle only moves sideways. Where the handles meet, the drag waits until it has
-      // gone sideways as far, then leftwards takes the fade in and rightwards the fade out.
-      if (drag.eitherFade && Math.abs(x - drag.downX) < DRAG_THRESHOLD) return;
+      // A fade handle only moves sideways, so its drag waits until it has gone sideways as far:
+      // moved only up or down, it would set the length to the grid under the pointer (Chad's
+      // review). Where the handles meet, leftwards then takes the fade in and rightwards the
+      // fade out.
+      const fadeHandle = drag.gesture.kind === 'fadeIn' || drag.gesture.kind === 'fadeOut';
+      if (fadeHandle && Math.abs(x - drag.downX) < DRAG_THRESHOLD) return;
       drag.started = true;
       if (drag.eitherFade) drag.gesture = { kind: x < drag.downX ? 'fadeIn' : 'fadeOut', clip: drag.gesture.clip };
     }

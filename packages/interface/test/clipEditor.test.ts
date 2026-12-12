@@ -484,6 +484,34 @@ describe('the clip editor', () => {
     expect(clip('a')).toMatchObject({ fadeIn: 4800, fadeOut: 4800, fadeInCurve: 0.2, fadeOutCurve: -0.2 });
   });
 
+  it("changes a fade's length only once its handle goes sideways, never by moving it up or down (Chad's review)", async () => {
+    const { editor, apply, submitted, clip } = setup();
+    // Off the grid, as after a Shift drag: its handle is at x 1137.7.
+    apply({ type: 'clip.fade', clipId: 'a', fadeIn: 1777 });
+    editor.select('a');
+    // Pressed 2 pixels right of the handle's centre, then down past the threshold with no more
+    // than a pixel sideways: no length from the grid under the pointer, so nothing.
+    editor.down(1139.7, 4, none);
+    for (const [x, y] of [
+      [1139.7, 7],
+      [1140.5, 20],
+      [1138.9, 40],
+    ] as const)
+      editor.move(x, y, none);
+    editor.up(1138.9, 40, none);
+    await settle();
+    expect(submitted).toEqual([]);
+    expect(clip('a')).toMatchObject({ fadeIn: 1777 });
+    // Sideways, it moves as before, to the grid.
+    editor.down(1139.7, 4, none);
+    editor.move(1260, 30, none);
+    editor.up(1260, 30, none);
+    await settle();
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]).toMatchObject({ type: 'clip.fade', clipId: 'a' });
+    expect(clip('a')?.fadeIn).not.toBe(1777);
+  });
+
   it('makes nothing when a drag is cancelled, or never moved past the threshold', () => {
     const { editor, session, submitted, shown } = setup();
     const before = canonical(session);

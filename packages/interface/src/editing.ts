@@ -105,15 +105,40 @@ export function clipBox(clip: Clip, row: number, camera: Camera): ClipBox {
 function distanceToCurve(box: ClipBox, from: number, to: number, exponent: number, x: number, y: number): number {
   const top = box.y + box.bodyTop;
   const height = Math.max(box.height - box.bodyTop, 1);
+  const width = Math.abs(to - from);
   const pointAt = (t: number): [number, number] => [box.x + from + (to - from) * t, top + (1 - t ** exponent) * height];
-  // Sampled finely enough that no point of the curve is far from a sample; steep ends included.
-  const samples = Math.min(256, Math.max(16, Math.ceil(Math.abs(to - from) + height)));
-  let nearest = Number.POSITIVE_INFINITY;
-  for (let i = 0; i <= samples; i++) {
-    const [px, py] = pointAt(i / samples);
-    nearest = Math.min(nearest, Math.hypot(x - px, y - py));
+  // The curve is monotonic both ways, so each piece of it between two points on it lies inside
+  // the box those points span: the distance to that box is as near as the piece can come. A
+  // first pass over a few hundred points gives a distance the curve does reach, and only pieces
+  // whose box is nearer than that are searched again, in steps under a pixel wide. At any zoom,
+  // and at a steep end, the answer is within a pixel of the line as drawn (Chad's review: with
+  // points alone, most of a fade 8,000 pixels wide could not be grabbed).
+  const pieces = Math.min(256, Math.max(16, Math.ceil(width + height)));
+  const points = Array.from({ length: pieces + 1 }, (_, i) => pointAt(i / pieces));
+  let nearest = Math.min(...points.map(([px, py]) => Math.hypot(x - px, y - py)));
+  const steps = Math.min(4096, Math.max(1, Math.ceil(width / pieces)));
+  for (let i = 0; i < pieces; i++) {
+    const [ax, ay] = pointAt(i / pieces);
+    const [bx, by] = pointAt((i + 1) / pieces);
+    const dx = Math.max(Math.min(ax, bx) - x, 0, x - Math.max(ax, bx));
+    const dy = Math.max(Math.min(ay, by) - y, 0, y - Math.max(ay, by));
+    if (Math.hypot(dx, dy) >= nearest) continue;
+    for (let j = 1; j <= steps; j++) {
+      const [px, py] = pointAt((i + j / steps) / pieces);
+      const [qx, qy] = pointAt((i + (j - 1) / steps) / pieces);
+      nearest = Math.min(nearest, distanceToSegment(x, y, qx, qy, px, py));
+    }
   }
   return nearest;
+}
+
+/** How far `x`, `y` is from the straight line between `ax`, `ay` and `bx`, `by`. */
+function distanceToSegment(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
+  const lx = bx - ax;
+  const ly = by - ay;
+  const length = lx * lx + ly * ly;
+  const t = length === 0 ? 0 : clamp(((x - ax) * lx + (y - ay) * ly) / length, 0, 1);
+  return Math.hypot(x - (ax + t * lx), y - (ay + t * ly));
 }
 
 /**
