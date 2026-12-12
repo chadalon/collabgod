@@ -11,6 +11,9 @@
 
 include_guard(GLOBAL)
 
+# A fifth argument, if given, is the earlier version of `new`: a source tree patched with it,
+# such as a build folder or CI's cached sources, is brought up to `new` without a fresh
+# download. (ARGV4, not ARGN: CMake would split a list of them at every semicolon of the C++.)
 function(collabgod_patch_source file old new why)
     file(READ "${file}" text)
     # A checkout on Windows may have Windows line endings: match a patch of several lines either way.
@@ -22,6 +25,20 @@ function(collabgod_patch_source file old new why)
     string(FIND "${text}" "${new}" already)
     if(NOT already EQUAL -1)
         return()
+    endif()
+    if(ARGC GREATER 4)
+        set(previous "${ARGV4}")
+        if(NOT crlf EQUAL -1)
+            string(REPLACE "\n" "\r\n" previous "${previous}")
+        endif()
+        string(FIND "${text}" "${previous}" found)
+        string(FIND "${text}" "${previous}" last REVERSE)
+        if(NOT found EQUAL -1 AND found EQUAL last)
+            string(REPLACE "${previous}" "${new}" text "${text}")
+            file(WRITE "${file}" "${text}")
+            message(STATUS "Updated the patch to ${file}: ${why}")
+            return()
+        endif()
     endif()
     string(FIND "${text}" "${old}" found)
     string(FIND "${text}" "${old}" last REVERSE)
@@ -54,27 +71,28 @@ set(_tg "${tracktion_SOURCE_DIR}/modules/tracktion_graph")
 #    --edit-check's storm, ticks at block starts went from -63 to -78 dB and the clicks from
 #    2 to 7 a run to none; --projection-test edits a resampled clip while it plays and fails
 #    without it.
+#
+#    A clip that starts partway through a block is read from before its file's start (t below
+#    0), where the reader gives silence already. The first version of this patch moved that
+#    read to the file's start, so the file's first frames landed in the part of the block
+#    before the clip, which Tracktion clears: a clip lost up to a block of its start, its
+#    transient, by where in the block it began (#187, heard on the MacBook as a kick drum on
+#    every beat that sounded clicky on some beats and dull on others). The preroll is now
+#    never below 0; --projection-test plays a click on every beat across the block and fails
+#    without it.
 #    Upstream: to be reported (#182).
-collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
-"    void setPosition (SampleCount t) override
-    {
-        if (std::abs (t - getReadPosition()) <= 1)
-            return;
-
-        readPosition = (double) t;
-
-        source->setPosition (TimePosition::fromSamples (t, destSampleRate));
-
-        src_reset (src_state);
-    }"
-"    void setPosition (SampleCount t) override
+set(_te_preroll_fixed "        // before t, so the first frames read do not ramp in from silence. Never before a
+        // t below 0, a clip starting inside the block, which is silence there already (#187).
+        const auto preroll = std::max<SampleCount> (0, std::min<SampleCount> (t, static_cast<SampleCount> (primeFrames)));")
+set(_te_preroll_first "        // before t, so the first frames read do not ramp in from silence.
+        const auto preroll = std::min<SampleCount> (t, static_cast<SampleCount> (primeFrames));")
+set(_te_resampler_patch "    void setPosition (SampleCount t) override
     {
         if (std::abs (t - getReadPosition()) <= 1)
             return;
 
         // CollabGod patch (cmake/TracktionPatches.cmake): prime the filter from the frames
-        // before t, so the first frames read do not ramp in from silence.
-        const auto preroll = std::min<SampleCount> (t, static_cast<SampleCount> (primeFrames));
+${_te_preroll_fixed}
         source->setPosition (TimePosition::fromSamples (t - preroll, destSampleRate));
         src_reset (src_state);
         failedToRead = false;
@@ -89,8 +107,23 @@ collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
     }
 
     static constexpr choc::buffer::FrameCount primeFrames = 128;
-    choc::buffer::ChannelArrayBuffer<float> primeScratch { choc::buffer::createChannelArrayBuffer ((choc::buffer::ChannelCount) source->getNumChannels(), primeFrames, [] { return 0.0f; }) };"
-    "prime the sinc resampler on a jump (#29)")
+    choc::buffer::ChannelArrayBuffer<float> primeScratch { choc::buffer::createChannelArrayBuffer ((choc::buffer::ChannelCount) source->getNumChannels(), primeFrames, [] { return 0.0f; }) };")
+string(REPLACE "${_te_preroll_fixed}" "${_te_preroll_first}" _te_resampler_patch_first "${_te_resampler_patch}")
+collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
+"    void setPosition (SampleCount t) override
+    {
+        if (std::abs (t - getReadPosition()) <= 1)
+            return;
+
+        readPosition = (double) t;
+
+        source->setPosition (TimePosition::fromSamples (t, destSampleRate));
+
+        src_reset (src_state);
+    }"
+"${_te_resampler_patch}"
+    "prime the sinc resampler on a jump (#29), never from after a clip's start (#187)"
+    "${_te_resampler_patch_first}")
 
 # 2. A new playback graph never costs a block of silence (#29).
 #

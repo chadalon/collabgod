@@ -11,7 +11,13 @@
 // Pure.
 
 import type { Command } from '@collabgod/bridge';
-import type { EngineClip, EngineDocument, EngineTrack } from './document';
+import {
+  defaultTimeline,
+  type EngineClip,
+  type EngineDocument,
+  type EngineTimeline,
+  type EngineTrack,
+} from './document';
 
 /** Clip gain the engine takes, as the session allows it. */
 export const MIN_GAIN_DB = -96;
@@ -51,7 +57,23 @@ export function clipProblem(clip: Omit<EngineClip, 'sampleHash' | 'file'>): stri
   return undefined;
 }
 
-/** Carries out a batch on a document. Never changes `document`; returns the new one. */
+/** The checks the engine makes on a tempo and time signature, in the order it makes them. */
+export function timelineProblem(timeline: EngineTimeline): string | undefined {
+  if (!finite(timeline.tempo) || timeline.tempo < 20 || timeline.tempo > 999)
+    return 'the tempo must be 20 to 999 quarter notes a minute';
+  if (timeline.numerator < 1 || timeline.numerator > 32) return 'a time signature needs 1 to 32 beats in a bar';
+  if (![1, 2, 4, 8, 16, 32].includes(timeline.denominator))
+    return "a time signature's beat must be a 1, 2, 4, 8, 16 or 32 note";
+  return undefined;
+}
+
+/**
+ * Carries out a batch on a document. Never changes `document`; returns the new one.
+ *
+ * The transport's commands change nothing a document holds: the transport is personal and
+ * is no part of what the engine is a projection of (ADR-0005). The engine refuses the same
+ * ones the app does, so a batch stops in the same place.
+ */
 export function applyCommands(document: EngineDocument, commands: readonly Command[]): ApplyOutcome {
   // Mutable copies: tracks in order, each with its clips.
   const tracks: { id: string; clips: EngineClip[] }[] = document.tracks.map((t) => ({
@@ -79,6 +101,7 @@ export function applyCommands(document: EngineDocument, commands: readonly Comma
     return track;
   };
 
+  let timeline = document.timeline;
   let applied = 0;
   for (const [i, command] of commands.entries()) {
     try {
@@ -136,19 +159,41 @@ export function applyCommands(document: EngineDocument, commands: readonly Comma
         }
         case 'engineReset':
           tracks.length = 0;
+          timeline = defaultTimeline;
+          break;
+        case 'timelineSet': {
+          const problem = timelineProblem(command.args);
+          if (problem !== undefined) throw new Refused(problem);
+          timeline = { ...command.args };
+          break;
+        }
+        case 'transportSeek':
+          if (!finite(command.args.position) || command.args.position < 0)
+            throw new Refused('the playhead must be at 0 seconds or more');
+          break;
+        case 'transportLoop': {
+          const { start, end } = command.args;
+          if (!finite(start) || !finite(end) || start < 0 || end <= start)
+            throw new Refused('a loop must start at 0 seconds or more and end after it starts');
+          break;
+        }
+        case 'transportPlay':
+        case 'transportStop':
+        case 'metronome':
           break;
       }
       applied += 1;
     } catch (e) {
       if (!(e instanceof Refused)) throw e;
-      return { document: freeze(tracks), applied, failedAt: i, error: e.message };
+      return { document: freeze(tracks, timeline), applied, failedAt: i, error: e.message };
     }
   }
-  return { document: freeze(tracks), applied };
+  return { document: freeze(tracks, timeline), applied };
 }
 
-function freeze(tracks: readonly { id: string; clips: EngineClip[] }[]): EngineDocument {
+function freeze(tracks: readonly { id: string; clips: EngineClip[] }[], timeline: EngineTimeline): EngineDocument {
   return {
+    timeline,
     tracks: tracks.map((t): EngineTrack => ({
       id: t.id,
       clips: [...t.clips].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),

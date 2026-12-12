@@ -23,7 +23,7 @@ export interface Camera {
 
 /** What the camera must stay inside. */
 export interface Bounds {
-  /** Where the content ends, in ticks; the camera can scroll a little past it. */
+  /** Where the content ends, in ticks; the camera can scroll far past it (`cameraLimits.pastEndTicks`). */
   readonly endTick: number;
   readonly tracks: number;
   /** The arrangement area's size in CSS pixels. */
@@ -38,6 +38,12 @@ export const cameraLimits = {
   maxTicksPerPx: TICKS_PER_QUARTER * 32,
   minTrackHeight: 16,
   maxTrackHeight: 320,
+  /**
+   * How far past the content's end the left edge can go: 10,000 bars of 4/4, so scrolling
+   * and zooming to the right never meet a wall in practice, as in other DAWs (#187). It is
+   * there only so the numbers cannot run away.
+   */
+  pastEndTicks: TICKS_PER_QUARTER * 4 * 10_000,
 } as const;
 
 export const DEFAULT_TRACK_HEIGHT = 72;
@@ -62,13 +68,16 @@ export function yToRow(camera: Camera, y: number): number {
   return Math.floor((y + camera.scrollY) / camera.trackHeight);
 }
 
-/** The camera kept inside the content: never before tick 0, and never more than half a screen past the end. */
+/**
+ * The camera kept inside the content: never before tick 0, and with the content's end no
+ * further left than the screen's left edge. Not half a screen, as it was: zoomed out, that
+ * held tick 0 at the left while a drag on the ruler zoomed in, and zooming about the end of
+ * a short project held its end in the middle of the screen (#187).
+ */
 export function clampCamera(camera: Camera, bounds: Bounds): Camera {
-  const width = Math.max(1, bounds.width);
   const ticksPerPx = clamp(camera.ticksPerPx, cameraLimits.minTicksPerPx, cameraLimits.maxTicksPerPx);
   const trackHeight = clamp(camera.trackHeight, cameraLimits.minTrackHeight, cameraLimits.maxTrackHeight);
-  const visible = width * ticksPerPx;
-  const maxOrigin = Math.max(0, bounds.endTick - visible / 2);
+  const maxOrigin = Math.max(0, bounds.endTick) + cameraLimits.pastEndTicks;
   const contentHeight = bounds.tracks * trackHeight;
   const maxScroll = Math.max(0, contentHeight - Math.max(0, bounds.height) / 2);
   return {
