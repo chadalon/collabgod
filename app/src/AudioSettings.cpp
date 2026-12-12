@@ -64,17 +64,15 @@ namespace collabgod
         return 1;
     }
 
-    bool isExclusiveModeType (const juce::String& type)
-    {
-        return type.containsIgnoreCase ("exclusive");
-    }
-
-    int safeExclusiveBlockSize (const juce::Array<int>& available, double sampleRate, int current)
+    int defaultBlockSize (const juce::Array<int>& available, double sampleRate, int current)
     {
         if (available.isEmpty() || sampleRate <= 0.0)
             return current;
 
-        const auto minimum = static_cast<int> (std::ceil (sampleRate * 0.010));
+        const auto minimum = static_cast<int> (std::ceil (sampleRate * minimumDefaultBlockMs / 1000.0));
+        if (current >= minimum)
+            return current;
+
         auto sorted = available;
         sorted.sort();
 
@@ -82,7 +80,7 @@ namespace collabgod
             if (size >= minimum)
                 return size;
 
-        return sorted.getLast();
+        return juce::jmax (current, sorted.getLast());
     }
 
     SettingsFile::SettingsFile (const juce::File& f) : folder (f)
