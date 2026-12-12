@@ -561,7 +561,7 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
       typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.requestPointerLock === 'function';
     await call('log', {
       level: 'info',
-      message: `Pointer lock: ${offered ? 'offered by this web view' : 'not offered by this web view; a ruler drag held at the edge of the screen goes on zooming instead'}`,
+      message: `Pointer lock: ${offered ? 'offered by this web view' : 'not offered by this web view; a ruler drag follows the pointer instead'}`,
     });
   });
 

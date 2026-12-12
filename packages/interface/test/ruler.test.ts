@@ -10,7 +10,6 @@ import { type Camera, xToTick } from '../src/timeline/camera';
 import {
   DRAG_THRESHOLD_PX,
   DragPointer,
-  EDGE_PUSH_PX_PER_S,
   draggedLoop,
   LOOP_BAND_HEIGHT,
   loopGrab,
@@ -19,7 +18,6 @@ import {
   RulerGesture,
   rulerPart,
   rulerZoomFactor,
-  screenEdge,
   ZOOM_DEAD_ZONE_PX,
 } from '../src/timeline/ruler';
 
@@ -264,72 +262,16 @@ describe('the loop band', () => {
 });
 
 describe('a drag with no edge to the screen', () => {
-  const mid = { ...camera, originTick: 20_000 };
-
-  it('held at the top of the screen, goes on zooming out at a steady rate', () => {
-    const g = RulerGesture.begin(context({ camera: mid }), at(100, RULER))!;
-    // Up to the top of the screen, 20 px above where it began.
-    const atTop = cameraOf(g.move(at(100, RULER - 20)));
-    const held = cameraOf(g.push(0, -1, 100));
-    const longer = cameraOf(g.push(0, -1, 100));
-    const step = (EDGE_PUSH_PX_PER_S * 100) / 1000;
-    expect(held.ticksPerPx / atTop.ticksPerPx).toBeCloseTo(Math.exp(step / 100), 9);
-    expect(longer.ticksPerPx / held.ticksPerPx).toBeCloseTo(Math.exp(step / 100), 9);
-    // About the moment pressed, still under the pointer.
-    expect(xToTick(longer, 100)).toBeCloseTo(21_000, 6);
-    // Moving the pointer on from there carries on from how far the hold took it.
-    expect(cameraOf(g.move(at(100, RULER - 20))).ticksPerPx).toBeCloseTo(longer.ticksPerPx, 9);
-  });
-
-  it('held at the side of the screen, goes on panning', () => {
-    const g = RulerGesture.begin(context({ camera: mid }), at(100, RULER))!;
-    const before = cameraOf(g.move(at(10, RULER)));
-    const after = cameraOf(g.push(-1, 0, 100));
-    expect(after.originTick - before.originTick).toBeCloseTo(((EDGE_PUSH_PX_PER_S * 100) / 1000) * 10, 6);
-    expect(after.ticksPerPx).toBe(10);
-  });
-
-  it('pushes nothing for a click, a loop edit, no edge, or a long gap between frames', () => {
-    const click = RulerGesture.begin(context({ camera: mid }), at(100, RULER))!;
-    expect(click.push(0, -1, 100)).toBeUndefined();
-    expect(click.end(at(100, RULER))).toEqual({ type: 'seek', tick: 21_120 });
-    const loop = RulerGesture.begin(context({ camera: mid }), at(100, BAND))!;
-    loop.move(at(300, BAND));
-    expect(loop.push(1, 0, 100)).toBeUndefined();
-    const drag = RulerGesture.begin(context({ camera: mid }), at(100, RULER))!;
-    drag.move(at(100, RULER - 20));
-    expect(drag.push(0, 0, 100)).toBeUndefined();
-    // A frame 2 s after the last, as after the window was hidden, pushes as one of 100 ms.
-    const slow = cameraOf(drag.push(0, -1, 2000));
-    const step = (EDGE_PUSH_PX_PER_S * 100) / 1000;
-    expect(slow.ticksPerPx).toBeCloseTo(10 / rulerZoomFactor(-20 - step), 9);
-  });
-
-  it('knows the pointer is at an edge of the screen, past a menu bar or task bar too', () => {
-    // A Mac's main screen: a 25 px menu bar above the area windows use.
-    const mac = { left: 0, top: 25, width: 1440, height: 875 };
-    expect(screenEdge({ x: 700, y: 0 }, mac)).toEqual({ x: 0, y: -1 });
-    expect(screenEdge({ x: 700, y: 26 }, mac)).toEqual({ x: 0, y: -1 });
-    expect(screenEdge({ x: 700, y: 300 }, mac)).toEqual({ x: 0, y: 0 });
-    expect(screenEdge({ x: 0, y: 300 }, mac)).toEqual({ x: -1, y: 0 });
-    expect(screenEdge({ x: 1439, y: 899 }, mac)).toEqual({ x: 1, y: 1 });
-    // A screen to the left of the main one.
-    expect(screenEdge({ x: -1920, y: 500 }, { left: -1920, top: 0, width: 1920, height: 1040 })).toEqual({
-      x: -1,
-      y: 0,
-    });
-    expect(screenEdge({ x: 5, y: 5 }, { left: 0, top: 0, width: 0, height: 0 })).toEqual({ x: 0, y: 0 });
+  const ev = (offsetX: number, offsetY: number, movementX = 0, movementY = 0) => ({
+    offsetX,
+    offsetY,
+    movementX,
+    movementY,
   });
 
   it('follows the pointer, adds up its movement while locked, and makes no jump as the lock comes and goes', () => {
     const p = new DragPointer({ x: 300, y: 10 });
-    const ev = (offsetX: number, offsetY: number, movementX = 0, movementY = 0) => ({
-      offsetX,
-      offsetY,
-      movementX,
-      movementY,
-    });
-    expect(p.moved(ev(310, 4), false)).toEqual({ x: 310, y: 4 });
+    expect(p.moved(ev(310, 4, 10, -6), false)).toEqual({ x: 310, y: 4 });
     // Locked: the pointer stays where it was on screen, and only its movement counts.
     expect(p.moved(ev(310, 4, 0, -30), true)).toEqual({ x: 310, y: -26 });
     expect(p.moved(ev(310, 4, 5, -40), true)).toEqual({ x: 315, y: -66 });
@@ -337,6 +279,46 @@ describe('a drag with no edge to the screen', () => {
     expect(p.moved(ev(310, 4, 4000, -9000), true)).toEqual({ x: 315, y: -66 });
     // The lock let go (Escape): the next place on the canvas is a new base, not a jump.
     expect(p.moved(ev(200, 150), false)).toEqual({ x: 315, y: -66 });
-    expect(p.moved(ev(210, 140), false)).toEqual({ x: 325, y: -76 });
+    expect(p.moved(ev(210, 140, 10, -10), false)).toEqual({ x: 325, y: -76 });
+  });
+
+  it('follows the pointer past the window, and goes no further while the mouse is still', () => {
+    const p = new DragPointer({ x: 300, y: 10 });
+    // Up out of the window, over a menu bar: the pointer goes on reporting where it is.
+    expect(p.moved(ev(300, -20, 0, -30), false)).toEqual({ x: 300, y: -20 });
+    expect(p.moved(ev(300, -45, 0, -25), false)).toEqual({ x: 300, y: -45 });
+    // Held there with the mouse still: nothing more.
+    expect(p.moved(ev(300, -45), false)).toEqual({ x: 300, y: -45 });
+    expect(p.moved(ev(300, -45), false)).toEqual({ x: 300, y: -45 });
+    // Back down, by the pointer.
+    expect(p.moved(ev(300, -5, 0, 40), false)).toEqual({ x: 300, y: -5 });
+  });
+
+  it('stopped at the edge of the screen, follows the mouse on that axis only', () => {
+    const p = new DragPointer({ x: 300, y: 10 });
+    expect(p.moved(ev(300, -50, 0, -60), false)).toEqual({ x: 300, y: -50 });
+    // At the top of the screen the pointer stays put, but the mouse goes on up.
+    expect(p.moved(ev(300, -50, 0, -20), false)).toEqual({ x: 300, y: -70 });
+    // Sideways as well: x follows the pointer, y the mouse.
+    expect(p.moved(ev(312, -50, 12, -15), false)).toEqual({ x: 312, y: -85 });
+    // A glitch is left out here too.
+    expect(p.moved(ev(312, -50, 0, -5000), false)).toEqual({ x: 312, y: -85 });
+    // Down again: the pointer leaves the edge and is followed as before.
+    expect(p.moved(ev(312, -30, 0, 20), false)).toEqual({ x: 312, y: -65 });
+  });
+
+  it('zooms out by how far the mouse moved, wherever the pointer stopped', () => {
+    const mid = { ...camera, originTick: 20_000 };
+    const g = RulerGesture.begin(context({ camera: mid }), at(100, RULER))!;
+    const p = new DragPointer({ x: 100, y: RULER });
+    const pointer = (e: ReturnType<typeof ev>) => {
+      const q = p.moved(e, false);
+      return at(q.x, q.y);
+    };
+    g.move(pointer(ev(100, RULER - 20, 0, -20)));
+    const pinned = cameraOf(g.move(pointer(ev(100, RULER - 20, 0, -80))));
+    expect(pinned.ticksPerPx).toBeCloseTo(10 / rulerZoomFactor(-100), 9);
+    // About the moment pressed, still under the pointer.
+    expect(xToTick(pinned, 100)).toBeCloseTo(21_000, 6);
   });
 });

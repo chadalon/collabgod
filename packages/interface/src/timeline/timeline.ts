@@ -57,7 +57,7 @@ import { OverflowGuard } from './overflow';
 import { metrics } from './palette';
 import { PeakCache, type PeakSource } from './peakCache';
 import { TimelineRenderer } from './renderer';
-import { DragPointer, type RulerContext, type RulerEffect, RulerGesture, type RulerPointer, screenEdge } from './ruler';
+import { DragPointer, type RulerContext, type RulerEffect, RulerGesture, type RulerPointer } from './ruler';
 
 export interface TimelineOptions {
   readonly peaks: PeakSource;
@@ -143,10 +143,7 @@ export class Timeline implements Painter {
         gesture: RulerGesture;
         pointer: DragPointer;
         shift: boolean;
-        /** The edge of the screen the pointer is held at, when it is not locked. */
-        edge: { x: -1 | 0 | 1; y: -1 | 0 | 1 };
         lockAsked: boolean;
-        pushedAt: number;
       }
     | undefined;
   private input: ArrangementInput | undefined;
@@ -312,7 +309,6 @@ export class Timeline implements Painter {
       this.version += 1;
     }
 
-    this.pushAtEdge(started);
     const before = this.cameraNow();
     if (!sameCamera(before, this.lastCamera)) {
       this.version += 1;
@@ -454,7 +450,7 @@ export class Timeline implements Painter {
       this.lockRefusalReported = true;
       this.options.report(
         'info',
-        'The web view refused to lock the pointer for a drag on the ruler; holding the pointer at the edge of the screen goes on zooming or panning instead',
+        'The web view refused to lock the pointer for a drag on the ruler; the drag follows the pointer, and the mouse at the edge of the screen where the web view reports its movement there',
       );
     });
   }
@@ -492,9 +488,7 @@ export class Timeline implements Painter {
           gesture,
           pointer: new DragPointer(at),
           shift: e.shiftKey,
-          edge: { x: 0, y: 0 },
           lockAsked: false,
-          pushedAt: performance.now(),
         };
       } else if (this.input !== undefined && this.pointAt(e.offsetX, e.offsetY).inside) {
         const point = this.pointAt(e.offsetX, e.offsetY);
@@ -529,7 +523,6 @@ export class Timeline implements Painter {
     const locked = document.pointerLockElement === canvas;
     const at = drag.pointer.moved(e, locked);
     drag.shift = e.shiftKey;
-    drag.edge = locked ? { x: 0, y: 0 } : screenEdge({ x: e.screenX, y: e.screenY }, screenArea());
     this.apply(drag.gesture.move(this.rulerPointer(at, e.shiftKey, e.altKey)));
     if (drag.gesture.kind === 'ruler' && drag.gesture.dragging) {
       canvas.style.cursor = 'grabbing';
@@ -579,15 +572,6 @@ export class Timeline implements Painter {
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
 
-  /** Each frame: a drag held at an edge of the screen goes on that way. */
-  private pushAtEdge(now: number): void {
-    const drag = this.drag;
-    if (drag?.kind !== 'ruler') return;
-    const ms = now - drag.pushedAt;
-    drag.pushedAt = now;
-    this.apply(drag.gesture.push(drag.edge.x, drag.edge.y, ms));
-  }
-
   /** A place on the canvas as the ruler takes it: x from the arrangement's left edge. */
   private rulerPointer(at: { readonly x: number; readonly y: number }, shift = false, alt = false): RulerPointer {
     return { x: at.x - arrangementArea(this.size).x, y: at.y, shift, alt };
@@ -628,13 +612,6 @@ function mods(e: PointerEvent): { shift: boolean; alt: boolean } {
   return { shift: e.shiftKey, alt: e.altKey };
 }
 
-/** The part of the screen windows can use, in the screen's pixels, as the pointer's `screenX` and `screenY` are. */
-function screenArea(): { left: number; top: number; width: number; height: number } {
-  // `availLeft` and `availTop` are not in the standard, but WebKit and Chromium have them.
-  const s = screen as Screen & { readonly availLeft?: number; readonly availTop?: number };
-  return { left: s.availLeft ?? 0, top: s.availTop ?? 0, width: s.availWidth, height: s.availHeight };
-}
-
 /** Asks for the pointer to be locked to `canvas`; a refusal comes as `pointerlockerror`. */
 function lockPointer(canvas: HTMLCanvasElement): void {
   // Older web views return nothing, newer ones a promise that rejects on a refusal.
@@ -642,7 +619,7 @@ function lockPointer(canvas: HTMLCanvasElement): void {
     const asked: unknown = canvas.requestPointerLock();
     if (asked instanceof Promise) asked.catch(() => undefined);
   } catch {
-    // Not offered at all: the edge of the screen goes on zooming instead.
+    // Not offered at all: the drag follows the pointer instead.
   }
 }
 

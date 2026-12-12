@@ -10,8 +10,9 @@
 //   once. A few pixels up or down count for nothing, so a sideways pan does not zoom.
 //   The ruler is near the top of the screen, so a drag would soon run out of room to zoom
 //   out: `Timeline` locks the pointer while it drags where the web view lets it, and the
-//   drag follows the mouse's own movement with no edge; where it does not, holding the
-//   pointer at an edge of the screen keeps the drag going that way (`push`).
+//   drag follows the mouse's own movement with no edge (`DragPointer`). Where it does not,
+//   the drag follows the pointer, and the mouse's movement where the pointer is stopped at
+//   the edge of the screen, if the web view reports it there.
 // - The loop band, along the bottom of the ruler. Drag an end of the loop to move that end,
 //   or anywhere else in the band to draw a new loop, over the old one too; Alt-drag the
 //   middle to slide the whole loop. A click on the loop turns it on or off. Everything
@@ -29,8 +30,6 @@ export const EDGE_GRAB_PX = 5;
 export const ZOOM_PX_PER_E = 100;
 /** How far up or down a drag on the ruler goes before it zooms, so a sideways pan does not. */
 export const ZOOM_DEAD_ZONE_PX = 6;
-/** How fast a drag held at an edge of the screen goes on, in pixels a second. */
-export const EDGE_PUSH_PX_PER_S = 300;
 
 /** Which part of the ruler is at `y`, or none below the ruler. */
 export function rulerPart(y: number, rulerHeight: number): 'ruler' | 'loopBand' | undefined {
@@ -155,10 +154,6 @@ export type RulerEffect =
  */
 export class RulerGesture {
   private moved = false;
-  private last: RulerPointer;
-  /** How far holding the pointer at an edge has carried the drag past where the pointer is. */
-  private pushedX = 0;
-  private pushedY = 0;
   private sent: { start: number; end: number } | undefined;
 
   private constructor(
@@ -170,7 +165,6 @@ export class RulerGesture {
     private readonly onTheLoop: boolean,
   ) {
     this.sent = context.loop === undefined ? undefined : { ...context.loop };
-    this.last = start;
   }
 
   /** The gesture a press at `p` begins, or undefined if it is not on the ruler. */
@@ -203,32 +197,16 @@ export class RulerGesture {
   }
 
   move(p: RulerPointer): RulerEffect | undefined {
-    this.last = p;
     if (this.part === 'loopBand') {
       // A drag from a few pixels on, so a click on the loop is a click, not a loop drawn.
       this.moved ||= Math.abs(p.x - this.start.x) >= DRAG_THRESHOLD_PX;
       return this.moved ? this.loopTo(p) : undefined;
     }
-    const x = p.x + this.pushedX;
-    const dy = p.y + this.pushedY - this.start.y;
-    this.moved ||= Math.max(Math.abs(x - this.start.x), Math.abs(dy)) >= DRAG_THRESHOLD_PX;
+    const dy = p.y - this.start.y;
+    this.moved ||= Math.max(Math.abs(p.x - this.start.x), Math.abs(dy)) >= DRAG_THRESHOLD_PX;
     if (!this.moved) return undefined;
     const { camera, bounds } = this.context;
-    return { type: 'camera', camera: grabbedView(camera, this.start.x, x, dy, bounds) };
-  }
-
-  /**
-   * The pointer is held at an edge of the screen, which it cannot pass, for `ms`: the drag
-   * goes on that way as if it had, `edgeX` and `edgeY` each -1 (left, top), 1 or 0. Only a
-   * drag on the ruler that has begun, never a click or a loop edit.
-   */
-  push(edgeX: -1 | 0 | 1, edgeY: -1 | 0 | 1, ms: number): RulerEffect | undefined {
-    if (this.part !== 'ruler' || !this.moved || (edgeX === 0 && edgeY === 0) || !(ms > 0)) return undefined;
-    // A long gap between frames, as when the window was hidden, is not a long hold.
-    const px = (EDGE_PUSH_PX_PER_S * Math.min(ms, 100)) / 1000;
-    this.pushedX += edgeX * px;
-    this.pushedY += edgeY * px;
-    return this.move(this.last);
+    return { type: 'camera', camera: grabbedView(camera, this.start.x, p.x, dy, bounds) };
   }
 
   /** The button came up at `p`. */
@@ -261,33 +239,16 @@ function loopPixels(
   return { startX: tickToX(camera, loop.start), endX: tickToX(camera, loop.end) };
 }
 
-/**
- * Which edge of the screen the pointer is held at, if any, from its place on the screen and
- * the screen's area that windows can use (`screen.availLeft` and so on). The pointer can
- * reach past that area, onto a menu bar or task bar at the edge, so anything past it, or
- * within `EDGE_SLACK_PX` of its edge, counts as at that edge.
- */
-export function screenEdge(
-  at: { readonly x: number; readonly y: number },
-  area: { readonly left: number; readonly top: number; readonly width: number; readonly height: number },
-): { x: -1 | 0 | 1; y: -1 | 0 | 1 } {
-  const side = (v: number, low: number, size: number): -1 | 0 | 1 =>
-    v <= low + EDGE_SLACK_PX ? -1 : v >= low + size - 1 - EDGE_SLACK_PX ? 1 : 0;
-  if (!(area.width > 0 && area.height > 0)) return { x: 0, y: 0 };
-  return { x: side(at.x, area.left, area.width), y: side(at.y, area.top, area.height) };
-}
-
-/** How near the edge of the screen's area the pointer must be to count as held there. */
-export const EDGE_SLACK_PX = 1;
-
-/** A mouse movement larger than this in one event while locked is a glitch, not a movement. */
-export const LOCKED_MOVE_LIMIT_PX = 250;
+/** A mouse movement larger than this in one event is a glitch, not a movement. */
+export const MOVE_LIMIT_PX = 250;
 
 /**
  * Where a drag's pointer would be with no edge to the screen, in the canvas's pixels. While
  * the pointer is locked it stays still on screen and only its movement is reported, which
- * this adds up; otherwise it follows the pointer by how far it moved, so a lock that starts
- * or ends during the drag makes no jump.
+ * this adds up. Otherwise it follows the pointer by how far it moved, so a lock that starts
+ * or ends during the drag makes no jump; where the pointer has not moved on an axis but the
+ * mouse has, the pointer is stopped at the edge of the screen, and the mouse's movement
+ * counts instead. Nothing goes on by itself while the mouse is still.
  */
 export class DragPointer {
   private at: { x: number; y: number };
@@ -307,15 +268,19 @@ export class DragPointer {
     e: { readonly offsetX: number; readonly offsetY: number; readonly movementX: number; readonly movementY: number },
     locked: boolean,
   ): { readonly x: number; readonly y: number } {
+    // Chromium has been known to report one huge movement as a lock begins.
+    const sane = Math.abs(e.movementX) <= MOVE_LIMIT_PX && Math.abs(e.movementY) <= MOVE_LIMIT_PX;
+    const mx = sane ? e.movementX : 0;
+    const my = sane ? e.movementY : 0;
     if (locked) {
-      // Chromium has been known to report one huge movement as a lock begins.
-      if (Math.abs(e.movementX) <= LOCKED_MOVE_LIMIT_PX && Math.abs(e.movementY) <= LOCKED_MOVE_LIMIT_PX) {
-        this.at = { x: this.at.x + e.movementX, y: this.at.y + e.movementY };
-      }
+      this.at = { x: this.at.x + mx, y: this.at.y + my };
       this.last = undefined;
     } else {
-      if (this.last !== undefined)
-        this.at = { x: this.at.x + e.offsetX - this.last.x, y: this.at.y + e.offsetY - this.last.y };
+      if (this.last !== undefined) {
+        const dx = e.offsetX - this.last.x;
+        const dy = e.offsetY - this.last.y;
+        this.at = { x: this.at.x + (dx !== 0 ? dx : mx), y: this.at.y + (dy !== 0 ? dy : my) };
+      }
       this.last = { x: e.offsetX, y: e.offsetY };
     }
     return this.at;
