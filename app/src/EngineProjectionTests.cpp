@@ -1195,10 +1195,11 @@ namespace collabgod
             constexpr double beat = 60.0 / 128.0;
             juce::String json = R"([{"type":"trackAdd","args":{"id":"t1","after":""}})";
             for (int k = 0; k < beats; ++k)
-                json += R"(,{"type":"clipAdd","args":{"id":"k)" + juce::String (k) + R"(","trackId":"t1","start":)"
-                        + juce::String (1.0 + k * beat, 9)
-                        + R"(,"length":0.3,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")" + hash
-                        + R"(","file":)" + kick + "}}";
+                json +=
+                    R"(,{"type":"clipAdd","args":{"id":"k)" + juce::String (k) + R"(","trackId":"t1","start":)"
+                    + juce::String (1.0 + k * beat, 9)
+                    + R"(,"length":0.3,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
+                    + hash + R"(","file":)" + kick + "}}";
             f.batch (commands (json + "]"));
             f.projection->finishFades();
 
