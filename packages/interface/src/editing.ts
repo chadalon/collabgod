@@ -260,8 +260,12 @@ export type Gesture =
       readonly newTrackId?: TrackId;
     }
   | { readonly kind: 'left' | 'right'; readonly clip: Clip }
-  /** A fade's length, by its handle. */
-  | { readonly kind: 'fadeIn' | 'fadeOut'; readonly clip: Clip }
+  /**
+   * A fade's length, by its handle. `grab` is ticks from the handle to where it was pressed, so
+   * the fade's end moves by as far as the pointer does and never jumps by how far off its centre
+   * the handle was pressed (Chad's review); none means pressed at its centre.
+   */
+  | { readonly kind: 'fadeIn' | 'fadeOut'; readonly clip: Clip; readonly grab?: number }
   /** A fade's curve (#198), by the curve itself, dragged up and down from `downY`. */
   | { readonly kind: 'fadeInCurve' | 'fadeOutCurve'; readonly clip: Clip; readonly downY: number }
   /** Clip gain, by dragging up and down from `downY`. */
@@ -370,12 +374,13 @@ export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureC
     case 'fadeOut': {
       const heard = effectiveFades(clip);
       const lengths: { fadeIn?: number; fadeOut?: number } = {};
+      const handle = snap(at.tick - (gesture.grab ?? 0));
       if (gesture.kind === 'fadeIn') {
-        const fadeIn = clamp(snap(at.tick) - clip.start, 0, clip.length - heard.fadeOut);
+        const fadeIn = clamp(handle - clip.start, 0, clip.length - heard.fadeOut);
         if (fadeIn !== clip.fadeIn) lengths.fadeIn = fadeIn;
         if (heard.fadeOut !== clip.fadeOut) lengths.fadeOut = heard.fadeOut;
       } else {
-        const fadeOut = clamp(end - snap(at.tick), 0, clip.length - heard.fadeIn);
+        const fadeOut = clamp(end - handle, 0, clip.length - heard.fadeIn);
         if (fadeOut !== clip.fadeOut) lengths.fadeOut = fadeOut;
         if (heard.fadeIn !== clip.fadeIn) lengths.fadeIn = heard.fadeIn;
       }
@@ -404,6 +409,12 @@ export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureC
       return { type: 'clip.gain', clipId: clip.id, gain };
     }
   }
+}
+
+/** The tick a fade's handle is at: where the fade ends, as it is heard and drawn. */
+export function fadeHandleTick(clip: Clip, which: 'fadeIn' | 'fadeOut'): number {
+  const heard = effectiveFades(clip);
+  return which === 'fadeIn' ? clip.start + heard.fadeIn : clip.start + clip.length - heard.fadeOut;
 }
 
 /** A new track's name for a sample: its file name without the extension. */

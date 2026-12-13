@@ -1051,12 +1051,16 @@ namespace collabgod
             // blocks before that, 2 to 13 here with no edit at all, more on a slow runner, while
             // the position the transport reports already moves (CI found it with the loop over
             // the whole clip, the one case where the clip should sound from the first block).
-            std::size_t firstHeard = 0;
+            // But no more than 20 blocks after it should be heard, so a long silence at the start
+            // still fails (Chad's review).
+            std::size_t firstHeard = 0, shouldSound = 0;
             while (firstHeard < positions.size()
                    && peakOf (heard, static_cast<int> (firstHeard) * block, block) < 0.01f)
                 ++firstHeard;
+            while (shouldSound < positions.size() && positions[shouldSound] < std::max (1.0, loopStart))
+                ++shouldSound;
             int expected = 0, silentBlocks = 0, firstSilent = -1, run = 0, longestRun = 0;
-            for (std::size_t b = firstHeard; b < positions.size(); ++b)
+            for (std::size_t b = std::min (firstHeard, shouldSound + 20); b < positions.size(); ++b)
             {
                 const auto at = positions[b];
                 if (at < std::max (1.0, loopStart) + 0.1 || at > std::min (3.0, loopEnd) - 0.1)

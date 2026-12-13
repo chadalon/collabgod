@@ -512,6 +512,30 @@ describe('the clip editor', () => {
     expect(clip('a')?.fadeIn).not.toBe(1777);
   });
 
+  it("moves a fade by as far as its handle is dragged, wherever on the handle it was pressed (Chad's review)", async () => {
+    const { editor, apply, submitted, clip } = setup();
+    const shift = { shift: true, alt: false };
+    // 10 ticks a pixel: the fade in's handle is at x 1137.7.
+    apply({ type: 'clip.fade', clipId: 'a', fadeIn: 1777 });
+    editor.select('a');
+    // With Shift, off the grid: pressed 4 pixels right of its centre and dragged 3 right, the
+    // fade in is 3 pixels longer, not 7.
+    editor.down(1141.7, 4, shift);
+    editor.move(1144.7, 4, shift);
+    editor.up(1144.7, 4, shift);
+    await settle();
+    expect(clip('a')?.fadeIn).toBe(1807);
+    // The fade out's handle, pressed 3 pixels left of its centre and dragged 5 left: 5 longer.
+    apply({ type: 'clip.fade', clipId: 'a', fadeOut: 1234 });
+    const handle = 960 + (clip('a')?.length ?? 0) / 10 - 123.4;
+    editor.down(handle - 3, 4, shift);
+    editor.move(handle - 8, 4, shift);
+    editor.up(handle - 8, 4, shift);
+    await settle();
+    expect(clip('a')?.fadeOut).toBe(1284);
+    expect(submitted).toHaveLength(2);
+  });
+
   it('makes nothing when a drag is cancelled, or never moved past the threshold', () => {
     const { editor, session, submitted, shown } = setup();
     const before = canonical(session);

@@ -31,6 +31,7 @@ import {
   clipsEditedBy,
   cursorFor,
   describeGesture,
+  fadeHandleTick,
   duplicateChange,
   fadeHandlesMeet,
   type Gesture,
@@ -200,7 +201,9 @@ export class ClipEditor {
           ? { kind: 'gain', clip, downY: y }
           : hit.part === 'fadeInCurve' || hit.part === 'fadeOutCurve'
             ? { kind: hit.part, clip, downY: y }
-            : { kind: hit.part, clip };
+            : hit.part === 'fadeIn' || hit.part === 'fadeOut'
+              ? { kind: hit.part, clip, grab: xToTick(camera, x) - fadeHandleTick(clip, hit.part) }
+              : { kind: hit.part, clip };
     const eitherFade =
       (hit.part === 'fadeIn' || hit.part === 'fadeOut') &&
       fadeHandlesMeet(clipBox(clip, view.trackOrder.indexOf(clip.trackId), camera));
@@ -236,7 +239,12 @@ export class ClipEditor {
       const fadeHandle = drag.gesture.kind === 'fadeIn' || drag.gesture.kind === 'fadeOut';
       if (fadeHandle && Math.abs(x - drag.downX) < DRAG_THRESHOLD) return;
       drag.started = true;
-      if (drag.eitherFade) drag.gesture = { kind: x < drag.downX ? 'fadeIn' : 'fadeOut', clip: drag.gesture.clip };
+      if (drag.eitherFade) {
+        const kind = x < drag.downX ? 'fadeIn' : 'fadeOut';
+        const { clip } = drag.gesture;
+        const grab = this.pointerAt(drag.downX, drag.downY, mods).tick - fadeHandleTick(clip, kind);
+        drag.gesture = { kind, clip, grab };
+      }
     }
     drag.change = gestureChange(drag.gesture, this.pointerAt(x, y, mods), {
       view: this.host.view,
