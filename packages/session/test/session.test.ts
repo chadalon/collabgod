@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   canonical,
@@ -7,6 +8,8 @@ import {
   type Clip,
   DEFAULT_TEMPO,
   effectiveFades,
+  fadeExponent,
+  fadeGain,
   MAX_CLIP_GAIN_DB,
   MIN_CLIP_GAIN_DB,
   NO_AUTHOR,
@@ -16,7 +19,7 @@ import {
   TICKS_PER_QUARTER,
   ticksToSeconds,
 } from '../src';
-import { hash, must, newClip, op, PROJECT, reason, sample, SEED, trimTo, unchanged, verifier } from './helpers';
+import { hash, must, newClip, op, PROJECT, reason, runs, sample, SEED, trimTo, unchanged, verifier } from './helpers';
 
 /** A session with the seed: tracks t1 (Drums) and t2 (Bass), clips k1 and k2 on t1, k3 on t2. */
 function seeded(): Session {
@@ -92,6 +95,8 @@ describe('operations', () => {
       gain: 'seed:2',
       fadeIn: 'seed:2',
       fadeOut: 'seed:2',
+      fadeInCurve: 'seed:2',
+      fadeOutCurve: 'seed:2',
     });
   });
 });
@@ -429,6 +434,61 @@ describe('audio clips', () => {
     expect(reason(session.apply(op({ type: 'clip.fade', clipId: 'k1', fadeIn: 1.5, fadeOut: 0 })))).toBe('invalid');
   });
 
+  it('take a curve for each fade, from -1 to 1, and write only what changes', () => {
+    const session = seeded();
+    expect(clip(session, 'k1')).toMatchObject({ fadeInCurve: 0, fadeOutCurve: 0 });
+    const during = roundTrip(session, {
+      type: 'clip.fade',
+      clipId: 'k1',
+      fadeIn: 120,
+      fadeOut: 0,
+      fadeInCurve: -1,
+      fadeOutCurve: 0.25,
+    });
+    const k1 = (JSON.parse(during) as { clips: Clip[] }).clips.find((c) => c.id === 'k1');
+    expect(k1).toMatchObject({ fadeIn: 120, fadeInCurve: -1, fadeOutCurve: 0.25 });
+
+    must(session, { type: 'clip.fade', clipId: 'k1', fadeIn: 0, fadeOut: 0, fadeInCurve: 0.5 }, 'm2', 'curve-1');
+    expect(clip(session, 'k1')).toMatchObject({ fadeIn: 0, fadeInCurve: 0.5, fadeOutCurve: 0 });
+    // The lengths did not change, so only the curve is written: someone else's later length stays theirs.
+    expect(clip(session, 'k1').rev).toMatchObject({ fadeIn: 'seed:2', fadeOut: 'seed:2', fadeInCurve: 'curve-1' });
+    expect(clip(session, 'k1').by).toMatchObject({ fadeIn: 'm1', fadeInCurve: 'm2' });
+
+    // A curve not given stays as it is.
+    must(session, { type: 'clip.fade', clipId: 'k1', fadeIn: 240, fadeOut: 0 });
+    expect(clip(session, 'k1').fadeInCurve).toBe(0.5);
+    expect(
+      reason(session.apply(op({ type: 'clip.fade', clipId: 'k1', fadeIn: 240, fadeOut: 0, fadeInCurve: 0.5 }))),
+    ).toBe('no-change');
+
+    // A length not given stays too: a curve bent on its own leaves the lengths to whoever set them.
+    must(session, { type: 'clip.fade', clipId: 'k1', fadeOut: 120 }, 'm2', 'length-2');
+    const k1During = (change: Change): Clip | undefined =>
+      (JSON.parse(roundTrip(session, change)) as { clips: Clip[] }).clips.find((c) => c.id === 'k1');
+    const bent = k1During({ type: 'clip.fade', clipId: 'k1', fadeInCurve: -0.25 });
+    expect(bent).toMatchObject({ fadeIn: 240, fadeOut: 120, fadeInCurve: -0.25 });
+    expect(bent?.rev).toMatchObject({ fadeOut: 'length-2' });
+    expect(k1During({ type: 'clip.fade', clipId: 'k1', fadeIn: 360 })).toMatchObject({ fadeIn: 360, fadeOut: 120 });
+
+    unchanged(session, () => {
+      // One that names no fade at all is not an edit; a length given must be a tick.
+      expect(reason(session.apply(op({ type: 'clip.fade', clipId: 'k1' })))).toBe('invalid');
+      for (const length of [-1, 1.5, '0', null, undefined]) {
+        const change = { type: 'clip.fade', clipId: 'k1', fadeIn: length, fadeInCurve: 0 };
+        expect(reason(session.apply(op(change as unknown as Change)))).toBe('invalid');
+      }
+      for (const curve of [1.0001, -1.5, Number.NaN, Number.POSITIVE_INFINITY, '0', null, undefined]) {
+        const change = { type: 'clip.fade', clipId: 'k1', fadeIn: 0, fadeOut: 0, fadeOutCurve: curve };
+        expect(reason(session.apply(op(change as unknown as Change)))).toBe('invalid');
+        const added = { type: 'clip.add', clip: { ...newClip('c9', 't1', 0, 960), fadeInCurve: curve } };
+        expect(reason(session.apply(op(added as unknown as Change)))).toBe('invalid');
+      }
+      const missing: Record<string, unknown> = { ...newClip('c9', 't1', 0, 960) };
+      delete missing['fadeOutCurve'];
+      expect(reason(session.apply(op({ type: 'clip.add', clip: missing } as unknown as Change)))).toBe('invalid');
+    });
+  });
+
   it('refuse invalid spans and report a missing target or destination track', () => {
     const session = seeded();
     unchanged(session, () => {
@@ -454,15 +514,65 @@ describe('audio clips', () => {
   });
 });
 
+describe('fade curves', () => {
+  it('are a power curve: t to the 2^(-3 × curve), a straight line at 0', () => {
+    expect(fadeExponent(0)).toBe(1);
+    expect(fadeExponent(1)).toBe(1 / 8);
+    expect(fadeExponent(-1)).toBe(8);
+    expect(fadeExponent(0.5)).toBeCloseTo(2 ** -1.5, 15);
+    for (const t of [0.1, 0.25, 0.5, 0.9]) expect(fadeGain(0, t)).toBeCloseTo(t, 15);
+    expect(fadeGain(1, 0.5)).toBeCloseTo(0.5 ** (1 / 8), 15);
+    expect(fadeGain(-1, 0.5)).toBeCloseTo(0.5 ** 8, 15);
+    // Up is louder sooner; down is quieter for longer.
+    expect(fadeGain(0.5, 0.3)).toBeGreaterThan(0.3);
+    expect(fadeGain(-0.5, 0.3)).toBeLessThan(0.3);
+  });
+
+  it('run from silence to full level, whatever the curve', () => {
+    for (const curve of [-1, -0.3, 0, 0.7, 1]) {
+      expect(fadeGain(curve, 0)).toBe(0);
+      expect(fadeGain(curve, -1)).toBe(0);
+      expect(fadeGain(curve, Number.NaN)).toBe(0);
+      expect(fadeGain(curve, 1)).toBe(1);
+      expect(fadeGain(curve, 2)).toBe(1);
+    }
+  });
+
+  it('rise steadily, and any part of one is the same curve scaled, which the engine relies on', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: -1, max: 1, noNaN: true }),
+        fc.double({ min: 0.001, max: 1, noNaN: true }),
+        fc.double({ min: 0.001, max: 1, noNaN: true }),
+        (curve, a, b) => {
+          const [lo, hi] = a < b ? [a, b] : [b, a];
+          expect(fadeGain(curve, lo)).toBeLessThanOrEqual(fadeGain(curve, hi));
+          expect(fadeGain(curve, a * b)).toBeCloseTo(fadeGain(curve, a) * fadeGain(curve, b), 9);
+        },
+      ),
+      { numRuns: runs(200) },
+    );
+  });
+});
+
 describe('splitting a clip', () => {
   it('cuts it in two: the left keeps the id and fade-in, the right takes the fade-out and the rest of the audio', () => {
     const session = seeded();
     must(session, { type: 'tempo.set', tempo: 90 });
-    must(session, { type: 'clip.fade', clipId: 'k3', fadeIn: 60, fadeOut: 120 });
+    must(session, { type: 'clip.fade', clipId: 'k3', fadeIn: 60, fadeOut: 120, fadeInCurve: 0.5, fadeOutCurve: -0.75 });
     must(session, { type: 'clip.gain', clipId: 'k3', gain: -3 });
     must(session, { type: 'clip.split', clipId: 'k3', newClipId: 'k3b', at: 1440 }, 'm2', 'split');
 
-    expect(clip(session, 'k3')).toMatchObject({ start: 0, length: 1440, offset: 0, fadeIn: 60, fadeOut: 0, gain: -3 });
+    expect(clip(session, 'k3')).toMatchObject({
+      start: 0,
+      length: 1440,
+      offset: 0,
+      fadeIn: 60,
+      fadeOut: 0,
+      fadeInCurve: 0.5,
+      fadeOutCurve: 0,
+      gain: -3,
+    });
     expect(clip(session, 'k3b')).toMatchObject({
       trackId: 't2',
       start: 1440,
@@ -470,10 +580,15 @@ describe('splitting a clip', () => {
       offset: ticksToSeconds(1440, 90),
       fadeIn: 0,
       fadeOut: 120,
+      fadeInCurve: 0,
+      fadeOutCurve: -0.75,
       gain: -3,
       sample: clip(session, 'k3').sample,
     });
     expect(clip(session, 'k3b').offset).toBe(1);
+    // The left part's fade in, and its curve, are as they were; its new end has no fade.
+    expect(clip(session, 'k3').rev).toMatchObject({ fadeOut: 'split', fadeOutCurve: 'split' });
+    expect(clip(session, 'k3').rev.fadeInCurve).not.toBe('split');
   });
 
   it('counts the split point from the clip’s start, so it cuts the same audio after a move', () => {
@@ -485,6 +600,7 @@ describe('splitting a clip', () => {
 
   it('has an exact inverse, and the inverse’s inverse is exact too', () => {
     const session = seeded();
+    must(session, { type: 'clip.fade', clipId: 'k3', fadeIn: 0, fadeOut: 120, fadeOutCurve: 1 });
     const before = canonical(session);
     const unsplit = must(session, { type: 'clip.split', clipId: 'k3', newClipId: 'k3b', at: 100 });
     const afterSplit = canonical(session);
@@ -517,6 +633,13 @@ describe('splitting a clip', () => {
     const session = seeded();
     const unsplit = must(session, { type: 'clip.split', clipId: 'k3', newClipId: 'k3b', at: 100 });
     must(session, { type: 'clip.gain', clipId: 'k3b', gain: 3 }, 'm2');
+    unchanged(session, () => expect(reason(session.apply(op(unsplit)))).toBe('guard-failed'));
+  });
+
+  it('is not undone once someone has given the left part a fade out curve', () => {
+    const session = seeded();
+    const unsplit = must(session, { type: 'clip.split', clipId: 'k3', newClipId: 'k3b', at: 100 });
+    must(session, { type: 'clip.fade', clipId: 'k3', fadeIn: 0, fadeOut: 0, fadeOutCurve: 0.5 }, 'm2');
     unchanged(session, () => expect(reason(session.apply(op(unsplit)))).toBe('guard-failed'));
   });
 });
@@ -625,6 +748,8 @@ describe('who made what', () => {
       gain: 'm1',
       fadeIn: 'm1',
       fadeOut: 'm1',
+      fadeInCurve: 'm1',
+      fadeOutCurve: 'm1',
     });
     expect(clip(session, 'k1').createdBy).toBe('m1');
     expect(session.timeline.by).toEqual({ tempo: 'm3', timeSignature: NO_AUTHOR });

@@ -50,14 +50,14 @@ if (forgotten.length > 0) await app.writeDataFile('sample-locations.json', locat
 
 | File | What it holds |
 | --- | --- |
-| `src/format.ts` | The version 1 file: `saveProject`, field by field, one object per line |
+| `src/format.ts` | The current file, version 2: `saveProject`, field by field, one object per line |
 | `src/load.ts` | `loadProject`: recognise the file, migrate it, check every field |
-| `src/migrate.ts` | Migrations from older versions. Empty: version 1 is the first |
+| `src/migrate.ts` | Migrations from older versions: version 1 to 2 gives every fade a linear curve (#198) |
 | `src/locations.ts` | `SampleLocations`: content hash to the paths on this machine that hold it |
 | `src/index.ts` | `projectOf` and `replicaFor`, between a replica and a project, and `asNewProject` |
 | `test/format.test.ts` | What a saved file holds, and reopening it |
 | `test/load.test.ts` | Every reason a file is refused, and migrations |
-| `test/roundtrip.property.test.ts` | Random lobby and solo sessions: saved, loaded and saved again, the state and the text are the same, and the reopened replica behaves exactly as the original |
+| `test/roundtrip.property.test.ts` | Random lobby and solo sessions: saved, loaded and saved again, the state and the text are the same, and the reopened replica behaves exactly as the original. Random version 1 projects: migrated, their history works exactly as before |
 | `test/locations.test.ts` | Finding samples by file and audio hash, forgetting changed files, missing samples |
 | `test/files.test.ts`, `test/files/` | Example files from each format version, kept for good: each must open in every later version |
 

@@ -310,7 +310,7 @@ describe('a tempo change', () => {
       if (!result.applied) throw new Error(`${change.type}: ${result.reason}`);
     };
     apply({ type: 'track.add', track: { id: 'a', name: 'A', position: 'i' } });
-    const clip = { offset: 0, gain: 0, fadeIn: 0, fadeOut: 0, length: 960 };
+    const clip = { offset: 0, gain: 0, fadeIn: 0, fadeOut: 0, fadeInCurve: 0, fadeOutCurve: 0, length: 960 };
     for (const [id, start] of [
       ['c1', 0],
       ['c2', 960],
@@ -364,7 +364,7 @@ describe('a tempo change', () => {
       if (!result.applied) throw new Error(`${change.type}: ${result.reason}`);
     };
     apply({ type: 'track.add', track: { id: 'a', name: 'A', position: 'i' } });
-    const clip = { offset: 0, gain: 0, fadeIn: 0, fadeOut: 0, length: 960 };
+    const clip = { offset: 0, gain: 0, fadeIn: 0, fadeOut: 0, fadeInCurve: 0, fadeOutCurve: 0, length: 960 };
     apply({ type: 'clip.add', clip: { id: 'c1', trackId: 'a', start: 960, sample: sample(1), ...clip } });
 
     const link = new FakeLink();

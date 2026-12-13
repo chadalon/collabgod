@@ -13,7 +13,9 @@
 //   drag a clip                move it, along its track or to another; snapped unless Shift
 //   Alt+drag a clip            a copy of it, where it is let go
 //   drag a clip's edge         trim it; the left edge keeps the audio that stays where it was
-//   drag a top corner handle   fade in or out
+//   drag a top corner handle   fade in or out: its length, once it has gone 3 px sideways
+//   drag a fade's curve        up and down bends it, finely with Shift (#198)
+//   double-click a fade's curve  back to a straight line
 //   drag the top centre handle clip gain, up louder and down quieter; Shift for fine steps
 //   Escape while dragging      the drag has no effect
 // Keys, with a clip selected:
@@ -29,6 +31,7 @@ import {
   clipsEditedBy,
   cursorFor,
   describeGesture,
+  fadeHandleTick,
   duplicateChange,
   fadeHandlesMeet,
   type Gesture,
@@ -38,6 +41,7 @@ import {
   type PointerAt,
   Preview,
   splitChange,
+  straightenFade,
 } from './editing';
 
 /** What the editor needs from the page. */
@@ -114,6 +118,12 @@ export class ClipEditor {
   private statusText: string | undefined;
   /** Where dragged files would land, in the arrangement. */
   private dropHint: { x: number; y: number } | undefined;
+  /**
+   * The fade curve each of the last two presses was on, as `clipId fadeInCurve`, or undefined
+   * for a press anywhere else. A double click acts only if both of its presses were on that
+   * curve: curves are grabbed only on a selected clip, and the first press may have selected it.
+   */
+  private pressedCurves: [string | undefined, string | undefined] = [undefined, undefined];
 
   constructor(private readonly host: ClipEditorHost) {}
 
@@ -164,10 +174,13 @@ export class ClipEditor {
     // While the last drag is being made, what is drawn is its preview, not the session: a press
     // would grab a clip where it is not drawn. The pointer is taken so that the timeline does
     // nothing either, and the person presses again once it is made.
-    if (this.drag !== undefined || this.committing !== undefined) return true;
+    const busy = this.drag !== undefined || this.committing !== undefined;
     const view = this.host.view;
     const camera = this.host.camera();
-    const hit = hitClip(view, camera, x, y, this.selectedId);
+    const hit = busy ? undefined : hitClip(view, camera, x, y, this.selectedId);
+    const curve = hit?.part === 'fadeInCurve' || hit?.part === 'fadeOutCurve' ? `${hit.clipId} ${hit.part}` : undefined;
+    this.pressedCurves = [this.pressedCurves[1], curve];
+    if (busy) return true;
     if (hit === undefined) {
       this.select(undefined);
       return false;
@@ -186,7 +199,11 @@ export class ClipEditor {
           }
         : hit.part === 'gain'
           ? { kind: 'gain', clip, downY: y }
-          : { kind: hit.part, clip };
+          : hit.part === 'fadeInCurve' || hit.part === 'fadeOutCurve'
+            ? { kind: hit.part, clip, downY: y }
+            : hit.part === 'fadeIn' || hit.part === 'fadeOut'
+              ? { kind: hit.part, clip, grab: xToTick(camera, x) - fadeHandleTick(clip, hit.part) }
+              : { kind: hit.part, clip };
     const eitherFade =
       (hit.part === 'fadeIn' || hit.part === 'fadeOut') &&
       fadeHandlesMeet(clipBox(clip, view.trackOrder.indexOf(clip.trackId), camera));
@@ -215,9 +232,19 @@ export class ClipEditor {
     this.copyIf(drag, mods.alt);
     if (!drag.started) {
       if (Math.hypot(x - drag.downX, y - drag.downY) < DRAG_THRESHOLD) return;
+      // A fade handle only moves sideways, so its drag waits until it has gone sideways as far:
+      // moved only up or down, it would set the length to the grid under the pointer (Chad's
+      // review). Where the handles meet, leftwards then takes the fade in and rightwards the
+      // fade out.
+      const fadeHandle = drag.gesture.kind === 'fadeIn' || drag.gesture.kind === 'fadeOut';
+      if (fadeHandle && Math.abs(x - drag.downX) < DRAG_THRESHOLD) return;
       drag.started = true;
-      // Leftwards shortens the fade in; rightwards shortens the fade out.
-      if (drag.eitherFade) drag.gesture = { kind: x < drag.downX ? 'fadeIn' : 'fadeOut', clip: drag.gesture.clip };
+      if (drag.eitherFade) {
+        const kind = x < drag.downX ? 'fadeIn' : 'fadeOut';
+        const { clip } = drag.gesture;
+        const grab = this.pointerAt(drag.downX, drag.downY, mods).tick - fadeHandleTick(clip, kind);
+        drag.gesture = { kind, clip, grab };
+      }
     }
     drag.change = gestureChange(drag.gesture, this.pointerAt(x, y, mods), {
       view: this.host.view,
@@ -256,6 +283,24 @@ export class ClipEditor {
     void this.submit(change).finally(() => {
       if (this.committing === drag.preview) this.endPreview(drag.preview);
     });
+  }
+
+  /**
+   * A double click of the main button. On a fade's curve on the selected clip, the curve goes
+   * back to a straight line, as one operation. True if it was on a fade's curve.
+   */
+  doubleClick(x: number, y: number): boolean {
+    if (this.busy) return false;
+    const view = this.host.view;
+    const hit = hitClip(view, this.host.camera(), x, y, this.selectedId);
+    if (hit === undefined || (hit.part !== 'fadeInCurve' && hit.part !== 'fadeOutCurve')) return false;
+    const key = `${hit.clipId} ${hit.part}`;
+    if (this.pressedCurves[0] !== key || this.pressedCurves[1] !== key) return false;
+    const clip = view.clips.get(hit.clipId);
+    if (clip === undefined) return false;
+    const change = straightenFade(clip, hit.part === 'fadeInCurve' ? 'fadeIn' : 'fadeOut');
+    if (change !== undefined) void this.submit(change);
+    return true;
   }
 
   /** The drag ends with no effect: Escape, or the pointer was lost. */
@@ -385,7 +430,7 @@ export class ClipEditor {
 
   private pointerAt(x: number, y: number, mods: Modifiers): PointerAt {
     const camera = this.host.camera();
-    return { tick: xToTick(camera, x), row: yToRow(camera, y), y, fine: mods.shift };
+    return { tick: xToTick(camera, x), row: yToRow(camera, y), x, y, fine: mods.shift };
   }
 
   private fileSecondsOf(clip: Clip): { fileSeconds?: number } {

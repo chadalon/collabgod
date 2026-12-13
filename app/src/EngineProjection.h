@@ -4,7 +4,9 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <optional>
 
+#include <cmath>
 #include <limits>
 #include <map>
 #include <set>
@@ -57,6 +59,8 @@ namespace collabgod
         {
             juce::String id, trackId;
             double start = 0.0, length = 0.0, offset = 0.0, gainDb = 0.0, fadeIn = 0.0, fadeOut = 0.0;
+            /** Each fade's curve, -1 to 1, 0 a straight line (fadePower). */
+            double fadeInCurve = 0.0, fadeOutCurve = 0.0;
         };
 
         struct ClipState
@@ -154,6 +158,31 @@ namespace collabgod
         static constexpr float headroomDb = -6.0f;
         /** The property on Tracktion's tracks and clips that holds the model's id. */
         static const juce::Identifier modelIdProperty, sampleHashProperty, fileProperty, beatScaleProperty;
+        /** The properties on Tracktion's clips that hold each fade's power, which Tracktion's
+            FadeInOutNode raises the fade's position to (cmake/TracktionPatches.cmake, ADR-0027). */
+        static const juce::Identifier fadeInPowerProperty, fadeOutPowerProperty;
+
+        /** How many times a curve of 1 halves a fade's power, and -1 doubles it. */
+        static constexpr double fadeCurveOctaves = 3.0;
+
+        /** The power of a fade whose curve is `curve`: 2^(-3 × curve), 1 for a straight line, 1/8
+            at +1 and 8 at -1. The same formula as fadeExponent in packages/session/src/values.ts;
+            the examples in app/test/projection/09-fade-curves.json hold both to it. */
+        static double fadePower (double curve) { return std::exp2 (-fadeCurveOctaves * curve); }
+
+        /** The curve whose power is `power`. */
+        static double fadeCurveOf (double power) { return -std::log2 (power) / fadeCurveOctaves; }
+
+        /** The level of a fade with curve `curve` at `t`, from 0 at its silent end to 1 at its
+            full one: t^fadePower (curve). As fadeGain in packages/session/src/values.ts. */
+        static double fadeGain (double curve, double t)
+        {
+            if (! (t > 0.0))
+                return 0.0;
+            if (t >= 1.0)
+                return 1.0;
+            return std::pow (t, fadePower (curve));
+        }
 
     private:
         void timerCallback() override;
@@ -181,6 +210,8 @@ namespace collabgod
         tracktion::WaveAudioClip* makeClip (tracktion::AudioTrack&, const ClipValues&, const juce::String& hash,
                                             const juce::String& file);
         static void write (tracktion::WaveAudioClip&, const ClipValues&);
+        /** Sets one fade's power from its curve, and has the graph rebuilt if it changed. */
+        static void setFadePower (tracktion::WaveAudioClip&, const juce::Identifier&, double curve);
         double lastDeviceRate = 0.0;
 
         // Fades on edits.
@@ -188,6 +219,9 @@ namespace collabgod
         {
             bool playing = false;
             double position = 0.0, unlooped = 0.0, lookahead = 0.0, blockSeconds = 0.01;
+            /** Where the playhead goes back to the loop's start, if it will: looping, or playing
+                into the loop from before it. Nothing after it is heard on this pass. */
+            std::optional<double> loopEnd;
         };
         Now now() const;
         static bool sounds (tracktion::Clip&, const Now&);
@@ -228,6 +262,9 @@ namespace collabgod
             /** Where it starts: where the copy it replaced hands over. An edit before then must
                 not start it sooner, or both play at once (Chad's review). */
             double from = 0.0;
+            /** When the playhead reaches `from`, in unlooped time. Once past it, the copy it
+                replaced has handed over, even if a loop has gone back to before `from`. */
+            double fromAtUnlooped = 0.0;
         };
         std::map<tracktion::EditItemID, Entry> entries;
 

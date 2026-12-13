@@ -666,6 +666,8 @@ namespace collabgod
                 a->setProperty ("gainDb", -12.0);
                 a->setProperty ("fadeIn", 0.0);
                 a->setProperty ("fadeOut", 0.0);
+                a->setProperty ("fadeInCurve", 0.0);
+                a->setProperty ("fadeOutCurve", 0.0);
                 if (type == "clipAdd")
                 {
                     a->setProperty ("sampleHash", "hash-tone");
@@ -984,6 +986,115 @@ namespace collabgod
             r.expect (! f.transport->state().playing, "stop when asked stays stopped");
         }
 
+        /** Chad on Windows (#198): a clip whose fade out is as long as it, a loop that starts
+            before the clip and ends before the clip does, and the fade out's curve wiggled for a
+            few seconds while it plays: it stopped playing. Through the bridge, as the page sends it. */
+        void testFadeCurveWiggledInLoop (Results& r, double loopStart, double loopEnd)
+        {
+            say ("A whole-clip fade out wiggled in a loop from " + juce::String (loopStart, 1) + " to "
+                 + juce::String (loopEnd, 1) + " s keeps playing");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+            const auto tone = writeTone (temp.folder.getChildFile ("tone.wav"), 220.0, 2.0);
+            f.addClip ("t1", "c1", 1.0, 2.0, tone);
+            const auto clipSet = [] (double curve)
+            {
+                auto* a = new juce::DynamicObject();
+                a->setProperty ("id", "c1");
+                a->setProperty ("trackId", "t1");
+                a->setProperty ("start", 1.0);
+                a->setProperty ("length", 2.0);
+                a->setProperty ("offset", 0.0);
+                a->setProperty ("gainDb", 0.0);
+                a->setProperty ("fadeIn", 0.0);
+                a->setProperty ("fadeOut", 2.0);
+                a->setProperty ("fadeInCurve", 0.0);
+                a->setProperty ("fadeOutCurve", curve);
+                return command ("clipSet", a);
+            };
+            f.batch ({ clipSet (0.0) });
+            f.transport->setLoop (true, loopStart, loopEnd);
+            f.transport->seek (loopStart);
+            r.expect (f.start(), "it plays");
+            auto* d = f.device();
+            if (d == nullptr)
+                return;
+
+            // Wiggled every 20 ms for four seconds, then left alone for four.
+            constexpr int wiggles = 200, after = 400;
+            d->startRecording ((2 * wiggles + after) * block);
+            std::vector<double> positions;
+            for (int i = 0; i < wiggles; ++i)
+            {
+                f.batch ({ clipSet (0.15 * std::sin (i * 0.5)) });
+                for (int b = 0; b < 2; ++b)
+                {
+                    f.render (1);
+                    positions.push_back (f.transport->state().position);
+                }
+            }
+            for (int b = 0; b < after; ++b)
+            {
+                f.render (1);
+                positions.push_back (f.transport->state().position);
+            }
+            const auto heard = d->getRecording();
+            const auto s = f.transport->state();
+
+            // Each 10 ms block heard where the clip is, away from the loop's ends, has at least
+            // half the quietest level the fade can have there: the tone's 0.25, by t^1.4 at the
+            // most bowed curve sent, t from 1 at the clip's start to 0 at its end. Allowing a
+            // block for where the position was read.
+            // Nothing counts until the clip is first heard: play's own start-up is silent for a few
+            // blocks before that, 2 to 13 here with no edit at all, more on a slow runner, while
+            // the position the transport reports already moves (CI found it with the loop over
+            // the whole clip, the one case where the clip should sound from the first block).
+            // But no more than 20 blocks after it should be heard, so a long silence at the start
+            // still fails (Chad's review).
+            std::size_t firstHeard = 0, shouldSound = 0;
+            while (firstHeard < positions.size()
+                   && peakOf (heard, static_cast<int> (firstHeard) * block, block) < 0.01f)
+                ++firstHeard;
+            while (shouldSound < positions.size() && positions[shouldSound] < std::max (1.0, loopStart))
+                ++shouldSound;
+            int expected = 0, silentBlocks = 0, firstSilent = -1, run = 0, longestRun = 0;
+            for (std::size_t b = std::min (firstHeard, shouldSound + 20); b < positions.size(); ++b)
+            {
+                const auto at = positions[b];
+                if (at < std::max (1.0, loopStart) + 0.1 || at > std::min (3.0, loopEnd) - 0.1)
+                    continue;
+                const auto least = 0.5 * 0.25 * std::pow (std::max (0.0, (3.0 - (at + 0.02)) / 2.0), 1.4);
+                if (least < 0.002)
+                    continue;
+                ++expected;
+                const auto peak = peakOf (heard, static_cast<int> (b) * block, block);
+                if (peak < least)
+                {
+                    ++silentBlocks;
+                    if (firstSilent < 0)
+                        firstSilent = static_cast<int> (b);
+                    longestRun = std::max (longestRun, ++run);
+                }
+                else
+                    run = 0;
+            }
+            say ("  " + juce::String (silentBlocks) + " of " + juce::String (expected)
+                 + " blocks inside the clip silent, at most " + juce::String (longestRun) + " in a row"
+                 + (firstSilent >= 0 ? ", the first " + juce::String (firstSilent * blockSeconds, 2) + " s in" : "")
+                 + "; playing " + (s.playing ? "yes" : "no") + ", resumes " + juce::String (s.resumes));
+            r.expect (s.playing, "it is still playing");
+            // The bug was silence for as long as the edits went on: dozens of blocks in a row. A
+            // lone silent block is reported above, not failed on: a graph swap or Tracktion
+            // muting a block can cost one (docs/realtime.md).
+            r.expect (expected > 100 && longestRun <= 2,
+                      "it never goes silent inside the clip: " + juce::String (silentBlocks) + " of "
+                          + juce::String (expected) + " blocks silent, at most " + juce::String (longestRun)
+                          + " in a row, the first " + juce::String (firstSilent * blockSeconds, 2) + " s in");
+            f.transport->setLoop (false, loopStart, loopEnd);
+        }
+
         void testThroughTheBridge (Results& r)
         {
             say ("The commands through the bridge, and the frame");
@@ -1070,6 +1181,9 @@ namespace collabgod
         testTempoMovesNoClip (r);
         testKeepsPlaying (r);
         testThroughTheBridge (r);
+        testFadeCurveWiggledInLoop (r, 0.0, 2.0);
+        testFadeCurveWiggledInLoop (r, 0.5, 2.5);
+        testFadeCurveWiggledInLoop (r, 1.0, 3.0);
         say (juce::String (r.passed) + " passed, " + juce::String (r.failed) + " failed");
         return r.failed == 0 ? 0 : 1;
     }

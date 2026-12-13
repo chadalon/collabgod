@@ -11,6 +11,7 @@
 // Pure.
 
 import type { Command } from '@collabgod/bridge';
+import { fadeGain, MAX_FADE_CURVE, MIN_FADE_CURVE } from '@collabgod/session';
 import {
   defaultTimeline,
   type EngineClip,
@@ -54,7 +55,30 @@ export function clipProblem(clip: Omit<EngineClip, 'sampleHash' | 'file'>): stri
   if (!finite(clip.fadeIn) || !finite(clip.fadeOut) || clip.fadeIn < 0 || clip.fadeOut < 0)
     return `clip ${clip.id}: fades must be 0 or more`;
   if (clip.fadeIn + clip.fadeOut > clip.length + 1e-9) return `clip ${clip.id}: fades are longer than the clip`;
+  const curve = (c: number): boolean => finite(c) && c >= MIN_FADE_CURVE && c <= MAX_FADE_CURVE;
+  if (!curve(clip.fadeInCurve) || !curve(clip.fadeOutCurve)) return `clip ${clip.id}: fade curves must be -1 to 1`;
   return undefined;
+}
+
+/**
+ * How far a clip's fades let it through at `seconds` on the timeline, from 0 to 1: its fade in's
+ * level times its fade out's, each `fadeGain` of its curve (#198), and 0 outside the clip. What
+ * the engine plays is the clip's audio times this times its gain; the app's `--projection-test`
+ * renders the clips of `app/test/projection/09-fade-curves.json` and holds Tracktion to it.
+ */
+export function fadeLevel(
+  clip: Pick<EngineClip, 'start' | 'length' | 'fadeIn' | 'fadeOut' | 'fadeInCurve' | 'fadeOutCurve'>,
+  seconds: number,
+): number {
+  const end = clip.start + clip.length;
+  if (seconds < clip.start || seconds >= end) return 0;
+  let level = 1;
+  if (clip.fadeIn > 0 && seconds < clip.start + clip.fadeIn) {
+    level *= fadeGain(clip.fadeInCurve, (seconds - clip.start) / clip.fadeIn);
+  }
+  if (clip.fadeOut > 0 && seconds > end - clip.fadeOut)
+    level *= fadeGain(clip.fadeOutCurve, (end - seconds) / clip.fadeOut);
+  return level;
 }
 
 /** The checks the engine makes on a tempo and time signature, in the order it makes them. */
