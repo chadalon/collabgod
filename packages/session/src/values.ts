@@ -32,7 +32,9 @@ export const MIN_FADE_CURVE = -1;
 export const MAX_FADE_CURVE = 1;
 /**
  * How many times a curve of 1 halves a fade's exponent, and a curve of -1 doubles it: from
- * gain = t^8 to t^(1/8). See `fadeExponent`.
+ * gain = t^8 to t^(1/8). See `fadeExponent`. Part of the project file's contract: a project stores
+ * curves, not exponents, so changing this needs a new format version and a migration that rescales
+ * every stored curve (ADR-0027).
  */
 export const FADE_CURVE_OCTAVES = 3;
 

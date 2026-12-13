@@ -1,8 +1,9 @@
 # ADR-0027: A fade's curve is a power of its position, played by a patch to Tracktion's fade node
 
-- **Status:** Proposed
-- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Date:** 2026-12-09 (accepted 2026-12-13)
 - **Deciders:** Chad
+- **To be amended by:** #224: an edit inside a playing fade will be heard straight away (see "Edits while playing").
 
 ## Context
 
@@ -20,6 +21,8 @@ Whichever it is must keep working with the fades the projection adds when a soun
 
 **Edits while playing.** The edit's own 10 ms fades stay straight lines, so the two copies still sum to a constant level through the crossfade. A clip entering inside its own fade out keeps that fade's curve: any part of `t^k` is the same curve scaled (`(a·b)^k = a^k · b^k`), so it is turned down to `t^k` where it enters and fades out along the same curve, exactly. One entering inside its own fade in fades in over what is left of that along the same curve, from silence, as a straight fade did before.
 
+So an edit made while the playhead is inside a clip's own fade is heard only once that fade is over: the end of the fade in, or the end of the clip (or of the loop, if the loop ends inside the clip) for a fade out. That is #29's rule, kept here for every edit, gain as well as curve. With a fade out as long as the clip, a curve dragged while it plays isn't heard until the next pass. Chad chose to change that (#224, from #198's pull request): the edit will be heard within about 25 ms, through a short crossfade from the old version to the new one, as DAWs do. #224 amends this record and ADR-0023 when it lands.
+
 ## Alternatives considered
 
 - **Each fade as clip gain automation.** Tracktion has no automatable gain on a clip itself, so each clip would need a plugin of its own (a volume plugin in its plugin list), and each fade a curve of automation points on it: a node per clip in every graph, and points to write again whenever a clip moves, is trimmed or has its fade changed. Automation is read once a block, or in Tracktion's sub-blocks, so a fade is a staircase of straight lines between block edges, not the curve: a fade at +1 rises most of the way in its first few milliseconds, which a block-rate value cannot follow, and the page's reference could not compute exactly what plays. A clip that an edit cuts or enters inside its fade would need its automation rewritten too. More moving parts on the message thread and in the graph, and only an approximation of what is drawn.
@@ -28,13 +31,14 @@ Whichever it is must keep working with the fades the projection adds when a soun
 
 ## Consequences
 
-- What is drawn is what plays, sample by sample: `--projection-test` renders a clip with each extreme of each fade through Tracktion and finds the level within 0.002 of the curve at every point it checks (under 0.000001 at the time of writing).
+- At rest, what is drawn is what plays, sample by sample: `--projection-test` renders a clip with each extreme of each fade through Tracktion and finds the level within 0.002 of the curve at every point it checks (under 0.000001 at the time of writing). While an edit crosses over, it doesn't: for those 10 ms the engine plays its own straight fades over the curve, and a clip entering inside its own fade in starts from silence, below the level the curve shows there ("Edits while playing").
 - Another Tracktion patch to carry, report upstream and check when the pin moves. Configure warns when a patch stops matching, and `--projection-test` fails if this one stops working: without it every fade plays straight.
 - A clip's fade powers live in Tracktion's clip state under our own property names, which Tracktion does not know, so changing one does not rebuild the graph by itself: `EngineProjection` asks for the rebuild.
 - `app_realtime` plays clips with fades curved both ways and straight in turn through its storm of edits, so the rule check covers the patch.
 - A fade bowed far up has a steep start: at +1, a fade of half a second to a second reaches about a quarter of its level in its first sample at 44.1 kHz, and a fade out falls from there to silence in its last. That is the curve a person drew, but it is close to a cut at the fade's silent end. Chad kept the range of three octaves after trying it on Windows; if it sounds too extreme in use, see below.
 - The project file holds two more numbers per clip: format version 2 (`docs/project-format.md`). Older projects open with straight fades.
+- The range of three octaves is part of the project file's contract. A project stores each fade's curve, from −1 to +1, not its exponent, so the range decides what a stored curve sounds like. Changing it would change how every saved fade sounds, and what every undo step in a saved history puts back. So a change to the range needs a new format version and a migration that rescales every stored curve, including those in the undo and redo history, to keep its exponent (`docs/project-format.md`).
 
 ## How we will know
 
-People drag curves on Windows and macOS and listen (the manual checks in #198's pull request). If the curves at either end sound too extreme, too close to a cut at +1 or to silence at −1, the range in octaves (`FADE_CURVE_OCTAVES`) is the one number to change, in the session, the reference and the app together, with `09-fade-curves.json` written again. If Tracktion takes the patch upstream, or adds continuous fades of its own, the patch goes and the projection writes whatever Tracktion then offers.
+People drag curves on Windows and macOS and listen (the manual checks in #198's pull request). If the curves at either end sound too extreme, too close to a cut at +1 or to silence at −1, the range in octaves (`FADE_CURVE_OCTAVES`) is the number to change, in the session, the reference and the app together, with `09-fade-curves.json` written again, and with a new project format version whose migration rescales every stored curve (see Consequences). If Tracktion takes the patch upstream, or adds continuous fades of its own, the patch goes and the projection writes whatever Tracktion then offers.

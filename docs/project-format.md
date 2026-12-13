@@ -141,7 +141,7 @@ Time is in **ticks**, 960 to a quarter note, read against the project's tempo an
 | `offset` | Where in its file its audio starts, in seconds, zero or more |
 | `gain` | Clip gain in decibels, −96 to +24 |
 | `fadeIn`, `fadeOut` | Fade lengths in whole ticks. They may add up to more than `length`; what sounds is `effectiveFades` in `packages/session` |
-| `fadeInCurve`, `fadeOutCurve` | Each fade's curve, −1 to +1, not necessarily whole: 0 is a straight line, above 0 bows it up, below 0 down. What each value sounds like is `fadeGain` in `packages/session`, the level t^(2^(−3 × curve)) at t from 0 (silent) to 1 (full level) through the fade ([ADR-0027](adr/0027-fade-curves.md)). Version 2 on |
+| `fadeInCurve`, `fadeOutCurve` | Each fade's curve, −1 to +1, not necessarily whole: 0 is a straight line, above 0 bows it up, below 0 down. What each value sounds like is `fadeGain` in `packages/session`, the level t^(2^(−3 × curve)) at t from 0 (silent) to 1 (full level) through the fade ([ADR-0027](adr/0027-fade-curves.md)). The 3 is part of this format: a file stores curves, not exponents, so changing it needs a new version whose migration rescales every stored curve. Version 2 on |
 | `createdBy` | The member who added it. For the right half of a split, the member who split it |
 | `rev`, `by` | For every field above except `id` and `sample` |
 
