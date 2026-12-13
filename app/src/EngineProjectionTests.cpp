@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <limits>
 #include <thread>
 
 namespace te = tracktion;
@@ -1775,8 +1776,9 @@ namespace collabgod
                 f.play (4); // past the first reads of the file
 
                 auto* d = f.device();
-                // The playhead is where the block just played began: the first one recorded is the next.
-                const auto t0 = playhead (f) + block / sampleRate;
+                // Roughly where the recording starts: the playhead is where the block just played
+                // began, so the first one recorded is the next. Lined up exactly below, on what plays.
+                const auto roughly = playhead (f) + block / sampleRate;
                 constexpr int blocks = 70;
                 d->startRecording (blocks * block);
                 f.render (1);
@@ -1799,20 +1801,61 @@ namespace collabgod
                     continue;
                 }
 
-                const auto* clip = findClipState (f.bridge->engineReadback(), "c");
+                // Kept: the clip found points into it.
+                const auto readback = f.bridge->engineReadback();
+                const auto* clip = findClipState (readback, "c");
                 if (clip == nullptr)
                 {
                     r.expect (false, c.name + ": the clip is in the readback");
                     continue;
                 }
-                // Where it plays its new values from, to the end of the recording or of the clip:
-                // the first sample after which every one is the new level.
-                const auto expected = [&] (int i)
+                // What a clip with these values plays at the recording's sample i, if the recording
+                // starts at t0.
+                const auto levelOf = [&] (const bridge::EngineClipState& clipValues, double t0, int i)
                 {
                     const auto t = t0 + i / sampleRate;
-                    return (0.2 + 0.6 * t / seconds) * juce::Decibels::decibelsToGain (clip->gainDb)
-                           * fadeLevelOf (*clip, t) * master;
+                    return (0.2 + 0.6 * t / seconds) * juce::Decibels::decibelsToGain (clipValues.gainDb)
+                           * fadeLevelOf (clipValues, t) * master;
                 };
+
+                // Where the recording starts, lined up on the clip as it was before the first edit
+                // can be heard: the playhead read on the message thread can be a block or so from
+                // the block the device plays next (on macOS it was), and a fade's slope turns that
+                // into a level that is off by more than the tolerance.
+                auto before = *clip;
+                before.gainDb = 0.0;
+                before.fadeIn = c.fadeIn;
+                before.fadeOut = c.fadeOut;
+                before.fadeInCurve = 0.0;
+                before.fadeOutCurve = 0.0;
+                const auto unchanged = block + static_cast<int> (0.025 * sampleRate);
+                auto t0 = roughly;
+                auto fit = std::numeric_limits<double>::max();
+                auto shift = 0;
+                for (auto k = -3 * block; k <= 3 * block; ++k)
+                {
+                    const auto start = roughly + k / sampleRate;
+                    auto worst = 0.0;
+                    for (int i = 0; i < unchanged && worst < fit; ++i)
+                        worst = std::max (worst, std::abs (heard.getSample (0, i) - levelOf (before, start, i)));
+                    if (worst < fit)
+                    {
+                        fit = worst;
+                        t0 = start;
+                        shift = k;
+                    }
+                }
+                if (shift != 0)
+                    say ("  " + c.name + ": the recording starts " + juce::String (shift)
+                         + " samples from the playhead's " + "block; the clip as it was fits within "
+                         + juce::String (fit, 5));
+                r.expect (fit < 0.002, c.name + ": before the edit is heard, it plays the clip as it was (within "
+                                           + juce::String (fit, 4) + " at best, " + juce::String (shift)
+                                           + " samples from the playhead's block)");
+
+                // Where it plays its new values from, to the end of the recording or of the clip:
+                // the first sample after which every one is the new level.
+                const auto expected = [&] (int i) { return levelOf (*clip, t0, i); };
                 const auto last =
                     std::min (heard.getNumSamples(), static_cast<int> ((seconds - 0.005 - t0) * sampleRate));
                 int from = last;
@@ -1824,10 +1867,16 @@ namespace collabgod
                 say ("  " + c.name + ": the new level from " + juce::String (after * 1000.0, 1)
                      + " ms after the edit, with a look-ahead of " + juce::String (lookahead * 1000.0, 1)
                      + " ms; largest step " + juce::String (step, 5));
+                // What it played a little after it should have changed, against old and new.
+                const auto probe = std::min (last - 1, editedAt + static_cast<int> ((allowed + 0.02) * sampleRate));
                 r.expect (from < last && after <= allowed,
                           c.name + ": heard at the new level within the look-ahead and an edit's fade ("
                               + juce::String (allowed * 1000.0, 1) + " ms), and from then on; it was "
-                              + (from < last ? juce::String (after * 1000.0, 1) + " ms" : juce::String ("never")));
+                              + (from < last ? juce::String (after * 1000.0, 1) + " ms" : juce::String ("never"))
+                              + ". At " + juce::String ((probe - editedAt) * 1000.0 / sampleRate, 1) + " ms it plays "
+                              + juce::String (heard.getSample (0, probe), 4) + ", the new values' "
+                              + juce::String (expected (probe), 4) + ", the old ones' "
+                              + juce::String (levelOf (before, t0, probe), 4));
                 r.expect (step < 0.01f, c.name + ": no click; the largest step is " + juce::String (step, 4) + " "
                                             + whereLargestStep (heard));
             }
