@@ -1707,9 +1707,137 @@ namespace collabgod
 
         //==============================================================================
         /**
+            An edit made while the playhead is inside one of a clip's own fades is heard straight
+            away (#224): within the look-ahead and an edit's fade of being made, the clip plays at
+            exactly the level its new values give, and stays there. Before, the clip as it was
+            played on to the end of that fade, most of a second here, or to the clip's end for a
+            fade out, so this failed on every case. The recording is a ramp, so a level is a level
+            at one place in the file.
+        */
+        void testEditsInsideFadesHeardAtOnce (Results& r)
+        {
+            say ("An edit inside a playing fade is heard straight away (#224)");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            constexpr double seconds = 4.0;
+            const auto ramp = writeWav (temp.folder.getChildFile ("ramp.wav"), seconds, [] (int i)
+                                        { return 0.2f + 0.6f * static_cast<float> (i) / (4.0f * 44100.0f); });
+            const auto hash = juce::String::repeatedString ("d", 64);
+            const auto master = juce::Decibels::decibelsToGain (EngineProjection::headroomDb);
+
+            const auto values = [] (double gainDb, double fadeIn, double fadeOut, double inCurve, double outCurve)
+            {
+                return R"("id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":)" + juce::String (gainDb)
+                       + R"(,"fadeIn":)" + juce::String (fadeIn) + R"(,"fadeOut":)" + juce::String (fadeOut)
+                       + R"(,"fadeInCurve":)" + juce::String (inCurve) + R"(,"fadeOutCurve":)"
+                       + juce::String (outCurve);
+            };
+            const auto set = [&] (double gainDb, double fadeIn, double fadeOut, double inCurve, double outCurve)
+            { return R"([{"type":"clipSet","args":{)" + values (gainDb, fadeIn, fadeOut, inCurve, outCurve) + "}}]"; };
+
+            struct Case
+            {
+                juce::String name;
+                double at, fadeIn, fadeOut;
+                /** Each a frame (20 ms) after the last; the last is the one measured from. */
+                juce::StringArray edits;
+            };
+            const std::vector<Case> cases {
+                { "fade out bowed down, inside it", 3.2, 0.0, 1.0, { set (0, 0, 1, 0, -1) } },
+                { "fade in bowed up, inside it", 0.3, 1.0, 0.0, { set (0, 1, 0, 1, 0) } },
+                { "a whole-clip fade out bowed up, inside it", 1.5, 0.0, 4.0, { set (0, 0, 4, 0, 0.5) } },
+                { "both fades bent, inside the fade in and on into the fade out",
+                  2.3,
+                  2.5,
+                  1.5,
+                  { set (0, 2.5, 1.5, 0.5, -0.5) } },
+                { "turned down 6 dB inside its fade out", 3.2, 0.0, 1.0, { set (-6, 0, 1, 0, 0) } },
+                { "a fade out's curve dragged down, a frame at a time, inside it",
+                  3.0,
+                  0.0,
+                  1.0,
+                  { set (0, 0, 1, 0, -0.2), set (0, 0, 1, 0, -0.4), set (0, 0, 1, 0, -0.6), set (0, 0, 1, 0, -0.8),
+                    set (0, 0, 1, 0, -1) } },
+            };
+
+            for (const auto& c : cases)
+            {
+                f.stop();
+                f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}}])"));
+                f.projection->finishFades();
+                f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+                f.batch (commands (R"([{"type":"clipAdd","args":{)" + values (0, c.fadeIn, c.fadeOut, 0, 0)
+                                   + R"(,"sampleHash":")" + hash + R"(","file":)" + fileJson (ramp) + "}}]"));
+                if (! f.start (c.at))
+                    continue;
+                f.play (4); // past the first reads of the file
+
+                auto* d = f.device();
+                // The playhead is where the block just played began: the first one recorded is the next.
+                const auto t0 = playhead (f) + block / sampleRate;
+                constexpr int blocks = 70;
+                d->startRecording (blocks * block);
+                f.render (1);
+                for (int i = 0; i < c.edits.size(); ++i)
+                {
+                    if (i > 0)
+                        f.play (2);
+                    f.batch (commands (c.edits[i]));
+                }
+                // How far ahead the last edit handed over: the look-ahead, then an edit's fade.
+                const auto lookahead = f.projection->lookahead();
+                const auto editedAt = (1 + 2 * (c.edits.size() - 1)) * block;
+                f.play (blocks - 1 - 2 * (c.edits.size() - 1));
+                const auto heard = d->getRecording();
+                const auto stopped = f.stoppedSinceStart || ! f.host->getEdit().getTransport().isPlaying();
+                f.stop();
+                if (stopped)
+                {
+                    say ("  (the transport stopped by itself during a case, #101: skipped)");
+                    continue;
+                }
+
+                const auto* clip = findClipState (f.bridge->engineReadback(), "c");
+                if (clip == nullptr)
+                {
+                    r.expect (false, c.name + ": the clip is in the readback");
+                    continue;
+                }
+                // Where it plays its new values from, to the end of the recording or of the clip:
+                // the first sample after which every one is the new level.
+                const auto expected = [&] (int i)
+                {
+                    const auto t = t0 + i / sampleRate;
+                    return (0.2 + 0.6 * t / seconds) * juce::Decibels::decibelsToGain (clip->gainDb)
+                           * fadeLevelOf (*clip, t) * master;
+                };
+                const auto last =
+                    std::min (heard.getNumSamples(), static_cast<int> ((seconds - 0.005 - t0) * sampleRate));
+                int from = last;
+                while (from > editedAt && std::abs (heard.getSample (0, from - 1) - expected (from - 1)) < 0.002)
+                    --from;
+                const auto after = (from - editedAt) / sampleRate;
+                const auto step = largestStep (heard, 1, heard.getNumSamples());
+                const auto allowed = lookahead + EngineProjection::fadeSeconds + 2.0 * block / sampleRate;
+                say ("  " + c.name + ": the new level from " + juce::String (after * 1000.0, 1)
+                     + " ms after the edit, with a look-ahead of " + juce::String (lookahead * 1000.0, 1)
+                     + " ms; largest step " + juce::String (step, 5));
+                r.expect (from < last && after <= allowed,
+                          c.name + ": heard at the new level within the look-ahead and an edit's fade ("
+                              + juce::String (allowed * 1000.0, 1) + " ms), and from then on; it was "
+                              + (from < last ? juce::String (after * 1000.0, 1) + " ms" : juce::String ("never")));
+                r.expect (step < 0.01f, c.name + ": no click; the largest step is " + juce::String (step, 4) + " "
+                                            + whereLargestStep (heard));
+            }
+        }
+
+        //==============================================================================
+        /**
             A clip whose fade out is the whole clip, looped, keeps sounding while its curve is
             wiggled up and down for seconds (#198, found by Chad on Windows). Every edit to it is
-            inside its fade out, where an edit is heard from the clip's end (ADR-0023), and the
+            inside its fade out, where an edit was heard from the clip's end until #224, and the
             loop takes the playhead back before it gets there.
         */
         void testCurveWiggledInLoop (Results& r)
@@ -1756,10 +1884,10 @@ namespace collabgod
                 return;
             }
 
-            // Silent for a whole pass while it is edited is the bug (2 s, every pass). What is left
-            // is the start of a pass after an edit near the loop's end, silent for up to about the
-            // look-ahead (docs/realtime.md, "Looping is not handled yet"): 20 to 50 ms here, longer
-            // where rebuilds are slower. A quarter of a pass is neither.
+            // Silent for a whole pass while it is edited was the bug (2 s, every pass), and after it
+            // the start of a pass after an edit near the loop's end, for up to about the look-ahead
+            // (#224). What is left is the fade's own end, under 0.0001 for its last few
+            // milliseconds, and room for a block Tracktion mutes (docs/realtime.md).
             int longest = 0, run = 0, longestEnd = 0;
             for (int i = 0; i < heard.getNumSamples(); ++i)
             {
@@ -1772,7 +1900,7 @@ namespace collabgod
             }
             say ("  the longest silence is " + juce::String (longest / sampleRate, 3) + " s, ending "
                  + juce::String (longestEnd / sampleRate, 3) + " s into the recording");
-            r.expect (longest < static_cast<int> (0.5 * sampleRate),
+            r.expect (longest < static_cast<int> (0.025 * sampleRate),
                       "it keeps sounding: the longest silence is " + juce::String (longest / sampleRate, 3)
                           + " s, ending " + juce::String (longestEnd / sampleRate, 3) + " s in");
         }
@@ -1957,6 +2085,7 @@ namespace collabgod
         testEditsInLongFades (r);
         testFadeCurvesAsDrawn (r);
         testCurveChangesWhilePlaying (r);
+        testEditsInsideFadesHeardAtOnce (r);
         testCurveWiggledInLoop (r);
         testGraphSwapsKeepPlaying (r);
         testHeadroom (r);
