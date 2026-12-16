@@ -27,16 +27,17 @@ set(COLLABGOD_WEBVIEW2_SHA512
 set(_wv2_root "${CMAKE_BINARY_DIR}/_deps/webview2")
 
 # The location is cached, so after the first configure it is set either way. It is
-# ours when it is still the value this file last set, which is remembered rather than
-# compared with _wv2_root: Windows paths ignore case, and a later configure can spell
-# the build folder differently (#220). A build folder configured before #220 has the
-# location but not the record. There the location is ours if this file set it, which
-# its help string tells: one given with -D has CMake's own.
+# ours when it is still the value this file last set, or when it is the folder above.
+# The second is for a build folder configured before #220, which has the location but
+# no record of who set it. Its help string cannot tell: JUCE's option() replaces it on
+# every configure, before this file runs. Compared without case, as Windows does. So
+# this folder is always managed here, even if a developer points the location at it.
 set(_wv2_help "Folder containing the Microsoft.Web.WebView2 NuGet package")
-get_property(_wv2_location_help CACHE JUCE_WEBVIEW2_PACKAGE_LOCATION PROPERTY HELPSTRING)
+string(TOLOWER "${JUCE_WEBVIEW2_PACKAGE_LOCATION}" _wv2_location_lower)
+string(TOLOWER "${_wv2_root}" _wv2_root_lower)
 if(NOT JUCE_WEBVIEW2_PACKAGE_LOCATION
    OR JUCE_WEBVIEW2_PACKAGE_LOCATION STREQUAL "$CACHE{_COLLABGOD_WEBVIEW2_OURS}"
-   OR (NOT DEFINED CACHE{_COLLABGOD_WEBVIEW2_OURS} AND _wv2_location_help STREQUAL _wv2_help))
+   OR _wv2_location_lower STREQUAL _wv2_root_lower)
     set(_wv2_name "Microsoft.Web.WebView2.${COLLABGOD_WEBVIEW2_VERSION}")
     set(_wv2_dir "${_wv2_root}/${_wv2_name}")
 
