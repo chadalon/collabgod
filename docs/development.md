@@ -10,7 +10,7 @@ Once you are set up, [`AGENTS.md`](../AGENTS.md#commands) has every command and 
 
 | | Windows | macOS |
 | --- | --- | --- |
-| System | Not decided yet: `docs/requirements.md` does not name a minimum Windows version (#145). The app has run on Windows 11 and on CI's Windows runner. The WebView2 runtime the interface uses comes with Windows 10 and 11 | **To build: macOS 13.5 or newer**, which Xcode 15 needs. **To run the app: macOS 12 (Monterey) or newer** (#145); the build targets macOS 12.0 and refuses a lower target. See [Xcode and macOS 12](#xcode-and-macos-12). The TypeScript tools do not install on macOS 11 at all (see [troubleshooting](#npm-ci-fails-on-macos-11)) |
+| System | Not decided yet: `docs/requirements.md` does not name a minimum Windows version (#145). The app has run on Windows 11 and on CI's Windows runner. The WebView2 runtime the interface uses comes with Windows 10 and 11 | **To build: macOS 13.5 or newer**, which Xcode 15 needs. **To run the app: macOS 12 (Monterey) or newer** (#145), the supported minimum. The maintainers hope it will run on macOS 11 too, but cannot test it there regularly, and the build as it is today targets macOS 12.0 and refuses a lower target, so what it makes does not open on macOS 11 at all (#145). See [Xcode and macOS 12](#xcode-and-macos-12). The TypeScript tools do not install on macOS 11 at all (see [troubleshooting](#npm-ci-fails-on-macos-11)) |
 | C++ compiler | Visual Studio 2022 or newer, with the **Desktop development with C++** workload | Xcode 15 or newer, or its command line tools. Whether an older Xcode builds the app has not been tried (#145) |
 | CMake | The one that comes with Visual Studio, from a Developer PowerShell. A CMake you install yourself must be 3.22 or newer and know your Visual Studio: 4.2 or newer for Visual Studio 2026 (see [below](#windows)) | 3.22 or newer |
 | Node | 22 or newer, with the npm that comes with it. Older versions are refused (`engine-strict` in `.npmrc`) | Same |
@@ -158,7 +158,7 @@ Two different versions matter on a Mac: the macOS the app **runs** on, and the m
 - CI builds with the Xcode on GitHub's `macos-latest` runner (AppleClang 21 when the spike measured it) and checks that the result asks for macOS 12.0.
 - How long newer Xcode versions will keep building for macOS 12 is not known. #145 notes a JUCE forum thread titled "Xcode 27 MACOSX_DEPLOYMENT_TARGET>=12", of which only the title was read.
 
-So a Mac that cannot go past macOS 12 can run the app, but cannot build it until someone shows that Xcode 14 does. When #145 names the versions, they go here.
+So a Mac that cannot go past macOS 12 can run the app, but cannot build it unless Xcode 14 turns out to build it. Nobody has tried that, and the maintainers do not expect to be able to for a while. If someone does, write the result here.
 
 ### macOS: `no matching constructor for initialization of 'ExportableUpdate'`, or `no matching function for call to 'construct_at'` for `ChannelMap::Entry`
 
@@ -214,7 +214,7 @@ $LASTEXITCODE
 
 ### `npm ci` fails on macOS 11
 
-esbuild 0.28.2, which the workspace pins in the root `package.json`, needs macOS 12, so `npm ci` fails on macOS 11 (#142, `spikes/sample-transfer`'s two-homes results). Update the Mac: the app runs on macOS 12 or newer, but building it needs macOS 13.5 or newer ([Xcode and macOS 12](#xcode-and-macos-12)). A workaround that ran the sample spikes on macOS 11 is described in #142; it is not a supported setup.
+esbuild 0.28.2, which the workspace pins in the root `package.json`, needs macOS 12, so `npm ci` fails on macOS 11 (#142, `spikes/sample-transfer`'s two-homes results). So a Mac on macOS 11 cannot build the app, and Xcode 15 would not run there either: building needs macOS 13.5 or newer ([Xcode and macOS 12](#xcode-and-macos-12)). A Mac that cannot be updated past macOS 11 can only run a build made on another Mac, and the build as it is today does not open on macOS 11 (#145). A workaround that ran the sample spikes on macOS 11 is described in #142; it is not a supported setup.
 
 ### `npm install` fails with `Cannot read properties of null (reading 'edgesOut')`
 
