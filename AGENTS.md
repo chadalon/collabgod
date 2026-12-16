@@ -9,6 +9,7 @@ This file is for anyone starting cold: an AI agent in a new session, a different
 3. [`docs/roadmap.md`](docs/roadmap.md): the six phases and the gate at the end of each.
 4. [`docs/adr`](docs/adr): why things are the way they are. A record marked Proposed is not settled.
 5. [`CONTRIBUTING.md`](CONTRIBUTING.md): workflow, issue types and the definition of done.
+6. [`docs/development.md`](docs/development.md): setting up a Windows or macOS machine, and troubleshooting the build. Keep it current when a prerequisite, a build step or a known pitfall changes.
 
 Do not rely on anything outside this repository. If you learned something a later contributor will need, put it in the repo: a finding on the issue, an ADR, or a doc.
 
@@ -125,9 +126,7 @@ A new spike with tests gets its own job in `.github/workflows/spikes.yml`, added
 - The app replaces `malloc`, the pthread locks and a few other C library functions on Linux, and `operator new` and `delete` everywhere, for the audio thread's rule check (`app/src/RealtimeHooks.cpp`, docs/realtime.md). Configure with `-DCOLLABGOD_REALTIME_CHECKS=OFF` for AddressSanitizer or anything else that replaces `malloc` itself.
 - The app is built from two TypeScript packages, so the C++ build needs the TypeScript build first; `npm run build` and `npm run build -- --only app` do that. `packages/bridge` defines every message between the page and the app once and generates the app's C++ side (ADR-0015); change a message there, never in generated code. `packages/interface` is the page, which the app copies beside itself.
 - The TypeScript packages are one npm workspace, `packages/*`, with one lockfile at the root. Build and test tools (TypeScript, Vitest, esbuild) are pinned once in the root `package.json`; a package lists only what it needs at run time. Every version is exact: `.npmrc` sets `save-exact`.
-- In Windows PowerShell, quote the `--` that passes options to a script: `npm run build '--' --config Debug`. Unquoted, PowerShell drops it, npm takes the options as its own, and the script runs without them (here, a Release build). Command Prompt and Git Bash need no quotes.
-- The app is a windowed program, so PowerShell starts it and gives the prompt back without waiting, and a test's output then lands under the prompt. Pipe it to make PowerShell wait: `.\build\app\collabgod_artefacts\Release\CollabGod.exe --realtime-test | Out-Host`, after which `$LASTEXITCODE` holds its exit code. `ctest` and `npm test` wait already.
-- If `npm install` fails with `Cannot read properties of null (reading 'edgesOut')`, that is a bug in the npm 10 that comes with Node 22. Run `npx npm@11 install` to change the lockfile; `npm ci` with npm 10 reads the result fine.
+- In Windows PowerShell, quote the `--` that passes options to a script (`npm run build '--' --config Debug`), and pipe the app to `Out-Host` to wait for it and see its output. Why, and what to do when `npm install` fails with `edgesOut`, is under [Troubleshooting in `docs/development.md`](docs/development.md#troubleshooting).
 - The formatters and linters are pinned in `tools/lint`, with their own lockfile and outside the workspace, because typescript-eslint needs TypeScript 6's compiler API and the workspace uses TypeScript 7 (`tools/lint/README.md`). Their settings are at the root: `.prettierrc.json`, `.prettierignore`, `eslint.config.mjs` (which loads `tools/lint/eslint.config.mjs`), `.clang-format` and `.clang-tidy`.
 - Spikes keep their own lockfiles and are not in the workspace. The product never imports from `spikes/`; `npm test` fails if it does.
 

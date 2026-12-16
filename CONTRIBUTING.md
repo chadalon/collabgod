@@ -1,6 +1,6 @@
 # Contributing
 
-New here, or an AI agent starting a fresh session? Read [`AGENTS.md`](AGENTS.md) first. It says where the context lives and how to pick work.
+New here, or an AI agent starting a fresh session? Read [`AGENTS.md`](AGENTS.md) first. It says where the context lives and how to pick work. To set up a Windows or macOS machine to build and test, see [`docs/development.md`](docs/development.md).
 
 This project is run in short iterations with a small backlog that is kept honest. The rules below exist so that the code stays clean while the product changes shape.
 
