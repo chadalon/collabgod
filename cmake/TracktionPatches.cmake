@@ -245,7 +245,8 @@ collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
 #    clips and Tracktion's other fades are unchanged. The node allocates nothing and takes no
 #    lock: std::pow on each sample of a fade, for each channel. --projection-test renders each
 #    extreme of each fade and fails without it.
-#    Upstream: to be reported (#182).
+#    Upstream: a feature, not a bug: to be asked for, tracked on #182
+#    (https://github.com/chadalon/collabgod/issues/182#issuecomment-7755720106).
 collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.h"
 "                   AudioFadeCurve::Type fadeInType, AudioFadeCurve::Type fadeOutType,
                    bool clearSamplesOutsideFade);"
@@ -368,7 +369,8 @@ collabgod_patch_source("${_te}/playback/graph/tracktion_EditNodeBuilder.cpp"
 #    into the clip as it is over the crossing, inside a fade or not, wherever the playhead is
 #    and however often a loop goes round. The node allocates nothing and takes no lock.
 #    --projection-test fails without it, with a cut at every edit made while a clip plays.
-#    Upstream: to be reported with patch 4 (#182).
+#    Upstream: a feature, not a bug: to be asked for, tracked on #182
+#    (https://github.com/chadalon/collabgod/issues/182#issuecomment-7755720106).
 collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.h"
 "    void setDynamicOffsetTime (TimeDuration) override;"
 "    void setDynamicOffsetTime (TimeDuration) override;

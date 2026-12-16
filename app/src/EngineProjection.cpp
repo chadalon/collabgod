@@ -487,11 +487,20 @@ namespace collabgod
         n.playing = context != nullptr && context->isPlaying();
         if (! n.playing)
             return n;
+        // Playing, but with no node playhead yet, or one that has played no block: nothing has
+        // been heard, so a change is made in place, with no fade. A hand-over placed from an
+        // empty reference would be long past by the first block: a cut (#225).
+        const auto* nodePlayhead = context->getNodePlayHead();
+        if (nodePlayhead == nullptr || nodePlayhead->getReferenceSampleRange().isEmpty())
+        {
+            n.playing = false;
+            return n;
+        }
 
         n.position = context->getPosition().inSeconds();
         if (context->getSampleRate() > 0.0)
             n.sampleRate = context->getSampleRate();
-        if (const auto* playhead = context->getNodePlayHead(); playhead != nullptr)
+        if (const auto* playhead = nodePlayhead; playhead != nullptr)
         {
             const auto range = playhead->getReferenceSampleRange();
             n.reference = { static_cast<juce::int64> (range.getStart()), static_cast<juce::int64> (range.getEnd()) };
@@ -550,7 +559,10 @@ namespace collabgod
         // Still coming in: it hands over once it is all the way in, so that the copies through
         // any number of edits a frame apart always add up to one (a slider dragged, a curve
         // wiggled).
-        if (const auto entry = entries.find (replaced); entry != entries.end())
+        // Not one left from before the device started again, whose reference began again from 0:
+        // its end would be far ahead of this one's (#225). The timer ends those.
+        if (const auto entry = entries.find (replaced);
+            entry != entries.end() && entry->second.made <= n.reference.getStart())
             at = std::max (at, entry->second.until);
         return at;
     }
@@ -688,6 +700,10 @@ namespace collabgod
         batchStartMs = nowMs();
         commandsThisBatch = 0;
         changedThisBatch = false;
+        // Fades over since the timer last ran, or left from before the device started again,
+        // end before the batch's commands read them (#225).
+        if (endFades (false))
+            changedThisBatch = true;
     }
 
     void EngineProjection::endBatch()

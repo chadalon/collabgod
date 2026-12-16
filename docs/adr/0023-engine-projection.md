@@ -83,7 +83,7 @@ Chad chose that an edit inside a playing fade be heard straight away (#198's pul
 
 - The consequence that an edit inside a clip's own fade waits for the fade, and a clip removed in its fade in plays on until it is done, no longer holds: each is heard from the look-ahead and the crossing on.
 - Clips with too little left for a full fade, and clips that start after the look-ahead, need no rule of their own.
-- A loop that goes round before the hand-over no longer leaves a fade to end early: reference samples only go forward, so the next pass plays each clip as it is now. A seek or a stop still ends fades at once; so does the device starting again, which starts the reference from 0.
+- A loop that goes round before the hand-over no longer leaves a fade to end early: reference samples only go forward, so the next pass plays each clip as it is now. A seek doesn't end a fade either: the crossing happens at its reference samples wherever the playhead has gone, so the clip as it is comes in over 10 ms there as it would have. A stop ends fades at once. So does the device starting again, which starts the reference from 0: the next batch or the timer, whichever comes first, ends every fade made before it, and an edit never hands over after one of them.
 - The engine depends on two more patches to the same node than the three listed above: the fade curves (ADR-0027) and this hand-over. `--projection-test` fails with a cut at every edit to a sounding clip without it.
 - Neither copy's end changes while it sounds, so the reader patch above no longer matters to edits, but it stays for any change of a clip's end.
 
