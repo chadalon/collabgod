@@ -166,6 +166,8 @@ function othersFile(projectId = 'p-theirs'): string {
       gain: 0,
       fadeIn: 0,
       fadeOut: 0,
+      fadeInCurve: 0,
+      fadeOutCurve: 0,
     },
   });
   edit({ type: 'tempo.set', tempo: 100 });
@@ -821,6 +823,8 @@ describe('adding audio (#32)', () => {
       gain: 0,
       fadeIn: 0,
       fadeOut: 0,
+      fadeInCurve: 0,
+      fadeOutCurve: 0,
     });
     edit({
       type: 'batch',

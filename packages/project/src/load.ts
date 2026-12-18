@@ -78,7 +78,17 @@ function list(value: unknown, where: string): readonly unknown[] {
 const TIMELINE_FIELDS = ['tempo', 'timeSignature'];
 const MEMBER_FIELDS = ['name', 'colour', 'removed'];
 const TRACK_FIELDS = ['name', 'position'];
-const CLIP_FIELDS = ['trackId', 'start', 'length', 'offset', 'gain', 'fadeIn', 'fadeOut'];
+const CLIP_FIELDS = [
+  'trackId',
+  'start',
+  'length',
+  'offset',
+  'gain',
+  'fadeIn',
+  'fadeOut',
+  'fadeInCurve',
+  'fadeOutCurve',
+];
 
 /** Revisions and authors name every editable field and nothing else. Their values are the model's to check. */
 function stamps(value: Plain, where: string, fields: readonly string[]): void {
@@ -87,7 +97,7 @@ function stamps(value: Plain, where: string, fields: readonly string[]): void {
 }
 
 /**
- * The session part of a version 1 file. Shapes are checked here, key by key, so
+ * The session part of a current file. Shapes are checked here, key by key, so
  * a field the format does not define is refused; values and the rules between
  * objects are checked by the model, exactly as for an operation off the network.
  */
