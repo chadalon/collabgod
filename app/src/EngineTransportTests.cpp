@@ -642,7 +642,8 @@ namespace collabgod
             leaves the playhead where it is: it plays on steadily, as it did before it went round.
             Tracktion's node playhead counts on past the loop's end and wraps that count into the
             loop as it is read, so a new range with the count left as it was put the playhead
-            somewhere else, and each step of the drag moved it again. */
+            somewhere else, and each step of the drag moved it again. Turning the loop off, or
+            dragging its end in past the playhead, made it jump on by the loops it had played. */
         void testLoopDraggedAfterGoingRound (Results& r)
         {
             say ("The loop dragged while it plays, after it has gone round");
@@ -771,6 +772,40 @@ namespace collabgod
             r.expect (wrapped && lowest >= 1.15 - 1e-6 && highest <= 2.0 + 1e-6,
                       "and then loops in the new range: " + juce::String (lowest, 3) + " to "
                           + juce::String (highest, 3) + (wrapped ? ", went back" : ", never went back"));
+
+            // The end dragged in past the playhead: from there it plays on out of the loop,
+            // without jumping on by the loops it had played.
+            played = f.unstopped (
+                [&]
+                {
+                    if (! goneRound())
+                        return std::pair { false, Drag {} };
+                    return std::pair { true, drag (1.0, 2.0, 1.0, 1.3, 20) };
+                });
+            r.expect (played.first && played.second.steady && played.second.highest < 1.8,
+                      "the loop's end dragged in past the playhead does not move it: " + report (played.second));
+
+            // The loop turned off: it plays on from where it was.
+            const auto turnedOff = f.unstopped (
+                [&]
+                {
+                    if (! goneRound())
+                        return std::pair { false, Drag {} };
+                    Drag d;
+                    const auto before = at();
+                    f.transport->setLoop (false, 1.0, 2.0);
+                    f.render (2);
+                    f.transport->poll();
+                    const auto step = at() - before;
+                    d.steady = step > -1e-6 && step < 4 * blockSeconds;
+                    d.worstStep = step;
+                    d.lowest = std::min (before, at());
+                    d.highest = std::max (before, at());
+                    d.seen << juce::String (before, 3) << " " << juce::String (at(), 3);
+                    return std::pair { true, d };
+                });
+            r.expect (turnedOff.first && turnedOff.second.steady,
+                      "the loop turned off does not move the playhead: " + report (turnedOff.second));
         }
 
         /** A tempo change while it loops keeps it looping, in the loop at its new place (#187).
