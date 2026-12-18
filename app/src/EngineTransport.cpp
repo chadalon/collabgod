@@ -133,6 +133,9 @@ namespace collabgod
             transport.looping = true;
         heardFrom = from;
         heardInLoop = false;
+        // Play starts where it was asked to, and what is heard from there is heardFrom's: no seek
+        // made before it is on its way any more (#223).
+        seekedAt = -1.0;
         stoppedSince = -1.0;
         if (auto* context = transport.getCurrentPlaybackContext())
             knownRate = context->getSampleRate();
@@ -219,6 +222,9 @@ namespace collabgod
             startFrom = lastPlaying;
         }
         heardFrom = -1.0;
+        // Stopped where a seek not yet heard was going, if there was one (audiblePosition above):
+        // that seek is done with (#223).
+        seekedAt = -1.0;
     }
 
     void EngineTransport::seek (double seconds)
@@ -248,8 +254,12 @@ namespace collabgod
         auto* context = edit.getTransport().getCurrentPlaybackContext();
         if (context == nullptr)
             return false;
-        // Pending until the audio thread has taken the position Tracktion posted it.
-        return context->getPendingPositionChange().has_value();
+        // Pending until the audio thread has taken the position Tracktion posted it. Only the seek's
+        // own: play posts where it starts too, and coming back after Tracktion stopped it posts
+        // where the audio stopped, which a seek long since heard must not be taken for (#223).
+        const auto pending = context->getPendingPositionChange();
+        return pending.has_value()
+               && std::abs (pending->inSeconds() - seekTarget) < 0.5 / juce::jmax (1.0, context->getSampleRate());
     }
 
     void EngineTransport::setLoop (bool looping, double start, double end)

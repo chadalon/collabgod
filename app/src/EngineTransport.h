@@ -145,7 +145,9 @@ namespace collabgod
             device scan does; `stoppedAt` corrects it. */
         double lastPlaying = 0.0;
         /** A seek made while playing, and when, until the audio's playhead has reached it:
-            until then the context still reports where it was before. Negative when none. */
+            until then the context still reports where it was before. Negative when none. Only
+            the seek's own position pending counts, and play or stop ends it: a position posted
+            later, by play or by playing again after Tracktion stopped, is not the seek (#223). */
         double seekTarget = 0.0;
         double seekedAt = -1.0;
         /** When it was first seen stopped while it should play; negative while it plays. */
