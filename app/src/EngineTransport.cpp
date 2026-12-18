@@ -24,6 +24,36 @@ namespace collabgod
         {
             return std::isfinite (v);
         }
+
+        /** Puts the node playhead's count back to where the playhead is in its loop now, which
+            moves nothing under the loop it has, so that a new loop range or the loop turned off
+            does not move it either. The playhead counts on past the loop's end and wraps the
+            count into the loop each time it is read: once it has gone round, the count is past
+            the end, a new range wrapped it somewhere else, and with the loop off it jumped on
+            by the loops it had played (dragging an end of the loop dragged the playhead with it).
+
+            The audio thread moves the playhead's reference on at the start of each block, and
+            `overridePosition` reads it again to pin the position to it: a block starting between
+            the reading here and the override would set the playhead back a block, and that
+            block would play twice. So the playhead is read once, each try works from that one
+            reading, and it tries again if the reference moved during a try. */
+        void keepPlace (te::graph::PlayHead& playhead)
+        {
+            const auto readAt = playhead.getReferenceSampleRange().getStart();
+            const auto counted = playhead.referenceSamplePositionToTimelinePositionUnlooped (readAt);
+            const auto speed = playhead.isPlaying() ? 1 : 0;
+            for (int tries = 0; tries < 4; ++tries)
+            {
+                const auto now = playhead.getReferenceSampleRange().getStart();
+                auto place = counted + (now - readAt) * speed;
+                // As the playhead reads it (`referenceSamplePositionToTimelinePosition`).
+                if (playhead.isLooping() && ! playhead.isRollingIntoLoop())
+                    place = te::graph::PlayHead::linearPositionToLoopPosition (place, playhead.getLoopRange());
+                playhead.overridePosition (place);
+                if (playhead.getReferenceSampleRange().getStart() == now)
+                    return;
+            }
+        }
     }
 
     EngineTransport::EngineTransport (EngineHost& h)
@@ -119,8 +149,14 @@ namespace collabgod
         auto* playhead = context != nullptr ? context->getNodePlayHead() : nullptr;
         if (playhead == nullptr)
             return;
+        // A position on its way to the audio thread, from play or a seek, sets the count afresh
+        // at the next block, and the audio thread could take it during keepPlace, which would
+        // put back where the playhead was before it.
+        const bool placing = context->getPendingPositionChange().has_value();
         if (! loops)
         {
+            if (playhead->isLooping() && ! placing)
+                keepPlace (*playhead);
             playhead->setLoopRange (false, {}, false);
             return;
         }
@@ -129,6 +165,8 @@ namespace collabgod
         auto range = edit.getTransport().getLoopRange();
         range = range.withEnd (std::max (range.getEnd(), range.getStart() + te::TimeDuration::fromSeconds (0.001)));
         const auto samplesRange = te::toSamples (range, context->getSampleRate());
+        if (playhead->isLooping() && playhead->getLoopRange() != samplesRange && ! placing)
+            keepPlace (*playhead);
         playhead->setLoopRange (true, samplesRange, false);
         // Before the loop it plays into it; the playhead clamps into the loop otherwise.
         if (samples < samplesRange.getStart())

@@ -482,6 +482,22 @@ describe('PlayheadClock', () => {
     expect(clock.position(playing(6.2), 100, 100)).toBeCloseTo(6.2, 9);
   });
 
+  it('moves on steadily while an end of the loop is dragged, after it has gone round', () => {
+    const clock = new PlayheadClock();
+    // Round a loop of 1 to 2 s once already, at 1.2 s: frames every 10 ms, drawn 6 ms later.
+    // Each frame has the loop a little further dragged, the end out and then the start in.
+    let previous = clock.position(playing(1.2, { looping: true, loopStart: 1, loopEnd: 2 }), 0, 6);
+    for (let i = 1; i <= 60; i += 1) {
+      const loop =
+        i <= 30
+          ? { looping: true, loopStart: 1, loopEnd: 2 + i * 0.02 }
+          : { looping: true, loopStart: 1 + (i - 30) * 0.005, loopEnd: 2.6 };
+      const shown = clock.position(playing(1.2 + i * 0.01, loop), i * 10, i * 10 + 6);
+      expect(shown - previous).toBeCloseTo(0.01, 6);
+      previous = shown;
+    }
+  });
+
   it('lets a playhead already past the loop play on', () => {
     const clock = new PlayheadClock();
     const loop = { looping: true, loopStart: 0, loopEnd: 2 };
