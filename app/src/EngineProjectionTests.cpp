@@ -2191,7 +2191,7 @@ namespace collabgod
             const auto clipOf = [&] (const juce::File& file)
             {
                 return commands (
-                    R"([{"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"sampleHash":")"
+                    R"([{"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":2,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
                     + hash + R"(","file":)" + fileJson (file) + R"(}}])");
             };
 
