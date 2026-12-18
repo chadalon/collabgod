@@ -2,7 +2,7 @@
 
 A cross-platform desktop DAW where two producers edit the same session at the same time, each running their own plugins and samples locally.
 
-> **Status: Phase 1, the walking skeleton.** Phase 0's throwaway spikes tested the risky ideas and are written up in the [Phase 0 review](docs/phase-0-review.md). The first product code is the session model in [`packages/session`](packages/session). The app in `app/` opens a window with the interface in a web view, connected by a typed bridge ([`packages/bridge`](packages/bridge)). The interface draws the timeline ([`packages/interface`](packages/interface/README.md#the-timeline)), and the engine plays a projection of the session ([ADR-0023](docs/adr/0023-engine-projection.md)). Audio files can be imported or dropped onto tracks, and clips moved, trimmed, split, copied, faded and turned up or down ([editing clips](packages/interface/README.md#editing-clips)), but there is no way to start playback yet. See the [milestones](../../milestones) and [issues](../../issues).
+> **Status: Phase 1, the walking skeleton.** Phase 0's throwaway spikes tested the risky ideas and are written up in the [Phase 0 review](docs/phase-0-review.md). The first product code is the session model in [`packages/session`](packages/session). The app in `app/` opens a window with the interface in a web view, connected by a typed bridge ([`packages/bridge`](packages/bridge)). The interface draws the timeline ([`packages/interface`](packages/interface/README.md#the-timeline)), and the engine plays a projection of the session ([ADR-0023](docs/adr/0023-engine-projection.md)), with a transport to play, loop and seek it ([ADR-0026](docs/adr/0026-transport.md)). Audio files can be imported or dropped onto tracks, and clips moved, trimmed, split, copied, faded and turned up or down ([editing clips](packages/interface/README.md#editing-clips)). See the [milestones](../../milestones) and [issues](../../issues).
 
 ## Why
 
@@ -38,7 +38,7 @@ These are decisions recorded in [`docs/adr`](docs/adr). Phase 0 tested them with
 
 ## Building
 
-You need Node 22 or newer, CMake 3.22 or newer, git, and a C++20 compiler: Visual Studio 2022 or newer on Windows, Xcode 15 or newer on macOS 12 or newer. A full developer setup guide comes with #34.
+You need Node 22 or newer, CMake 3.22 or newer, git, and a C++20 compiler: Visual Studio 2022 or newer on Windows, Xcode 15 or newer on a Mac, which needs macOS 13.5 or newer to build on. The app itself runs on macOS 12 or newer. [`docs/development.md`](docs/development.md) says how to set up a Windows or macOS machine from scratch, and what to do when the build goes wrong.
 
 From the repository root:
 
@@ -84,6 +84,7 @@ Third-party code and its pinned versions are listed in [`THIRD_PARTY.md`](THIRD_
 - [Architecture decisions](docs/adr): one short record per decision
 - [Phase 0 review](docs/phase-0-review.md): what the spikes found, and what later phases inherit
 - [Ideas](docs/ideas.md): things deliberately not being designed yet
+- [Setting up a machine](docs/development.md): the tools to install on Windows and macOS, and troubleshooting
 - [Contributing](CONTRIBUTING.md): workflow, definition of done, engineering rules
 - [Working on CollabGod](AGENTS.md): the starting point for a new contributor or AI agent
 

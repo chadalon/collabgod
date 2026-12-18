@@ -36,11 +36,13 @@ A Release build serves the copy beside it, so it runs without the source tree.
 | Ctrl+wheel (Cmd+wheel on a Mac), or pinch | Zoom time about the pointer |
 | Alt+wheel | Zoom track height about the pointer |
 | Middle-button drag | Pan |
-| Click or drag on the ruler | Place the playhead on the grid; hold Shift to place it between grid lines |
+| Click on the ruler | Move the playhead there on the grid, playing or not; hold Shift to place it between grid lines. Sent when the button comes up, so a drag never moves the playhead |
+| Drag on the ruler | Take hold of the moment pressed: it stays under the pointer, so dragging sideways pans, and dragging down zooms in about it and up zooms out, both at once. The first 6 px up or down do not zoom, so a sideways pan stays at its zoom. While it drags, the pointer is locked and hidden where the web view allows it, so the drag never meets the edge of the screen; where it does not, the drag follows the pointer, and where the pointer is stopped at the edge of the screen, the mouse's own movement if the web view reports it there. Nothing zooms by itself while the mouse is still. The self-check logs which this web view offers. The view stops at the start on the left. To the right it goes on 10,000 bars past the content's end, so scrolling and zooming never catch on anything; Home brings it back to bar 1 |
+| Drag the playhead on the ruler | Press within 5 px of the playhead on the ruler: it moves with the pointer, on the grid unless Shift is held, playing or not, seeking as it goes (#187). A click there puts it where it was pressed. The pointer shows it can be dragged there |
+| Drag in the loop band, the strip along the bottom of the ruler | On an end of the loop: move that end. Alt-drag in the middle: move the loop, keeping its length. Anywhere else, over the old loop too: draw a new loop. On the grid unless Shift is held; any edit turns the loop on |
+| Click on the loop in the loop band | Turn the loop on or off |
 | **Snap** button | Snapping to the grid on or off. The grid follows the zoom, from a 1/64 note to many bars, so a snap always lands on a line you can see |
 | Main button in the arrangement | Selects and edits clips: see [Editing clips](#editing-clips) |
-
-Until the transport arrives (#30) the playhead is only where you put it.
 
 **Missing samples.** A clip whose sample is not on this machine is drawn striped, with "missing" after its name, never left out (engine-projection finding 9). A sample is on this machine when the install's sample location table finds its file: when the project opened, or once it is imported or dropped here.
 
@@ -52,6 +54,7 @@ Until the transport arrives (#30) the playhead is only where you put it.
 | --- | --- |
 | `timeline/timeline.ts` | `Timeline`: the state, input, and the order of a frame |
 | `timeline/camera.ts`, `timeline/grid.ts` | Pan and zoom; bars, beats, the grid, ruler labels and snapping. Pure |
+| `timeline/ruler.ts` | What a press on the ruler and its loop band does: seek, zoom, pan or loop edit. Pure |
 | `timeline/layout.ts` | From the session and camera to the buffers the GPU draws. Pure |
 | `timeline/renderer.ts` | WebGL2: buffers, the waveform and label textures, the draw passes |
 | `timeline/peaks.ts`, `peakWorker.ts`, `peakCache.ts` | Peak pyramids, the worker that builds them, and the cache |
@@ -87,7 +90,9 @@ In a browser, the built page with `#benchmark` at the end of its address shows t
 | Drag a clip | Move it, along its track or onto another, to the grid unless Shift is held. Below the last track, onto a new track named after its file, in the same undo step |
 | Alt+drag a clip (Option on a Mac) | A copy of it where it is let go, which is then selected; below the last track, on a new track. Let go where the clip already is, it makes no copy. Alt decides for the whole drag: let go of it to move the clip instead, press it again to copy, even with the pointer still; whichever it is when the button is let go is the one operation made. Shift does the same for the grid |
 | Drag a clip's left or right edge | Trim it. A clip too narrow for edges inside it has them just outside it, so one trimmed very short can be made longer again. Trimming from the left moves its offset into the file with it, so the audio that remains stays where it was; it stops at the start of the file. The right edge stops at the end of the audio once its length is known |
-| Drag the handle at a top corner of the selected clip | Fade in or out, from the clip's edge to the handle. A fade stops where the other begins; where they meet, dragging left moves the fade in and right the fade out. Handles are only on the selected clip, and only where they are drawn: a clip too narrow for them only moves |
+| Drag the handle at a top corner of the selected clip | Fade in or out, from the clip's edge to the handle, to the grid unless Shift is held. Only sideways counts: the drag waits until it has gone 3 pixels sideways, so a drag up or down changes nothing (Chad's review: it set the length to the grid under the pointer), and the operation holds only the lengths that change. A fade stops where the other begins; where the handles meet, leftwards moves the fade in and rightwards the fade out. Handles are only on the selected clip, and only where they are drawn: a clip too narrow for them only moves |
+| Drag a fade's curve on the selected clip | Up and down bends it (#198), from −1 to +1 with 0 a straight line, up bowing it up (loud sooner) and down bowing it down, 0.01 a pixel, 0.002 with Shift. The curve is the line the fade draws between its shaded part and the waveform; a press within 5 pixels of it grabs it, all along it at any zoom and up its steep ends, where the clip's handles and edges are not, and the cursor shows up and down there. Sideways does nothing. One undo step, holding only the curve, so a length someone else changes meanwhile stays theirs. The status line shows the length and the curve. A fade under 8 pixels wide has no curve to grab |
+| Double-click a fade's curve | Back to a straight line, one undo step, which holds only that curve. Only when both presses were on it: a double click that selects a clip, whose curves could not be grabbed at its first press, does nothing |
 | Drag the handle at the top centre of the selected clip | Clip gain: up is louder, 0.25 dB a pixel, 0.05 with Shift, from −96 to +24 dB. The status line shows the value |
 | Escape during a drag | The drag has no effect. The clip keys below, and undo and redo, do nothing until a drag has ended and its edit is made |
 | Delete, Backspace | Delete the selected clip |
@@ -98,7 +103,7 @@ In a browser, the built page with `#benchmark` at the end of its address shows t
 | Drop files from the file browser on a track | The same, where they were dropped, on the grid. The lane they would land on is lit while they are dragged. Below the last track, they go on a new track named after the first file, in the same undo step |
 | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, Cmd+Z, Cmd+Shift+Z | Undo and redo. The clip an undo or redo brought back or changed is selected. If someone else has changed your last step since, undo does nothing, in part or at all, and a notice says why; pressing again undoes the step before it (ADR-0025). Redo works the same |
 
-The clip's waveform is drawn with its gain and its fades, so a change shows as it is made. Selection and handles are rectangles in the frame's `over` list, drawn after the clips. A press while the last drag's edit is still being made does nothing, since its preview, not the session, is what is drawn.
+The clip's waveform is drawn with its gain and its fades, each fade along its curve as the engine plays it (`fadeGain` in `@collabgod/session`, ADR-0027), so a change shows as it is made. Selection and handles are rectangles in the frame's `over` list, drawn after the clips. A press while the last drag's edit is still being made does nothing, since its preview, not the session, is what is drawn.
 
 Importing and dropping wait for the person and for the app's hashing outside the project's queue of commands, so edits, undo and saves go on meanwhile; only recording the files and adding their clips take a turn in it. The clips, and the new track if there is one, are one `batch`: if it has no effect (its track went meanwhile), none of the files are added, and the list of files not added says so. If another project is opened or made while the files are read, nothing is added to it, and the files are listed as not added.
 
@@ -128,6 +133,20 @@ The shell (`src/shell.ts`) owns the projector, and the projector follows the ope
 
 The examples in `app/test/projection` are shared with the app. `07-random-edits.json` is generated by `test/engine.test.ts`; after changing the projection, `UPDATE_EXAMPLES=1 npm test -w @collabgod/interface` writes it again.
 
+## The transport
+
+`src/transport.ts` is this person's transport (#30, [ADR-0026](../../docs/adr/0026-transport.md)): play, stop, the playhead, the loop range and the metronome. None of it is an operation or part of the session (ADR-0005, ADR-0013); only the tempo and time signature are, and the bar edits them as any other edit, so they can be undone.
+
+| Control | Keys | What it does |
+| --- | --- | --- |
+| **Play** | Space, wherever the focus is except a text field | Play or stop. Play waits until the engine has settled after an audio change; stop holds the playhead where it is shown, and the engine stops there (#187) |
+| **Home** | Home | The playhead to the start, playing or not, and the view back to bar 1 at the zoom it has |
+| **Loop** | L | The loop on or off. With no range yet, four bars from the bar the playhead is in. As in other DAWs, the playhead plays into the loop from before it and plays on from its end or later, and a seek goes where it is asked |
+| **Click** | | The metronome, accenting the first beat of each bar |
+| Tempo, time signature | | The project's one tempo (20 to 999) and time signature, as edits to the session |
+
+`Transport` keeps what the person asked for in ticks and sends it as commands in the frame's batch, so a seek or play reaches the engine within a display frame. When the tempo changes, the projector moves every clip in one batch with `timelineSet`, and the transport adds the playhead and the loop at their new places in seconds to the same batch (`test/transport.test.ts`). The engine reports the transport in every frame, at the position being heard; `PlayheadClock` moves the playhead on from that position and the frame's timestamp, never by counting frames, eases in small differences and jumps on a seek. Opening or starting a project stops the transport at the start, with no loop; the metronome stays as the person left it.
+
 ## Projects
 
 `src/project.ts` holds the open project (#161): a `ProjectController` owns the session (a `Replica`, with every operation confirmed at once while working alone) and carries out the toolbar's commands. The app moves the bytes and keeps this install's secrets; the page decides what a file means. Plain HTML until the design system (#33).
@@ -140,6 +159,8 @@ The examples in `app/test/projection` are shared with the app. `07-random-edits.
 | **Save As…** | Ctrl+Shift+S, Cmd+Shift+S | Another copy of the **same** project somewhere else: the same `projectId` |
 | **Save as New Project…** | | A copy that becomes a **different** project, with a new `projectId` (`asNewProject`), for another song or a template. This install stays the same member of it |
 | Undo, redo | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y (Cmd on a Mac) | This member's own edits (SYN-5) |
+
+`test/shell-keys.test.ts` presses each of these keys, with Ctrl and with Cmd, through the shell's own key handler, and keys beside them that must do nothing (#202).
 
 New, Open and closing the window ask first when there are unsaved changes: save, do not save, or cancel. The app sends `closeRequested` when the window is closed with unsaved changes, and quits only when the page calls `quit`.
 
@@ -178,8 +199,10 @@ The page also sends these to the app every 30 seconds, which writes them to its 
 - **Compare frame timings in whole milliseconds** (`webview-ui` finding 14). Any frame-rate check in CI is informational, never a gate (#20).
 - **Animate from timestamps, never by counting frames**: the app's display refresh and the page's do not line up (`webview-ui` finding 6). `FrameFeed.hostTimeNowMs` gives the app's clock now.
 - **Send engine commands only through `CommandQueue`**: at most one batch per display frame.
+- **Change the transport only through `Transport`**, and keep it personal: never an operation, never in the session or the project file (ADR-0026).
 - **Make one operation per gesture, when it ends.** A drag shows a preview; the session gets nothing until the pointer is let go (#32).
 - **Never put a path in the session.** A sample is named by its hashes and its file's name; its path goes only in this install's sample location table (ADR-0008).
+- **Draw a fade with the curve the engine plays**: the shader's `fadeGain` and the layout's exponents use `fadeExponent` from `@collabgod/session`, the formula the reference projection and the app use too (ADR-0027).
 - **Change what the engine plays only through the projector** (`src/engine/projector.ts`): never send a track or clip command yourself, and never change the session from a readback. The engine is a projection of the session, one way (ADR-0023).
 - **Nothing but drawing may depend on the drawing loop.** A covered or minimised window stops `requestAnimationFrame`: on the Mac it stopped entirely in the #26 checks. Pulled engine frames stop with it (ADR-0016). Work that must go on while the window is out of sight, such as applying another member's edits, runs from the bridge's events and timers, never from frames. `CommandQueue` already sends after 100 ms when no frame comes.
 - **The background colour is the contract's `backgroundColour`**, so the web view and the window match the page before it draws. `test/page.test.ts` checks `index.html`.

@@ -10,6 +10,7 @@
 
 #include "EditCheck.h"
 #include "EngineHost.h"
+#include "EngineProjection.h"
 #include "Log.h"
 #include "RealtimeCheck.h"
 #include "RealtimeQueue.h"
@@ -725,7 +726,19 @@ namespace collabgod
                 if (auto* track = randomTrack())
                     if (auto clip = track->insertWaveClip ("clip", files[random.nextInt (files.size())],
                                                            randomPosition(), false))
+                    {
                         clip->setUsesProxy (usesProxies);
+                        // Fades as the projection writes them, curved both ways and straight in
+                        // turn, so the rule check covers the fade curve patch (#198).
+                        static constexpr double curves[] = { 1.0, -1.0, 0.0 };
+                        const auto curve = curves[clipsAdded++ % 3];
+                        clip->state.setProperty (EngineProjection::fadeInPowerProperty,
+                                                 EngineProjection::fadePower (curve), nullptr);
+                        clip->state.setProperty (EngineProjection::fadeOutPowerProperty,
+                                                 EngineProjection::fadePower (-curve), nullptr);
+                        clip->setFadeIn (te::TimeDuration::fromSeconds (0.03));
+                        clip->setFadeOut (te::TimeDuration::fromSeconds (0.03));
+                    }
             }
 
             juce::Array<te::Clip*> allClips() const
@@ -742,6 +755,8 @@ namespace collabgod
                 transport.setLoopRange ({ te::TimePosition(), te::TimePosition::fromSeconds (loopSeconds) });
                 transport.looping = true;
                 transport.setPosition (te::TimePosition());
+                // With the metronome on, so its click is under the check too (#30).
+                edit.clickTrackEnabled = true;
                 transport.play (false);
             }
 
@@ -791,6 +806,7 @@ namespace collabgod
 
             te::Edit& edit;
             const bool usesProxies;
+            int clipsAdded = 0;
             juce::Random random;
             juce::Array<juce::File> files;
         };
@@ -918,9 +934,10 @@ namespace collabgod
                 { "E5", { R::lock }, "tracktion::engine::AudioScratchBuffer::BufferList::get" },
                 // GCC inlines BufferList::get into the constructor that calls it (#174).
                 { "E5", { R::lock }, "tracktion::engine::AudioScratchBuffer::AudioScratchBuffer" },
-                // exitRead also shrinks its list of reader threads after several have read at once,
-                // which allocates a smaller copy and frees the old one.
-                { "E6", { R::lock, R::wait, R::allocate, R::free }, "juce::ReadWriteLock::", "AudioFileCache" },
+                // The first exitRead on a new lock shrinks its list of reader threads from the 16 the
+                // constructor made room for to 4, and the cache makes a new lock each time it takes
+                // a file up again: one realloc, so an allocation and never a free (#206).
+                { "E6", { R::lock, R::wait, R::allocate }, "juce::ReadWriteLock::", "AudioFileCache" },
                 // exitRead's signal, which GCC keeps a function of its own (#174).
                 { "E6", { R::lock }, "juce::WaitableEvent::signal", "juce::ReadWriteLock::exitRead" },
                 { "E7", { R::lock }, "tracktion::engine::WaveNodeRealTime::processSection", nullptr, "__atomic_" },

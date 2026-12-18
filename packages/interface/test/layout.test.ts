@@ -22,6 +22,7 @@ import { colours, metrics, trackColour } from '../src/timeline/palette';
 import type { PeakState } from '../src/timeline/peakCache';
 import { buildPeaks } from '../src/timeline/peaks';
 import { PeakAtlasLayout } from '../src/timeline/renderer';
+import { LOOP_BAND_HEIGHT } from '../src/timeline/ruler';
 
 const pyramid = buildPeaks([new Float32Array(2560)], 1000, 256);
 
@@ -34,7 +35,7 @@ function session(): Session {
   };
   apply({ type: 'track.add', track: { id: 'a', name: 'Drums', position: trackPositionAt(s, 0) } });
   apply({ type: 'track.add', track: { id: 'b', name: '', position: trackPositionAt(s, 1) } });
-  const clip = { offset: 0.5, gain: -6, fadeIn: 960, fadeOut: 0 };
+  const clip = { offset: 0.5, gain: -6, fadeIn: 960, fadeOut: 0, fadeInCurve: 0, fadeOutCurve: 0 };
   apply({
     type: 'clip.add',
     clip: {
@@ -43,6 +44,8 @@ function session(): Session {
       trackId: 'a',
       start: 0,
       length: 3840,
+      fadeInCurve: 1,
+      fadeOutCurve: -0.5,
       sample: { fileHash: 'a'.repeat(64), name: 'Kick.wav' },
     },
   });
@@ -133,6 +136,11 @@ describe('the clip buffers', () => {
     expect([fadeIn, fadeOut]).toEqual([960, 0]);
     // 960 of fade in a clip of 480: as effectiveFades shrinks it.
     expect(record(2).slice(13, 15)).toEqual([480, 0]);
+  });
+
+  it('carries each fade’s curve as the exponent the shader raises it to, as the engine plays it (#198)', () => {
+    expect(record(0).slice(16, 20)).toEqual([0.125, Math.fround(2 ** 1.5), 0, 0]);
+    expect(record(1).slice(16, 18)).toEqual([1, 1]);
   });
 
   it('names every clip, and says when its sample is missing here', () => {
@@ -228,6 +236,25 @@ describe('each frame', () => {
     expect(frame.showClipNames).toBe(true);
     const short = layoutFrame({ ...input, camera: { ...camera, trackHeight: metrics.minTrackForNames - 1 } }, labelAt);
     expect(short.showClipNames).toBe(false);
+  });
+
+  it('draws the loop in the band along the bottom of the ruler, with its ends, and the playhead above it', () => {
+    const band = 28 - LOOP_BAND_HEIGHT;
+    const looped = layoutFrame({ ...input, loop: { start: 960, end: 1920, on: true } }, labelAt);
+    const chrome = rects(looped.chrome);
+    const red = (c: readonly number[]) => [c[0], c[1], c[2], c[3]].map((v) => Math.fround(v ?? 0));
+    const coloured = (c: readonly number[]) => chrome.filter((r) => r.slice(4).every((v, i) => v === red(c)[i]));
+    // 960 to 1920 ticks at 40 a pixel: x 192 to 216.
+    expect(coloured(colours.loop).map((r) => r.slice(0, 4))).toEqual([[192, band + 1, 24, LOOP_BAND_HEIGHT - 2]]);
+    expect(coloured(colours.loopHandle).map((r) => r.slice(0, 4))).toEqual([
+      [192, band, 2, LOOP_BAND_HEIGHT],
+      [214, band, 2, LOOP_BAND_HEIGHT],
+    ]);
+    expect(coloured(colours.loopBand)).toHaveLength(1);
+    const marker = coloured(colours.playhead).find((r) => r[2] === 9);
+    expect(marker?.[1]).toBe(band - 9);
+    const off = rects(layoutFrame({ ...input, loop: { start: 960, end: 1920, on: false } }, labelAt).chrome);
+    expect(off.some((r) => r.slice(4).every((v, i) => v === red(colours.loopOff)[i]))).toBe(true);
   });
 
   it('draws no playhead in the arrangement when it is off screen', () => {

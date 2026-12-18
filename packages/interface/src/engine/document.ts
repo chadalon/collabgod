@@ -5,7 +5,8 @@
 //
 // `project` is a pure function from the session to this document, and the only code
 // that knows how the model maps onto the engine: ticks become seconds at the project's
-// tempo, fades become what `effectiveFades` says should sound, and each sample becomes
+// tempo, fades become what `effectiveFades` says should sound, each with its curve
+// (#198), and each sample becomes
 // a file on this machine. A clip whose sample is not on this machine is left out and
 // listed as missing (engine-projection finding 9). Everything after it, the diff, the
 // commands and the readback, works on documents and knows nothing of the model.
@@ -16,9 +17,11 @@
 //
 // Pure: no browser, bridge or engine calls, so it runs in a test as it runs in the page.
 
-import type { ClipAddCommand, EngineReadback, Infer } from '@collabgod/bridge';
+import type { ClipAddCommand, EngineReadback, Infer, TimelineSetCommand } from '@collabgod/bridge';
 import {
   type ClipId,
+  DEFAULT_TEMPO,
+  DEFAULT_TIME_SIGNATURE,
   effectiveFades,
   type SampleRef,
   type SessionView,
@@ -35,12 +38,23 @@ export interface EngineTrack {
   readonly clips: readonly EngineClip[];
 }
 
+/** The project's one tempo and time signature (DAW-5), which the metronome follows. */
+export type EngineTimeline = Infer<typeof TimelineSetCommand>;
+
 export interface EngineDocument {
   /** In the order the engine holds them. */
   readonly tracks: readonly EngineTrack[];
+  readonly timeline: EngineTimeline;
 }
 
-export const emptyDocument: EngineDocument = Object.freeze({ tracks: Object.freeze([]) });
+/** What the engine holds when it starts and after `engineReset`: 120 quarter notes a minute in 4/4. */
+export const defaultTimeline: EngineTimeline = Object.freeze({
+  tempo: DEFAULT_TEMPO,
+  numerator: DEFAULT_TIME_SIGNATURE.numerator,
+  denominator: DEFAULT_TIME_SIGNATURE.denominator,
+});
+
+export const emptyDocument: EngineDocument = Object.freeze({ tracks: Object.freeze([]), timeline: defaultTimeline });
 
 /**
  * Finds a sample's file on this machine: an absolute path in the platform's own form,
@@ -90,6 +104,8 @@ export function project(view: SessionView, resolve: SampleResolver): Projection 
         gainDb: clip.gain,
         fadeIn: seconds(fades.fadeIn),
         fadeOut: seconds(fades.fadeOut),
+        fadeInCurve: clip.fadeInCurve,
+        fadeOutCurve: clip.fadeOutCurve,
         sampleHash: clip.sample.fileHash,
         file,
       });
@@ -97,7 +113,12 @@ export function project(view: SessionView, resolve: SampleResolver): Projection 
     tracks.push({ id: trackId, clips: clips.sort(byId) });
   }
 
-  return { document: { tracks }, missing: missing.sort() };
+  const timeline: EngineTimeline = {
+    tempo,
+    numerator: view.timeline.timeSignature.numerator,
+    denominator: view.timeline.timeSignature.denominator,
+  };
+  return { document: { tracks, timeline }, missing: missing.sort() };
 }
 
 /** What a readback says the engine holds, as a document, and the clips whose files it could not read. */
@@ -113,7 +134,7 @@ export function fromReadback(readback: Infer<typeof EngineReadback>): {
       return clip;
     }),
   }));
-  return { document: { tracks }, unplayable: unplayable.sort() };
+  return { document: { tracks, timeline: { ...readback.timeline } }, unplayable: unplayable.sort() };
 }
 
 /**
@@ -122,6 +143,8 @@ export function fromReadback(readback: Infer<typeof EngineReadback>): {
  */
 export const sameTime = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-6;
 export const sameGain = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-4;
+/** Curves within a millionth are the same curve: the app reads a curve back from the exponent it plays. */
+export const sameCurve = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-6;
 
 /** The values `clipSet` writes: where the clip is and how it sounds, not which file it plays. */
 export const sameValues = (a: EngineClip, b: EngineClip): boolean =>
@@ -131,7 +154,9 @@ export const sameValues = (a: EngineClip, b: EngineClip): boolean =>
   sameTime(a.offset, b.offset) &&
   sameGain(a.gainDb, b.gainDb) &&
   sameTime(a.fadeIn, b.fadeIn) &&
-  sameTime(a.fadeOut, b.fadeOut);
+  sameTime(a.fadeOut, b.fadeOut) &&
+  sameCurve(a.fadeInCurve, b.fadeInCurve) &&
+  sameCurve(a.fadeOutCurve, b.fadeOutCurve);
 
 /** Whether two clips play the same file: if not, one is removed and the other added. */
 export const sameSource = (a: EngineClip, b: EngineClip): boolean => a.sampleHash === b.sampleHash && a.file === b.file;
@@ -139,8 +164,14 @@ export const sameSource = (a: EngineClip, b: EngineClip): boolean => a.sampleHas
 export const sameClip = (a: EngineClip, b: EngineClip): boolean =>
   a.id === b.id && sameSource(a, b) && sameValues(a, b);
 
+/** Tempos within a millionth of a beat a minute are the same tempo. */
+export const sameTimeline = (a: EngineTimeline, b: EngineTimeline): boolean =>
+  Math.abs(a.tempo - b.tempo) <= 1e-6 && a.numerator === b.numerator && a.denominator === b.denominator;
+
 /** The first way `actual` differs from `expected`, in words, or undefined if they are the same. */
 export function firstDifference(actual: EngineDocument, expected: EngineDocument): string | undefined {
+  if (!sameTimeline(actual.timeline, expected.timeline))
+    return `the timeline is ${JSON.stringify(actual.timeline)}, expected ${JSON.stringify(expected.timeline)}`;
   const actualIds = actual.tracks.map((t) => t.id).join(', ');
   const expectedIds = expected.tracks.map((t) => t.id).join(', ');
   if (actualIds !== expectedIds) return `tracks are [${actualIds}], expected [${expectedIds}]`;

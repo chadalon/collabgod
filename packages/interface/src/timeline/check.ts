@@ -34,7 +34,16 @@ export async function checkTimelineDrawing(gl: WebGL2RenderingContext): Promise<
     if (!result.applied) failures.push(`timeline check: could not build its session (${result.reason})`);
   };
   apply({ type: 'track.add', track: { id: 't', name: 'Check', position: trackPositionAt(session, 0) } });
-  const clip = { trackId: 't', length: 3840, offset: 0, gain: 0, fadeIn: 0, fadeOut: 0 };
+  const clip = {
+    trackId: 't',
+    length: 3840,
+    offset: 0,
+    gain: 0,
+    fadeIn: 0,
+    fadeOut: 0,
+    fadeInCurve: 0,
+    fadeOutCurve: 0,
+  };
   apply({ type: 'clip.add', clip: { ...clip, id: 'here', start: 0, sample: here } });
   apply({ type: 'clip.add', clip: { ...clip, id: 'gone', start: 4800, sample: gone } });
 

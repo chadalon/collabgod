@@ -137,7 +137,17 @@ describe('extreme numbers', () => {
       at: extreme,
     }),
     fc.record({ type: fc.constant('clip.gain' as const), clipId, gain: extreme }),
-    fc.record({ type: fc.constant('clip.fade' as const), clipId, fadeIn: extreme, fadeOut: extreme }),
+    fc.record(
+      {
+        type: fc.constant('clip.fade' as const),
+        clipId,
+        fadeIn: extreme,
+        fadeOut: extreme,
+        fadeInCurve: extreme,
+        fadeOutCurve: extreme,
+      },
+      { requiredKeys: ['type', 'clipId'] },
+    ),
     fc.record({ type: fc.constant('tempo.set' as const), tempo: extreme }),
     fc
       .record({
@@ -148,6 +158,8 @@ describe('extreme numbers', () => {
         gain: extreme,
         fadeIn: extreme,
         fadeOut: extreme,
+        fadeInCurve: extreme,
+        fadeOutCurve: extreme,
       })
       .map((values): Change => ({
         type: 'clip.add',

@@ -32,12 +32,12 @@ describe('audioForm', () => {
     expect(form.device).toBe('Focusrite USB (Focusrite USB Audio)');
   });
 
-  it("offers the device's own rate and size first, and shows block sizes in ms", () => {
+  it("offers the device's own rate and the app's default size first, and shows block sizes in ms", () => {
     const form = audioForm(devices());
     expect(form.sampleRates[0]).toEqual({ value: 0, label: "Device's own" });
     expect(form.sampleRates.map((r) => r.value)).toEqual([0, 44100, 48000, 88200, 96000]);
     expect(form.bufferSizes).toEqual([
-      { value: 0, label: "Device's own" },
+      { value: 0, label: 'Default (10 ms where possible)' },
       { value: 441, label: '441 samples (10.0 ms)' },
     ]);
     expect(form.sampleRate).toBe(0);

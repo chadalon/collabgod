@@ -19,6 +19,8 @@
         "gainDb": -6,
         "fadeIn": 0.01,
         "fadeOut": 0.05,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
         "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "file": "${samples}/a.wav"
       }
@@ -98,6 +100,8 @@
             "gainDb": -6,
             "fadeIn": 0.01,
             "fadeOut": 0.05,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "file": "${samples}/a.wav"
           }
@@ -118,6 +122,8 @@
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "file": "b.wav"
           }
@@ -138,6 +144,8 @@
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "file": "${samples}/b.wav"
           }
@@ -158,6 +166,8 @@
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "file": "${samples}/b.wav"
           }
@@ -178,6 +188,8 @@
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "file": "${samples}/b.wav"
           }
@@ -198,6 +210,8 @@
             "gainDb": 24.5,
             "fadeIn": 0,
             "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "file": "${samples}/b.wav"
           }
@@ -218,6 +232,52 @@
             "gainDb": 0,
             "fadeIn": 0.3,
             "fadeOut": 0.3,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
+            "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "file": "${samples}/b.wav"
+          }
+        }
+      ]
+    },
+    {
+      "what": "a fade in curve above 1",
+      "commands": [
+        {
+          "type": "clipAdd",
+          "args": {
+            "id": "c2",
+            "trackId": "t1",
+            "start": 2,
+            "length": 0.5,
+            "offset": 0,
+            "gainDb": 0,
+            "fadeIn": 0,
+            "fadeOut": 0,
+            "fadeInCurve": 1.5,
+            "fadeOutCurve": 0,
+            "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "file": "${samples}/b.wav"
+          }
+        }
+      ]
+    },
+    {
+      "what": "a fade out curve below -1",
+      "commands": [
+        {
+          "type": "clipAdd",
+          "args": {
+            "id": "c2",
+            "trackId": "t1",
+            "start": 2,
+            "length": 0.5,
+            "offset": 0,
+            "gainDb": 0,
+            "fadeIn": 0,
+            "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": -1.01,
             "sampleHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "file": "${samples}/b.wav"
           }
@@ -237,7 +297,9 @@
             "offset": 0,
             "gainDb": 0,
             "fadeIn": 0,
-            "fadeOut": 0
+            "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0
           }
         }
       ]
@@ -255,7 +317,9 @@
             "offset": 0.25,
             "gainDb": -6,
             "fadeIn": 0.01,
-            "fadeOut": 0.05
+            "fadeOut": 0.05,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0
           }
         }
       ]
@@ -267,6 +331,108 @@
           "type": "clipRemove",
           "args": {
             "id": "c9"
+          }
+        }
+      ]
+    },
+    {
+      "what": "a tempo below 20",
+      "commands": [
+        {
+          "type": "timelineSet",
+          "args": {
+            "tempo": 19.5,
+            "numerator": 4,
+            "denominator": 4
+          }
+        }
+      ]
+    },
+    {
+      "what": "a tempo above 999",
+      "commands": [
+        {
+          "type": "timelineSet",
+          "args": {
+            "tempo": 1000,
+            "numerator": 4,
+            "denominator": 4
+          }
+        }
+      ]
+    },
+    {
+      "what": "no beats in a bar",
+      "commands": [
+        {
+          "type": "timelineSet",
+          "args": {
+            "tempo": 120,
+            "numerator": 0,
+            "denominator": 4
+          }
+        }
+      ]
+    },
+    {
+      "what": "more than 32 beats in a bar",
+      "commands": [
+        {
+          "type": "timelineSet",
+          "args": {
+            "tempo": 120,
+            "numerator": 33,
+            "denominator": 4
+          }
+        }
+      ]
+    },
+    {
+      "what": "a beat that is not a 1, 2, 4, 8, 16 or 32 note",
+      "commands": [
+        {
+          "type": "timelineSet",
+          "args": {
+            "tempo": 120,
+            "numerator": 4,
+            "denominator": 6
+          }
+        }
+      ]
+    },
+    {
+      "what": "a seek before 0",
+      "commands": [
+        {
+          "type": "transportSeek",
+          "args": {
+            "position": -0.5
+          }
+        }
+      ]
+    },
+    {
+      "what": "a loop that ends where it starts",
+      "commands": [
+        {
+          "type": "transportLoop",
+          "args": {
+            "looping": true,
+            "start": 2,
+            "end": 2
+          }
+        }
+      ]
+    },
+    {
+      "what": "a loop that starts before 0",
+      "commands": [
+        {
+          "type": "transportLoop",
+          "args": {
+            "looping": false,
+            "start": -1,
+            "end": 2
           }
         }
       ]
@@ -286,11 +452,18 @@
             "gainDb": -6,
             "fadeIn": 0.01,
             "fadeOut": 0.05,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "file": "${samples}/a.wav"
           }
         ]
       }
-    ]
+    ],
+    "timeline": {
+      "tempo": 120,
+      "numerator": 4,
+      "denominator": 4
+    }
   }
 }

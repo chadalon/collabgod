@@ -10,13 +10,14 @@
 //   - The grid, the ruler, the track headers, the playhead and their labels are rebuilt
 //     every frame by `layoutFrame`, in CSS pixels. They are a few hundred rectangles.
 
-import { effectiveFades, type SessionView, type TimeSignature, type TrackId } from '@collabgod/session';
+import { effectiveFades, fadeExponent, type SessionView, type TimeSignature, type TrackId } from '@collabgod/session';
 import { type Camera, rowToY, tickToX, xToTick } from './camera';
 import { gridLines, gridStep, rulerLabels } from './grid';
 import type { AtlasRect } from './labels';
 import { colours, type FontName, metrics, type Rgba, trackColour } from './palette';
 import type { PeakState } from './peakCache';
 import { type PeakPyramid, secondsPerPeak } from './peaks';
+import { LOOP_BAND_HEIGHT } from './ruler';
 
 /** A growable list of fixed-size records of floats, uploaded to the GPU as one buffer. */
 export class FloatList {
@@ -55,8 +56,8 @@ export class FloatList {
 export const RECT_FLOATS = 8;
 /** anchor (4), place in the label texture (4), straight RGBA (4). See `labelProgram`. */
 export const LABEL_FLOATS = 12;
-/** place (4), look (4), peaks (4), shape (4). See `clipProgram`. */
-export const CLIP_FLOATS = 16;
+/** place (4), look (4), peaks (4), shape (4), curve (4). See `clipProgram`. */
+export const CLIP_FLOATS = 20;
 
 /** What a clip's peaks are, as the clip shader reads `a_look.a`. */
 export const ClipState = { loading: 0, ready: 1, missing: 2, unavailable: 3 } as const;
@@ -171,6 +172,10 @@ export function layoutClips(view: SessionView, deps: ClipLayoutDeps, into?: Clip
         fades.fadeIn,
         fades.fadeOut,
         1,
+        fadeExponent(clip.fadeInCurve),
+        fadeExponent(clip.fadeOutCurve),
+        0,
+        0,
       ]);
       endTick = Math.max(endTick, clip.start + clip.length);
 
@@ -194,6 +199,8 @@ export interface FrameInput {
   readonly timeSignature: TimeSignature;
   readonly tracks: readonly { readonly name: string }[];
   readonly playheadTick: number;
+  /** The loop range, drawn along the bottom of the ruler: bright while it loops, dim while not. */
+  readonly loop?: { readonly start: number; readonly end: number; readonly on: boolean } | undefined;
   /** A short line in the corner above the track headers. */
   readonly status: string;
   /** Rectangles over the clips, under the playhead, in CSS pixels inside the arrangement: the selection (#32). */
@@ -295,20 +302,38 @@ export function layoutFrame(
   const playheadOnScreen = playheadX >= area.x - 1 && playheadX <= area.x + area.width + 1;
   if (playheadOnScreen) rect(over, playheadX - px, area.y, Math.max(2 * px, 1.5), area.height, colours.playhead);
 
-  // The ruler.
+  // The ruler, with the loop band along its bottom (#30, `ruler.ts`).
+  const band = area.y - LOOP_BAND_HEIGHT;
   rect(chrome, area.x, 0, area.width, area.y, colours.ruler);
+  rect(chrome, area.x, band, area.width, LOOP_BAND_HEIGHT, colours.loopBand);
+  rect(chrome, area.x, band, area.width, px, colours.rulerLine);
   rect(chrome, area.x, area.y - px, area.width, px, colours.rulerLine);
   for (const line of gridLines(ts, fromTick, toTick, step)) {
     if (line.weight === 'sub') continue;
     const x = snap(area.x + tickToX(camera, line.tick));
     const tall = line.weight === 'bar' ? 10 : 5;
-    rect(chrome, x, area.y - tall, px, tall, line.weight === 'bar' ? colours.rulerText : colours.rulerLine);
+    rect(chrome, x, band - tall, px, tall, line.weight === 'bar' ? colours.rulerText : colours.rulerLine);
   }
   for (const l of rulerLabels(ts, fromTick, toTick, camera.ticksPerPx)) {
     const x = area.x + tickToX(camera, l.tick) + 4;
     text(l.text, 'ruler', x, 5, area.x + area.width, l.weight === 'bar' ? colours.rulerText : colours.rulerTextDim);
   }
-  if (playheadOnScreen) rect(chrome, playheadX - 4, area.y - 9, 9, 9, colours.playhead);
+  const loop = input.loop;
+  if (loop !== undefined && loop.end > loop.start) {
+    const startX = snap(area.x + tickToX(camera, loop.start));
+    const endX = snap(area.x + tickToX(camera, loop.end));
+    const left = Math.max(area.x, startX);
+    const right = Math.min(area.x + area.width, endX);
+    const fill = loop.on ? colours.loop : colours.loopOff;
+    if (right > left) rect(chrome, left, band + 1, right - left, LOOP_BAND_HEIGHT - 2, fill);
+    // Its ends, which a drag takes hold of.
+    const handle = loop.on ? colours.loopHandle : colours.loopHandleOff;
+    for (const x of [startX, endX - 2]) {
+      if (x + 2 > area.x && x < area.x + area.width) rect(chrome, x, band, 2, LOOP_BAND_HEIGHT, handle);
+    }
+  }
+  if (playheadOnScreen) rect(chrome, playheadX - 4, band - 9, 9, 9, colours.playhead);
+  if (playheadOnScreen) rect(chrome, playheadX - px, band, Math.max(2 * px, 1.5), LOOP_BAND_HEIGHT, colours.playhead);
 
   // The track headers.
   rect(chrome, 0, area.y, area.x, area.height, colours.header);
