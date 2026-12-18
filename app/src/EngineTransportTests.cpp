@@ -1095,6 +1095,108 @@ namespace collabgod
             f.transport->setLoop (false, loopStart, loopEnd);
         }
 
+        /** An edit just before the loop goes round leaves no gap at the start of the next pass
+            (#224). Its hand-over came after the loop had gone back, and the clip as it is had
+            been made to start where the old one handed over, which the next pass had not reached:
+            20 to 50 ms of silence at the start of each pass inside the clip. Through the bridge,
+            as the page sends it: the clip's gain nudged once a pass, a block before the loop's end. */
+        void testEditBeforeLoopEnd (Results& r, double loopStart, double loopEnd)
+        {
+            say ("An edit just before the loop's end, looping from " + juce::String (loopStart, 1) + " to "
+                 + juce::String (loopEnd, 1) + " s, leaves no gap on the next pass");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+            const auto tone = writeTone (temp.folder.getChildFile ("tone.wav"), 220.0, 2.0);
+            f.addClip ("t1", "c1", 1.0, 2.0, tone);
+            const auto clipSet = [] (double gainDb)
+            {
+                auto* a = new juce::DynamicObject();
+                a->setProperty ("id", "c1");
+                a->setProperty ("trackId", "t1");
+                a->setProperty ("start", 1.0);
+                a->setProperty ("length", 2.0);
+                a->setProperty ("offset", 0.0);
+                a->setProperty ("gainDb", gainDb);
+                a->setProperty ("fadeIn", 0.0);
+                a->setProperty ("fadeOut", 0.0);
+                a->setProperty ("fadeInCurve", 0.0);
+                a->setProperty ("fadeOutCurve", 0.0);
+                return command ("clipSet", a);
+            };
+            f.transport->setLoop (true, loopStart, loopEnd);
+            f.transport->seek (loopStart);
+            r.expect (f.start(), "it plays");
+            auto* d = f.device();
+            if (d == nullptr)
+                return;
+
+            const auto passes = 6;
+            const auto blocks = static_cast<int> ((passes + 1) * (loopEnd - loopStart) / blockSeconds);
+            d->startRecording (blocks * block);
+            std::vector<double> positions;
+            int edits = 0, firstEdit = -1;
+            auto editedThisPass = false;
+            for (int b = 0; b < blocks; ++b)
+            {
+                const auto at = f.transport->state().position;
+                // The last block of the pass: the next one goes round.
+                if (at < loopEnd && at + 1.5 * blockSeconds > loopEnd && ! editedThisPass)
+                {
+                    f.batch ({ clipSet (edits % 2 == 0 ? -1.0 : 0.0) });
+                    ++edits;
+                    if (firstEdit < 0)
+                        firstEdit = b;
+                    editedThisPass = true;
+                }
+                else if (at < loopEnd - 0.5)
+                    editedThisPass = false;
+                f.render (1);
+                positions.push_back (f.transport->state().position);
+            }
+            const auto heard = d->getRecording();
+            const auto s = f.transport->state();
+
+            // Every 10 ms block after the first edit with the playhead inside the clip has the
+            // tone in it: 0.25, 1 dB down at the most, through the master's headroom, and at least
+            // half of that. The block that goes round has the end of one pass and the start of the
+            // next in it, so it never counts as silent when either sounds.
+            const auto least = 0.5f * 0.25f * juce::Decibels::decibelsToGain (-1.0f)
+                               * juce::Decibels::decibelsToGain (EngineProjection::headroomDb);
+            int expected = 0, silentBlocks = 0, firstSilent = -1, run = 0, longestRun = 0;
+            for (std::size_t b = static_cast<std::size_t> (std::max (0, firstEdit)); b < positions.size(); ++b)
+            {
+                const auto at = positions[b];
+                if (at < std::max (1.0, loopStart) + blockSeconds || at > std::min (3.0, loopEnd))
+                    continue;
+                ++expected;
+                if (peakOf (heard, static_cast<int> (b) * block, block) < least)
+                {
+                    ++silentBlocks;
+                    if (firstSilent < 0)
+                        firstSilent = static_cast<int> (b);
+                    longestRun = std::max (longestRun, ++run);
+                }
+                else
+                    run = 0;
+            }
+            say ("  " + juce::String (edits) + " edits; " + juce::String (silentBlocks) + " of "
+                 + juce::String (expected) + " blocks inside the clip silent, at most " + juce::String (longestRun)
+                 + " in a row"
+                 + (firstSilent >= 0
+                        ? ", the first at " + juce::String (positions[static_cast<std::size_t> (firstSilent)], 3) + " s"
+                        : "")
+                 + "; playing " + (s.playing ? "yes" : "no"));
+            r.expect (s.playing && edits >= passes - 1, "it plays on, edited once a pass");
+            // The gap was two to five silent blocks at the start of every pass. A lone silent block
+            // is allowed for a graph swap or Tracktion muting one (docs/realtime.md).
+            r.expect (expected > 100 && silentBlocks <= 1,
+                      "no gap at the start of a pass: " + juce::String (silentBlocks) + " of " + juce::String (expected)
+                          + " blocks inside the clip silent, at most " + juce::String (longestRun) + " in a row");
+            f.transport->setLoop (false, loopStart, loopEnd);
+        }
+
         void testThroughTheBridge (Results& r)
         {
             say ("The commands through the bridge, and the frame");
@@ -1184,6 +1286,8 @@ namespace collabgod
         testFadeCurveWiggledInLoop (r, 0.0, 2.0);
         testFadeCurveWiggledInLoop (r, 0.5, 2.5);
         testFadeCurveWiggledInLoop (r, 1.0, 3.0);
+        testEditBeforeLoopEnd (r, 1.5, 2.5);
+        testEditBeforeLoopEnd (r, 1.0, 3.0);
         say (juce::String (r.passed) + " passed, " + juce::String (r.failed) + " failed");
         return r.failed == 0 ? 0 : 1;
     }

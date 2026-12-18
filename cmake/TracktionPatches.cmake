@@ -245,7 +245,8 @@ collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
 #    clips and Tracktion's other fades are unchanged. The node allocates nothing and takes no
 #    lock: std::pow on each sample of a fade, for each channel. --projection-test renders each
 #    extreme of each fade and fails without it.
-#    Upstream: to be reported (#182).
+#    Upstream: a feature, not a bug: to be asked for, tracked on #182
+#    (https://github.com/chadalon/collabgod/issues/182#issuecomment-7755720106).
 collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.h"
 "                   AudioFadeCurve::Type fadeInType, AudioFadeCurve::Type fadeOutType,
                    bool clearSamplesOutsideFade);"
@@ -351,3 +352,166 @@ collabgod_patch_source("${_te}/playback/graph/tracktion_EditNodeBuilder.cpp"
                                         static_cast<double> (clip.state.getProperty (juce::Identifier (\"collabgodFadeInPower\"), 1.0)),
                                         static_cast<double> (clip.state.getProperty (juce::Identifier (\"collabgodFadeOutPower\"), 1.0)));"
     "fade curves: a clip's powers (#198)")
+
+# 5. An edit's hand-over from a clip as it was to the clip as it is, in the device's own time (#224).
+#
+#    When a sounding clip is edited, EngineProjection keeps the clip as it was and adds the clip
+#    as it is, whole, and the two cross over a little ahead of the playhead. The crossing used
+#    to be made of each clip's own fades, cut to fit, which can't keep a fade's curve through
+#    the crossing, so an edit inside a fade waited for the fade to end; and it was placed on the
+#    timeline, which a loop plays again. Now a clip's state may hold a hand-over range of the
+#    device's reference samples, which only go forward: collabgodEnterFrom and collabgodEnterTo,
+#    over which the clip rises from silence to its full level, and collabgodLeaveFrom and
+#    collabgodLeaveTo, over which it falls to silence and stays there. The patch gives them to
+#    the clip's FadeInOutNode, made for a clip that has either even if it has no fade, which
+#    multiplies each sample by a straight line between them, on top of the clip's own fades.
+#    Since both clips keep their own fades whole, the two add up to the clip as it was turned
+#    into the clip as it is over the crossing, inside a fade or not, wherever the playhead is
+#    and however often a loop goes round. The node allocates nothing and takes no lock.
+#    --projection-test fails without it, with a cut at every edit made while a clip plays.
+#    Upstream: a feature, not a bug: to be asked for, tracked on #182
+#    (https://github.com/chadalon/collabgod/issues/182#issuecomment-7755720106).
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.h"
+"    void setDynamicOffsetTime (TimeDuration) override;"
+"    void setDynamicOffsetTime (TimeDuration) override;
+
+    // CollabGod patch (cmake/TracktionPatches.cmake): an edit's hand-over, in reference samples;
+    // an empty range is none. Rises from silence over `enter`, falls to silence over `leave`.
+    void setHandover (juce::Range<int64_t> enter, juce::Range<int64_t> leave);"
+    "hand-over: the node's ranges (#224)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.h"
+"    bool clearExtraSamples = true;
+    TimeDuration dynamicOffset;"
+"    bool clearExtraSamples = true;
+    // CollabGod patch (cmake/TracktionPatches.cmake): an edit's hand-over, in reference samples.
+    juce::Range<int64_t> enterRange, leaveRange;
+    TimeDuration dynamicOffset;"
+    "hand-over: the node's ranges (#224)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
+"            if (endSamp < numSamples)
+                audio.fromFrame ((choc::buffer::FrameCount) endSamp).clear();
+        }
+    }
+}"
+"            if (endSamp < numSamples)
+                audio.fromFrame ((choc::buffer::FrameCount) endSamp).clear();
+        }
+    }
+
+    // CollabGod patch (cmake/TracktionPatches.cmake): an edit's hand-over (#224). The gain at a
+    // reference sample: a straight line up over `enter`, down over `leave`, 1 outside both.
+    inline double handoverGain (double reference, juce::Range<int64_t> enter, juce::Range<int64_t> leave)
+    {
+        double gain = 1.0;
+        if (! enter.isEmpty())
+            gain *= juce::jlimit (0.0, 1.0, (reference - (double) enter.getStart()) / (double) enter.getLength());
+        if (! leave.isEmpty())
+            gain *= juce::jlimit (0.0, 1.0, ((double) leave.getEnd() - reference) / (double) leave.getLength());
+        return gain;
+    }
+
+    // Whether a block over these reference samples is anything but its own level.
+    inline bool handoverNeeded (juce::Range<int64_t> block, juce::Range<int64_t> enter, juce::Range<int64_t> leave)
+    {
+        return (! enter.isEmpty() && block.getStart() < enter.getEnd())
+            || (! leave.isEmpty() && block.getEnd() > leave.getStart());
+    }
+
+    // Multiplies the block by the hand-over's gain, sample by sample. Allocates nothing.
+    inline void applyHandover (choc::buffer::ChannelArrayView<float> audio, juce::Range<int64_t> block,
+                               juce::Range<int64_t> enter, juce::Range<int64_t> leave)
+    {
+        const auto numFrames = (int) audio.getNumFrames();
+        if (numFrames == 0)
+            return;
+
+        // Silent all through: before it enters, or after it has left.
+        if ((! enter.isEmpty() && block.getEnd() <= enter.getStart())
+            || (! leave.isEmpty() && block.getStart() >= leave.getEnd()))
+        {
+            audio.clear();
+            return;
+        }
+
+        auto buffer = tracktion::graph::toAudioBuffer (audio);
+        auto channels = buffer.getArrayOfWritePointers();
+        const auto perFrame = (double) block.getLength() / numFrames;
+
+        for (int i = 0; i < numFrames; ++i)
+        {
+            const auto gain = (float) handoverGain ((double) block.getStart() + perFrame * i, enter, leave);
+            for (int channel = 0; channel < buffer.getNumChannels(); ++channel)
+                channels[channel][i] *= gain;
+        }
+    }
+}"
+    "hand-over: apply it (#224)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
+"void FadeInOutNode::setDynamicOffsetTime (TimeDuration newOffset)
+{
+    dynamicOffset = newOffset;
+}"
+"void FadeInOutNode::setDynamicOffsetTime (TimeDuration newOffset)
+{
+    dynamicOffset = newOffset;
+}
+
+// CollabGod patch (cmake/TracktionPatches.cmake): an edit's hand-over (#224).
+void FadeInOutNode::setHandover (juce::Range<int64_t> enter, juce::Range<int64_t> leave)
+{
+    enterRange = enter;
+    leaveRange = leave;
+}"
+    "hand-over: set it (#224)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
+"    if (! renderingNeeded (editTimeRange))
+    {"
+"    // CollabGod patch (cmake/TracktionPatches.cmake): an edit's hand-over needs the block too (#224).
+    const bool handover = getPlayHead().isPlaying() && ! editTimeRange.isEmpty()
+                       && fade_utils::handoverNeeded (getReferenceSampleRange(), enterRange, leaveRange);
+
+    if (! renderingNeeded (editTimeRange) && ! handover)
+    {"
+    "hand-over: process the block (#224)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
+"                                clearExtraSamples, fadeInPower, fadeOutPower);
+}"
+"                                clearExtraSamples, fadeInPower, fadeOutPower);
+
+    // CollabGod patch (cmake/TracktionPatches.cmake): an edit's hand-over (#224).
+    if (handover)
+        fade_utils::applyHandover (destAudioBlock, getReferenceSampleRange(), enterRange, leaveRange);
+}"
+    "hand-over: apply it (#224)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_EditNodeBuilder.cpp"
+"    auto fIn = clip.getFadeIn();
+    auto fOut = clip.getFadeOut();
+
+    if (fIn > 0_td || fOut > 0_td)
+    {"
+"    auto fIn = clip.getFadeIn();
+    auto fOut = clip.getFadeOut();
+
+    // CollabGod patch (cmake/TracktionPatches.cmake): an edit's hand-over, if the clip has one (#224).
+    const auto collabgodRange = [&clip] (const char* from, const char* to)
+    {
+        const auto start = clip.state.getProperty (juce::Identifier (from));
+        const auto end = clip.state.getProperty (juce::Identifier (to));
+        if (start.isVoid() || end.isVoid())
+            return juce::Range<int64_t>();
+        return juce::Range<int64_t> ((int64_t) (juce::int64) start, (int64_t) (juce::int64) end);
+    };
+    const auto collabgodEnter = collabgodRange (\"collabgodEnterFrom\", \"collabgodEnterTo\");
+    const auto collabgodLeave = collabgodRange (\"collabgodLeaveFrom\", \"collabgodLeaveTo\");
+
+    if (fIn > 0_td || fOut > 0_td || ! collabgodEnter.isEmpty() || ! collabgodLeave.isEmpty())
+    {"
+    "hand-over: a clip's ranges (#224)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_EditNodeBuilder.cpp"
+"                                        static_cast<double> (clip.state.getProperty (juce::Identifier (\"collabgodFadeOutPower\"), 1.0)));
+    }"
+"                                        static_cast<double> (clip.state.getProperty (juce::Identifier (\"collabgodFadeOutPower\"), 1.0)));
+        // CollabGod patch (cmake/TracktionPatches.cmake): an edit's hand-over (#224).
+        static_cast<FadeInOutNode&> (*node).setHandover (collabgodEnter, collabgodLeave);
+    }"
+    "hand-over: a clip's ranges (#224)")

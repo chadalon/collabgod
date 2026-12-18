@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-09 (accepted 2026-12-13)
 - **Deciders:** Chad
-- **To be amended by:** #224: an edit inside a playing fade will be heard straight away (see "Edits while playing").
+- **Amended by:** #224: an edit inside a playing fade is heard straight away (see "Edits while playing").
 
 ## Context
 
@@ -19,9 +19,9 @@ Whichever it is must keep working with the fades the projection adds when a soun
 
 **The engine.** A patch to Tracktion's `FadeInOutNode` (`cmake/TracktionPatches.cmake`, patch 4, to be reported upstream with #182) gives the node a power for each fade, raises the fade's position to it for each sample, and leaves Tracktion's own shapes as they were when the power is 1. `createFadeNodeForClip` reads each clip's powers from two properties of its state, `collabgodFadeInPower` and `collabgodFadeOutPower`, which `EngineProjection` writes. On the audio thread the patch is `std::pow` on each sample of a fade, for each channel: no allocation, no lock, no wait.
 
-**Edits while playing.** The edit's own 10 ms fades stay straight lines, so the two copies still sum to a constant level through the crossfade. A clip entering inside its own fade out keeps that fade's curve: any part of `t^k` is the same curve scaled (`(a·b)^k = a^k · b^k`), so it is turned down to `t^k` where it enters and fades out along the same curve, exactly. One entering inside its own fade in fades in over what is left of that along the same curve, from silence, as a straight fade did before.
+**Edits while playing.** An edit made while the playhead is inside a clip's own fade is heard straight away (#224, Chad's choice on #198's pull request, as DAWs do). From the look-ahead on, the clip as it was fades out over 10 ms and the clip as it is, whole, fades in over the same 10 ms, each keeping its own fades and curves, so the sound moves in a straight line from the old curve's level to the new one's and carries on along the new curve. The 10 ms lines are a second patch to the same node (`cmake/TracktionPatches.cmake`, patch 5), in the device's reference samples, multiplied onto the curve; `docs/realtime.md`, "Fades on edits", has the rest. On the cloud machine the new curve plays from about 40 ms after the edit reaches the engine: the look-ahead, which is longer where graph rebuilds are slower.
 
-So an edit made while the playhead is inside a clip's own fade is heard only once that fade is over: the end of the fade in, or the end of the clip (or of the loop, if the loop ends inside the clip) for a fade out. That is #29's rule, kept here for every edit, gain as well as curve. With a fade out as long as the clip, a curve dragged while it plays isn't heard until the next pass. Chad chose to change that (#224, from #198's pull request): the edit will be heard within about 25 ms, through a short crossfade from the old version to the new one, as DAWs do. #224 amends this record and ADR-0023 when it lands.
+Until #224, the crossing was made of each copy's own fades, cut to fit. Tracktion's fades always start from silence and end at full level, so an edit inside a clip's fade in waited for the fade in to end, and one inside its fade out for the clip's end (or the loop's): a curve dragged in a fade out as long as the clip wasn't heard until the next pass. This record kept that rule when it was accepted; #224 changed it.
 
 ## Alternatives considered
 
@@ -31,7 +31,7 @@ So an edit made while the playhead is inside a clip's own fade is heard only onc
 
 ## Consequences
 
-- At rest, what is drawn is what plays, sample by sample: `--projection-test` renders a clip with each extreme of each fade through Tracktion and finds the level within 0.002 of the curve at every point it checks (under 0.000001 at the time of writing). While an edit crosses over, it doesn't: for those 10 ms the engine plays its own straight fades over the curve, and a clip entering inside its own fade in starts from silence, below the level the curve shows there ("Edits while playing").
+- At rest, what is drawn is what plays, sample by sample: `--projection-test` renders a clip with each extreme of each fade through Tracktion and finds the level within 0.002 of the curve at every point it checks (under 0.000001 at the time of writing). While an edit crosses over, it doesn't: for those 10 ms the level moves in a straight line from the old values' to the new ones' ("Edits while playing").
 - Another Tracktion patch to carry, report upstream and check when the pin moves. Configure warns when a patch stops matching, and `--projection-test` fails if this one stops working: without it every fade plays straight.
 - A clip's fade powers live in Tracktion's clip state under our own property names, which Tracktion does not know, so changing one does not rebuild the graph by itself: `EngineProjection` asks for the rebuild.
 - `app_realtime` plays clips with fades curved both ways and straight in turn through its storm of edits, so the rule check covers the patch.
