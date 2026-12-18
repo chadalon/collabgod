@@ -13,6 +13,7 @@
 #include "EngineProjection.h"
 #include "EngineTransport.h"
 #include "Log.h"
+#include "RealtimeCheck.h"
 #include "SimulatedAudio.h"
 
 // Tracktion's own nodes, to run a clip's fade node on its own (testStopInsideAFadeNode), in the
@@ -28,6 +29,7 @@
 #include <iostream>
 #include <limits>
 #include <thread>
+#include <unordered_map>
 
 namespace te = tracktion;
 
@@ -35,6 +37,8 @@ namespace collabgod
 {
     namespace
     {
+        namespace rt = realtime;
+
         struct Results
         {
             int passed = 0;
@@ -102,7 +106,8 @@ namespace collabgod
 
         /** A stereo 24-bit file of `seconds` made of `sample (index)`, in the given format. */
         juce::File writeAudio (const juce::File& file, double seconds, const std::function<float (int)>& sample,
-                               juce::AudioFormat& format, int bits = 24)
+                               juce::AudioFormat& format, int bits = 24,
+                               const std::unordered_map<juce::String, juce::String>& metadata = {})
         {
             const auto n = static_cast<int> (seconds * sampleRate);
             juce::AudioBuffer<float> buffer (2, n);
@@ -119,7 +124,8 @@ namespace collabgod
                                                                  .withSampleRate (sampleRate)
                                                                  .withNumChannels (2)
                                                                  .withBitsPerSample (bits)
-                                                                 .withQualityOptionIndex (5));
+                                                                 .withQualityOptionIndex (5)
+                                                                 .withMetadataValues (metadata));
             if (writer != nullptr)
                 writer->writeFromAudioSampleBuffer (buffer, 0, n);
             return file;
@@ -2172,6 +2178,385 @@ namespace collabgod
         }
 
         //==============================================================================
+        /** Noise from a fixed seed: every sample unlike its neighbours, so a recording lines up
+            with it in one place only, and a stretch of it skipped, repeated or played against a
+            copy of itself a little out of line is a large difference, where a sine hides it
+            (#227). */
+        std::vector<float> noise (double seconds, float level)
+        {
+            juce::Random random (227);
+            std::vector<float> samples (static_cast<std::size_t> (seconds * sampleRate));
+            for (auto& s : samples)
+                s = level * (2.0f * random.nextFloat() - 1.0f);
+            return samples;
+        }
+
+        /** Where a recording starts in `source`, in samples, near `roughly`: the place the first
+            `length` samples recorded fit it best, and how well, the largest difference. */
+        std::pair<int, float> lineUp (const juce::AudioBuffer<float>& heard, const std::vector<float>& source,
+                                      float gain, int roughly, int length)
+        {
+            int best = roughly;
+            auto fit = std::numeric_limits<float>::max();
+            for (auto k = roughly - 3 * block; k <= roughly + 3 * block; ++k)
+            {
+                if (k < 0 || k + length > static_cast<int> (source.size()))
+                    continue;
+                auto worst = 0.0f;
+                for (int i = 0; i < length && worst < fit; ++i)
+                    worst = std::max (
+                        worst, std::abs (heard.getSample (0, i)
+                                         - gain * source[static_cast<std::size_t> (k) + static_cast<std::size_t> (i)]));
+                if (worst < fit)
+                {
+                    fit = worst;
+                    best = k;
+                }
+            }
+            return { best, fit };
+        }
+
+        /** ACID tags as a loop from a sample pack has them (#227): 17 beats, so 127.5 BPM for the
+            8 seconds the tests write, which Tracktion would stretch to the edit's 120; and D as the
+            root note, which it would shift to its default key, C. (ACID keeps whole beats only.) */
+        std::unordered_map<juce::String, juce::String> taggedLoop()
+        {
+            return { { juce::WavAudioFormat::acidRootSet, "1" },     { juce::WavAudioFormat::acidRootNote, "62" },
+                     { juce::WavAudioFormat::acidBeats, "17" },      { juce::WavAudioFormat::acidNumerator, "4" },
+                     { juce::WavAudioFormat::acidDenominator, "4" }, { juce::WavAudioFormat::acidOneShot, "0" } };
+        }
+
+        /** That every clip the projection made plays its file as it is: Tracktion neither
+            stretches it to the tempo nor shifts it to a key, whatever the file's ACID tags say (#227). */
+        void expectPlainClip (Results& r, const Fixture& f, const juce::String& name)
+        {
+            for (auto* t : te::getAudioTracks (f.host->getEdit()))
+                for (auto* c : t->getClips())
+                    if (auto* w = dynamic_cast<te::WaveAudioClip*> (c))
+                        r.expect (! w->getAutoTempo() && ! w->getAutoPitch()
+                                      && w->getActualTimeStretchMode() == te::TimeStretcher::disabled,
+                                  name + ": the clip plays the file as it is (auto tempo "
+                                      + juce::String (static_cast<int> (w->getAutoTempo())) + ", auto pitch "
+                                      + juce::String (static_cast<int> (w->getAutoPitch())) + ", stretch mode "
+                                      + juce::String (static_cast<int> (w->getActualTimeStretchMode())) + ")");
+        }
+
+        /**
+            A clip of real material, not a tone, dragged while it plays: its gain, a fade's
+            length, or a fade's curve, an edit every frame for two seconds, with the playhead
+            nowhere near the fade, in a loop and not (#227, Chad on Windows: a stutter for as
+            long as the drag lasted). Each edit to a sounding clip crosses from a copy of it as
+            it was to a copy as it is; if the two are not sample for sample the same stretch of
+            the file, the noise here comes out different. Where the edit changes nothing heard,
+            what plays must be the file exactly; where it changes the gain, every sample must be
+            the file's at a gain between the drag's lowest and highest. A file with ACID tags, as
+            loops from sample packs have, is played as it is too: Tracktion stretched it to the tempo,
+            and did not play the loop point right even without a drag.
+        */
+        void testDragsOnRealMaterial (Results& r, const juce::String& kind,
+                                      const std::unordered_map<juce::String, juce::String>& metadata)
+        {
+            say ("A clip of real material, " + kind
+                 + ", dragged while it plays: nothing but the change is heard (#227)");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            constexpr double seconds = 8.0;
+            const auto source = noise (seconds, 0.5f);
+            juce::WavAudioFormat wav;
+            const auto file = writeAudio (
+                temp.folder.getChildFile ("noise.wav"), seconds,
+                [&source] (int i) { return source[static_cast<std::size_t> (i)]; }, wav, 16, metadata);
+            const auto hash = juce::String::repeatedString ("a", 64);
+            const auto master = juce::Decibels::decibelsToGain (EngineProjection::headroomDb);
+
+            const auto values = [] (double gainDb, double fadeIn, double inCurve)
+            {
+                return R"("id":"c","trackId":"t1","start":0,"length":8,"offset":0,"gainDb":)" + juce::String (gainDb)
+                       + R"(,"fadeIn":)" + juce::String (fadeIn) + R"(,"fadeOut":1,"fadeInCurve":)"
+                       + juce::String (inCurve) + R"(,"fadeOutCurve":0)";
+            };
+
+            struct Case
+            {
+                juce::String name;
+                bool looping;
+                /** The clip's values at the drag's edit i: gain in dB, fade in, fade in's curve. */
+                std::function<juce::String (int)> edit;
+                /** The lowest and highest gain the drag passes through. */
+                double lowestDb = 0.0, highestDb = 0.0;
+            };
+            const auto wiggle = [] (int i) { return std::sin (i * 0.3); };
+            const std::vector<Case> cases {
+                { "the fade in's curve, the playhead past it", false,
+                  [&] (int i) { return values (0, 1, 0.8 * wiggle (i)); } },
+                { "the fade in's length, the playhead past it", false,
+                  [&] (int i) { return values (0, 1.0 + 0.5 * wiggle (i), 0); } },
+                { "the gain", false, [&] (int i) { return values (3.0 * wiggle (i), 1, 0); }, -3.0, 3.0 },
+                { "the fade in's curve, the playhead past it, looping", true,
+                  [&] (int i) { return values (0, 1, 0.8 * wiggle (i)); } },
+                { "the gain, looping", true, [&] (int i) { return values (3.0 * wiggle (i), 1, 0); }, -3.0, 3.0 },
+            };
+
+            constexpr double from = 3.0, loopStart = 2.5, loopEnd = 4.0;
+            constexpr int edits = 100, blocks = 260;
+            auto& transport = f.host->getEdit().getTransport();
+            for (const auto& c : cases)
+            {
+                f.stop();
+                transport.looping = false;
+                f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}}])"));
+                f.projection->finishFades();
+                f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+                f.batch (commands (R"([{"type":"clipAdd","args":{)" + values (0, 1, 0) + R"(,"sampleHash":")" + hash
+                                   + R"(","file":)" + fileJson (file) + "}}]"));
+                expectPlainClip (r, f, c.name);
+                transport.setLoopRange (
+                    { te::TimePosition::fromSeconds (loopStart), te::TimePosition::fromSeconds (loopEnd) });
+                transport.looping = c.looping;
+                if (! f.start (from))
+                    continue;
+                f.play (4); // past the first reads of the file
+
+                auto* d = f.device();
+                const auto roughly = static_cast<int> (std::llround ((playhead (f) + block / sampleRate) * sampleRate));
+                d->startRecording (blocks * block);
+                f.render (1);
+                for (int i = 0; i < edits; ++i)
+                {
+                    f.batch (commands (R"([{"type":"clipSet","args":{)" + c.edit (i) + "}}]"));
+                    f.play (2);
+                }
+                f.play (blocks - 1 - 2 * edits);
+                const auto heard = d->getRecording();
+                const auto stopped = f.stoppedSinceStart || ! transport.isPlaying();
+                transport.looping = false;
+                f.stop();
+                if (stopped)
+                {
+                    say ("  (the transport stopped by itself during a case, #101: skipped)");
+                    continue;
+                }
+
+                // Lined up on the file before the first edit can be heard: a block and the shortest look-ahead.
+                // Plain variables, not a structured binding: sourceAt below captures `start`.
+                const auto lined = lineUp (heard, source, master, roughly, block + 1000);
+                const int start = lined.first;
+                const float fit = lined.second;
+                if (! r.expect (fit < 0.002f, c.name + ": before the drag it plays the file (within "
+                                                  + juce::String (fit, 4) + " at best)"))
+                    continue;
+
+                // The file's sample heard at recording sample i, round the loop if it loops.
+                const auto loopFrom = static_cast<int> (loopStart * sampleRate);
+                const auto loopTo = static_cast<int> (loopEnd * sampleRate);
+                const auto sourceAt = [&] (int i)
+                {
+                    auto at = start + i;
+                    while (c.looping && at >= loopTo)
+                        at -= loopTo - loopFrom;
+                    return source[static_cast<std::size_t> (at)] * master;
+                };
+                const auto lowest = static_cast<float> (juce::Decibels::decibelsToGain (c.lowestDb));
+                const auto highest = static_cast<float> (juce::Decibels::decibelsToGain (c.highestDb));
+                int wrong = 0, firstWrong = -1;
+                auto worst = 0.0f;
+                for (int i = 0; i < heard.getNumSamples(); ++i)
+                {
+                    const auto x = sourceAt (i);
+                    for (int ch = 0; ch < 2; ++ch)
+                    {
+                        const auto y = heard.getSample (ch, i);
+                        // How far outside the gains the drag passes through: 0 if inside.
+                        const auto lo = std::min (lowest * x, highest * x), hi = std::max (lowest * x, highest * x);
+                        const auto off = y < lo ? lo - y : (y > hi ? y - hi : 0.0f);
+                        worst = std::max (worst, off);
+                        if (off > 0.002f)
+                        {
+                            ++wrong;
+                            if (firstWrong < 0)
+                                firstWrong = i;
+                        }
+                    }
+                }
+                say ("  " + c.name + ": largest difference from the file " + juce::String (worst, 5) + ", "
+                     + juce::String (wrong) + " samples off"
+                     + (firstWrong >= 0 ? ", the first " + juce::String (1000.0 * firstWrong / sampleRate, 1) + " ms in"
+                                        : juce::String()));
+                r.expect (wrong == 0,
+                          c.name + ": every sample is the file's, at a gain the drag passed through; "
+                              + juce::String (wrong) + " were not, by up to " + juce::String (worst, 4)
+                              + (firstWrong >= 0 ? ", the first " + juce::String (1000.0 * firstWrong / sampleRate, 1)
+                                                       + " ms into the recording"
+                                                 : juce::String()));
+            }
+        }
+
+        /**
+            As testDragsOnRealMaterial, with the audio thread running on its own in real time, as a
+            driver's does, so that graphs are rebuilt while it plays and swapped in at whichever
+            block they are ready for, with `threads` audio threads.
+        */
+        void testDragsOnRealMaterialInRealTime (Results& r, const juce::String& kind,
+                                                const std::unordered_map<juce::String, juce::String>& metadata)
+        {
+            say ("A clip of real material, " + kind
+                 + ", dragged while it plays in real time: nothing but the change is heard, and the audio "
+                   "thread never stretches it (#227)");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::realTime);
+            constexpr double seconds = 8.0;
+            const auto source = noise (seconds, 0.5f);
+            juce::WavAudioFormat wav;
+            const auto file = writeAudio (
+                temp.folder.getChildFile ("noise.wav"), seconds,
+                [&source] (int i) { return source[static_cast<std::size_t> (i)]; }, wav, 16, metadata);
+            const auto hash = juce::String::repeatedString ("a", 64);
+            const auto master = juce::Decibels::decibelsToGain (EngineProjection::headroomDb);
+
+            const auto values = [] (double gainDb, double inCurve)
+            {
+                return R"("id":"c","trackId":"t1","start":0,"length":8,"offset":0,"gainDb":)" + juce::String (gainDb)
+                       + R"(,"fadeIn":1,"fadeOut":1,"fadeInCurve":)" + juce::String (inCurve) + R"(,"fadeOutCurve":0)";
+            };
+            struct Case
+            {
+                juce::String name;
+                bool looping;
+                std::function<juce::String (int)> edit;
+                double lowestDb = 0.0, highestDb = 0.0;
+            };
+            const auto wiggle = [] (int i) { return std::sin (i * 0.3); };
+            const std::vector<Case> cases {
+                { "the fade in's curve, the playhead past it", false,
+                  [&] (int i) { return values (0, 0.8 * wiggle (i)); } },
+                { "the gain", false, [&] (int i) { return values (3.0 * wiggle (i), 0); }, -3.0, 3.0 },
+                { "the fade in's curve, the playhead past it, looping", true,
+                  [&] (int i) { return values (0, 0.8 * wiggle (i)); } },
+                { "the gain, looping", true, [&] (int i) { return values (3.0 * wiggle (i), 0); }, -3.0, 3.0 },
+            };
+
+            constexpr double from = 2.0, loopStart = 2.5, loopEnd = 4.0;
+            constexpr double recordSeconds = 3.0;
+            auto& transport = f.host->getEdit().getTransport();
+            for (const auto& c : cases)
+            {
+                f.stop();
+                transport.looping = false;
+                pumpFor (50);
+                f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}}])"));
+                f.projection->finishFades();
+                f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+                f.batch (commands (R"([{"type":"clipAdd","args":{)" + values (0, 0) + R"(,"sampleHash":")" + hash
+                                   + R"(","file":)" + fileJson (file) + "}}]"));
+                transport.setLoopRange (
+                    { te::TimePosition::fromSeconds (loopStart), te::TimePosition::fromSeconds (loopEnd) });
+                transport.looping = c.looping;
+                pumpUntil ([&f] { return f.host->isSettled(); }, settleWaitMs);
+                transport.setPosition (te::TimePosition::fromSeconds (from));
+                transport.play (false);
+                if (! pumpUntil ([&] { return transport.isPlaying(); }, 3000))
+                    continue;
+                pumpFor (300); // past the first reads of the file
+
+                auto* d = f.device();
+                d->startRecording (static_cast<int> (recordSeconds * sampleRate));
+                const auto roughly = static_cast<int> (std::llround (playhead (f) * sampleRate));
+                // Where the audio thread broke a rule, by stack (docs/realtime.md).
+                rt::setCaptureStacks (true);
+                bool stopped = false;
+                const auto end = juce::Time::getMillisecondCounterHiRes() + 2000.0;
+                for (int i = 0; juce::Time::getMillisecondCounterHiRes() < end; ++i)
+                {
+                    f.batch (commands (R"([{"type":"clipSet","args":{)" + c.edit (i) + "}}]"));
+                    pumpFor (16);
+                    stopped = stopped || ! transport.isPlaying();
+                }
+                pumpUntil ([d] { return d->getNumRecorded() >= static_cast<int> (recordSeconds * sampleRate); }, 3000);
+                rt::setCaptureStacks (false);
+                // Tracktion's time-stretcher allocates on the audio thread, and each edit's new copy
+                // starts a new one: a dropout on a real device. A gate where the stacks' frames have
+                // names, on Linux and macOS (CI); on Windows no frame mentions it and this passes.
+                int stretches = 0;
+                for (const auto& report : rt::reports())
+                    if (report.mentions ("TimeStretch"))
+                        stretches += static_cast<int> (report.times);
+                r.expect (stretches == 0, c.name + ": the audio thread never ran Tracktion's time-stretcher: "
+                                              + juce::String (stretches) + " rule breaks in it");
+                d->freeze (true);
+                juce::Thread::sleep (30);
+                juce::AudioBuffer<float> heard (d->getRecording());
+                d->freeze (false);
+                stopped = stopped || ! transport.isPlaying();
+                transport.looping = false;
+                f.stop();
+                if (stopped)
+                {
+                    say ("  (the transport stopped by itself during a case, #101: skipped)");
+                    continue;
+                }
+
+                // The playhead read here is a block or two from where the recording starts.
+                // Plain variables, not a structured binding: sourceAt below captures `start`.
+                auto lined = lineUp (heard, source, master, roughly, 1000);
+                for (int wider = 1; lined.second >= 0.002f && wider <= 10; ++wider)
+                    lined = lineUp (heard, source, master,
+                                    roughly + (wider % 2 == 0 ? 1 : -1) * ((wider + 1) / 2) * 6 * block, 1000);
+                const int start = lined.first;
+                const float fit = lined.second;
+                if (! r.expect (fit < 0.002f, c.name + ": before the drag it plays the file (within "
+                                                  + juce::String (fit, 4) + " at best)"))
+                    continue;
+
+                const auto loopFrom = static_cast<int> (loopStart * sampleRate);
+                const auto loopTo = static_cast<int> (loopEnd * sampleRate);
+                const auto sourceAt = [&] (int i)
+                {
+                    auto at = start + i;
+                    while (c.looping && at >= loopTo)
+                        at -= loopTo - loopFrom;
+                    return source[static_cast<std::size_t> (at)] * master;
+                };
+                const auto lowest = static_cast<float> (juce::Decibels::decibelsToGain (c.lowestDb));
+                const auto highest = static_cast<float> (juce::Decibels::decibelsToGain (c.highestDb));
+                int wrong = 0, firstWrong = -1, wrongBlocks = 0, lastWrongBlock = -1;
+                auto worst = 0.0f;
+                for (int i = 0; i < heard.getNumSamples(); ++i)
+                {
+                    const auto x = sourceAt (i);
+                    for (int ch = 0; ch < 2; ++ch)
+                    {
+                        const auto y = heard.getSample (ch, i);
+                        const auto lo = std::min (lowest * x, highest * x), hi = std::max (lowest * x, highest * x);
+                        const auto off = y < lo ? lo - y : (y > hi ? y - hi : 0.0f);
+                        worst = std::max (worst, off);
+                        if (off > 0.002f)
+                        {
+                            ++wrong;
+                            if (firstWrong < 0)
+                                firstWrong = i;
+                            if (i / block != lastWrongBlock)
+                            {
+                                ++wrongBlocks;
+                                lastWrongBlock = i / block;
+                            }
+                        }
+                    }
+                }
+                say ("  " + c.name + ": largest difference from the file " + juce::String (worst, 5) + ", "
+                     + juce::String (wrong) + " samples off in " + juce::String (wrongBlocks) + " blocks"
+                     + (firstWrong >= 0 ? ", the first " + juce::String (1000.0 * firstWrong / sampleRate, 1) + " ms in"
+                                        : juce::String()));
+                r.expect (wrong == 0, c.name + ": every sample is the file's, at a gain the drag passed through; "
+                                          + juce::String (wrong) + " in " + juce::String (wrongBlocks)
+                                          + " blocks were not, by up to " + juce::String (worst, 4));
+            }
+        }
+
+        //==============================================================================
         /**
             A new graph never costs a block of silence. Every rebuild posts a new graph to
             Tracktion's graph player, and the player's process gives up and plays nothing for the
@@ -2355,6 +2740,9 @@ namespace collabgod
         testCurveWiggledInLoop (r);
         testStopInsideAFadeNode (r);
         testStopInsideAFade (r);
+        testDragsOnRealMaterial (r, "a plain file", {});
+        testDragsOnRealMaterial (r, "a loop with ACID tags", taggedLoop());
+        testDragsOnRealMaterialInRealTime (r, "a loop with ACID tags", taggedLoop());
         testGraphSwapsKeepPlaying (r);
         testHeadroom (r);
         testFilesThatCannotBeRead (r);
