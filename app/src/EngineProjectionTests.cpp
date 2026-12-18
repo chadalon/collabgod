@@ -15,6 +15,15 @@
 #include "Log.h"
 #include "SimulatedAudio.h"
 
+// Tracktion's own nodes, to run a clip's fade node on its own (testStopInsideAFadeNode), in the
+// order Tracktion's CompManager.cpp includes them: each needs the ones before it.
+// clang-format off
+#include <tracktion_engine/playback/graph/tracktion_TracktionEngineNode.h>
+#include <tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h>
+#include <tracktion_engine/playback/graph/tracktion_WaveNode.h>
+#include <tracktion_engine/playback/graph/tracktion_FadeInOutNode.h>
+// clang-format on
+
 #include <algorithm>
 #include <iostream>
 #include <limits>
@@ -1956,6 +1965,214 @@ namespace collabgod
 
         //==============================================================================
         /**
+            A stop lands between the start of a block and a clip's fade node (#228). Tracktion takes
+            each block's place on the timeline from the playhead once, at its start, and the clip's
+            reader fills the block at the clip's full level; its FadeInOutNode then asked the
+            playhead, live, whether it was playing, and a stop made on the message thread in
+            between had it pass the block through with no fade and no hand-over: the rest of the
+            block at full level, a loud click inside a long fade out.
+
+            The race is made certain here: the fade node's input stops the playhead from inside the
+            graph, after the block's range was taken and before the fade node runs. Run through
+            Tracktion's own player, as a clip's are.
+        */
+        void testStopInsideAFadeNode (Results& r)
+        {
+            say ("A stop inside a fade or a hand-over never lets the block through at full level (#228)");
+
+            /** 1.0 wherever the block's range is on the timeline and silence where it is empty, as
+                a clip's reader plays; stops the playhead during block `stopAt`. */
+            struct StopsThePlayhead final : te::graph::Node,
+                                            te::TracktionEngineNode
+            {
+                StopsThePlayhead (te::ProcessState& ps, int stopAtBlock)
+                    : te::TracktionEngineNode (ps),
+                      stopAt (stopAtBlock)
+                {
+                }
+                te::graph::NodeProperties getNodeProperties() override
+                {
+                    te::graph::NodeProperties props;
+                    props.hasAudio = true;
+                    props.numberOfChannels = 2;
+                    return props;
+                }
+                bool isReadyToProcess() override { return true; }
+                void process (ProcessContext& pc) override
+                {
+                    const auto value = getEditTimeRange().isEmpty() ? 0.0f : 1.0f;
+                    auto& audio = pc.buffers.audio;
+                    for (choc::buffer::ChannelCount c = 0; c < audio.getNumChannels(); ++c)
+                        for (choc::buffer::FrameCount i = 0; i < audio.getNumFrames(); ++i)
+                            audio.getSample (c, i) = value;
+                    if (blocks++ == stopAt)
+                        getPlayHead().stop();
+                }
+                const int stopAt;
+                int blocks = 0;
+            };
+
+            constexpr double rate = 44100.0;
+            constexpr int frames = 441;
+            const auto at = [] (double s) { return te::TimePosition::fromSeconds (s); };
+            struct Case
+            {
+                juce::String name;
+                te::TimeRange fadeOut;
+                juce::Range<int64_t> leave;
+                int stopAt;
+                /** The level of the block before the stop, and the most the block it stops in may play. */
+                float before, allowed;
+            };
+            const std::vector<Case> cases {
+                // From 1.5 s, a straight fade out from 1 s to 3 s: 0.75 at the start, 0.65 at block 20.
+                { "inside a long fade out", { at (1.0), at (3.0) }, {}, 20, 0.65f, 0.651f },
+                // No fade of its own; it leaves over blocks 20 to 30, so block 25 goes from 0.5 to 0.4.
+                { "half way through an edit's hand-over",
+                  { at (10.0), at (10.0) },
+                  { int64_t (20) * frames, int64_t (30) * frames },
+                  25,
+                  0.6f,
+                  0.501f },
+                // It left by block 10, and the projection has not removed it yet.
+                { "after an edit's hand-over, before the clip is removed",
+                  { at (10.0), at (10.0) },
+                  { int64_t (5) * frames, int64_t (10) * frames },
+                  15,
+                  0.0f,
+                  1.0e-6f },
+            };
+
+            for (const auto& c : cases)
+            {
+                te::graph::PlayHead playHead;
+                te::graph::PlayHeadState playHeadState (playHead);
+                te::ProcessState processState (playHeadState);
+                auto fade = std::make_unique<te::FadeInOutNode> (
+                    std::make_unique<StopsThePlayhead> (processState, c.stopAt), processState, te::TimeRange(),
+                    c.fadeOut, te::AudioFadeCurve::linear, te::AudioFadeCurve::linear, true);
+                fade->setHandover ({}, c.leave);
+                te::TracktionNodePlayer player (processState);
+                player.setNumThreads (0); // as the product plays (#27)
+                player.setNode (std::move (fade), rate, frames);
+                // 1.5 s on the timeline at reference sample 0.
+                playHead.play ({ static_cast<int64_t> (1.5 * rate), std::numeric_limits<int64_t>::max() }, false);
+
+                juce::AudioBuffer<float> buffer (2, frames);
+                te::MidiMessageArray midi;
+                float before = -1.0f, stopBlock = -1.0f, after = 0.0f;
+                for (int b = 0; b < c.stopAt + 5; ++b)
+                {
+                    buffer.clear();
+                    midi.clear();
+                    auto view = choc::buffer::createChannelArrayView (buffer.getArrayOfWritePointers(), 2,
+                                                                      static_cast<choc::buffer::FrameCount> (frames));
+                    const te::graph::Node::ProcessContext pc { static_cast<choc::buffer::FrameCount> (frames),
+                                                               juce::Range<int64_t> (int64_t (b) * frames,
+                                                                                     int64_t (b + 1) * frames),
+                                                               { view, midi } };
+                    player.process (pc);
+                    const auto peak = std::max (buffer.getMagnitude (0, 0, frames), buffer.getMagnitude (1, 0, frames));
+                    if (b == c.stopAt - 1)
+                        before = peak;
+                    else if (b == c.stopAt)
+                        stopBlock = peak;
+                    else if (b > c.stopAt)
+                        after = std::max (after, peak);
+                }
+                r.expect (playHead.isStopped(), c.name + ": the playhead stopped from inside the graph");
+                r.expect (std::abs (before - c.before) < 0.02f,
+                          c.name + ": the block before plays at the fade's level: " + juce::String (before, 3));
+                r.expect (stopBlock <= c.allowed,
+                          c.name + ": the block it stopped in is no louder than the fade lets through, "
+                              + juce::String (c.allowed, 3) + ": " + juce::String (stopBlock, 3));
+                r.expect (after <= c.allowed, c.name + ": nor anything after: " + juce::String (after, 3));
+            }
+        }
+
+        /**
+            Stopped inside a clip's fade out, or during an edit's hand-over, nothing plays louder than
+            it was playing just before (#228). On every stop, a clip's reader ramps down from the
+            last sample it read over 40 samples, so as not to click; that sample is from before the
+            clip's fades, and the fade node passed the stopped block through as it was: a click at
+            the clip's full level each time it stopped inside a fade.
+        */
+        void testStopInsideAFade (Results& r)
+        {
+            say ("Stopped inside a fade, nothing plays louder than it was playing (#228)");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            const auto flat = writeWav (temp.folder.getChildFile ("flat.wav"), 4.0, [] (int) { return 0.5f; });
+            const auto hash = juce::String::repeatedString ("f", 64);
+            const auto clip = [] (double gainDb)
+            {
+                return R"("id":"c","trackId":"t1","start":0,"length":4,"offset":0,"gainDb":)" + juce::String (gainDb)
+                       + R"(,"fadeIn":0,"fadeOut":3,"fadeInCurve":0,"fadeOutCurve":0)";
+            };
+
+            struct Case
+            {
+                juce::String name;
+                /** Blocks played after an edit and before the stop; none for no edit. */
+                std::optional<int> editBlocksBefore;
+            };
+            const std::vector<Case> cases { { "inside a long fade out", std::nullopt },
+                                            // The edit's new graph plays the first stopped block.
+                                            { "inside a long fade out, in the frame of an edit", 0 },
+                                            { "inside a long fade out, just after an edit", 1 },
+                                            { "inside a long fade out, as an edit hands over", 4 },
+                                            { "inside a long fade out, during an edit's crossing", 5 } };
+            for (const auto& c : cases)
+            {
+                f.stop();
+                f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}}])"));
+                f.projection->finishFades();
+                f.batch (commands (R"([{"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+                f.batch (commands (R"([{"type":"clipAdd","args":{)" + clip (0) + R"(,"sampleHash":")" + hash
+                                   + R"(","file":)" + fileJson (flat) + "}}]"));
+                if (! f.start (3.0))
+                    continue;
+                f.play (4);
+
+                auto* d = f.device();
+                constexpr int blocks = 20;
+                d->startRecording (blocks * block);
+                f.render (3);
+                int played = 3;
+                if (c.editBlocksBefore)
+                {
+                    f.batch (commands (R"([{"type":"clipSet","args":{)" + clip (-1) + "}}]"));
+                    f.render (*c.editBlocksBefore);
+                    played += *c.editBlocksBefore;
+                }
+                const auto stopped = f.stoppedSinceStart;
+                f.stop();
+                f.render (blocks - played);
+                const auto heard = d->getRecording();
+                if (stopped)
+                {
+                    say ("  (the transport stopped by itself during a case, #101: skipped)");
+                    continue;
+                }
+
+                // As loud as the last two blocks before the stop, at most.
+                const auto playing = std::max (heard.getMagnitude (0, (played - 2) * block, 2 * block),
+                                               heard.getMagnitude (1, (played - 2) * block, 2 * block));
+                const auto afterStop = std::max (heard.getMagnitude (0, played * block, (blocks - played) * block),
+                                                 heard.getMagnitude (1, played * block, (blocks - played) * block));
+                say ("  " + c.name + ": " + juce::String (playing, 4) + " before the stop, at most "
+                     + juce::String (afterStop, 4) + " after");
+                r.expect (playing > 0.05f, c.name + ": it was playing before the stop: " + juce::String (playing, 4));
+                r.expect (afterStop <= playing * 1.01f + 0.001f,
+                          c.name + ": after the stop it is never louder than before it: " + juce::String (afterStop, 4)
+                              + " against " + juce::String (playing, 4));
+            }
+        }
+
+        //==============================================================================
+        /**
             A new graph never costs a block of silence. Every rebuild posts a new graph to
             Tracktion's graph player, and the player's process gives up and plays nothing for the
             block if it cannot take its process lock at once. Tracktion took that lock on every
@@ -2136,6 +2353,8 @@ namespace collabgod
         testCurveChangesWhilePlaying (r);
         testEditsInsideFadesHeardAtOnce (r);
         testCurveWiggledInLoop (r);
+        testStopInsideAFadeNode (r);
+        testStopInsideAFade (r);
         testGraphSwapsKeepPlaying (r);
         testHeadroom (r);
         testFilesThatCannotBeRead (r);

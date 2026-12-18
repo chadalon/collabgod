@@ -463,16 +463,27 @@ void FadeInOutNode::setHandover (juce::Range<int64_t> enter, juce::Range<int64_t
     leaveRange = leave;
 }"
     "hand-over: set it (#224)")
-collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
-"    if (! renderingNeeded (editTimeRange))
-    {"
-"    // CollabGod patch (cmake/TracktionPatches.cmake): an edit's hand-over needs the block too (#224).
+#    The block is handed over by its range on the timeline alone, never by whether the playhead
+#    plays now: a stop lands at any moment, and the block's range was taken before it (patch 6, #228).
+set(_te_handover_live "    // CollabGod patch (cmake/TracktionPatches.cmake): an edit's hand-over needs the block too (#224).
     const bool handover = getPlayHead().isPlaying() && ! editTimeRange.isEmpty()
                        && fade_utils::handoverNeeded (getReferenceSampleRange(), enterRange, leaveRange);
 
     if (! renderingNeeded (editTimeRange) && ! handover)
+    {")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
+"    if (! renderingNeeded (editTimeRange))
     {"
-    "hand-over: process the block (#224)")
+"    // CollabGod patch (cmake/TracktionPatches.cmake): an edit's hand-over needs the block too (#224).
+    // By the block's range alone, empty if it was taken stopped, never by whether the playhead plays
+    // now, which a stop on the message thread changes after the range was taken (#228).
+    const bool handover = ! editTimeRange.isEmpty()
+                       && fade_utils::handoverNeeded (getReferenceSampleRange(), enterRange, leaveRange);
+
+    if (! renderingNeeded (editTimeRange) && ! handover)
+    {"
+    "hand-over: process the block (#224), by its range alone (#228)"
+    "${_te_handover_live}")
 collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
 "                                clearExtraSamples, fadeInPower, fadeOutPower);
 }"
@@ -515,3 +526,135 @@ collabgod_patch_source("${_te}/playback/graph/tracktion_EditNodeBuilder.cpp"
         static_cast<FadeInOutNode&> (*node).setHandover (collabgodEnter, collabgodLeave);
     }"
     "hand-over: a clip's ranges (#224)")
+
+# 6. A stop inside a fade or an edit's hand-over plays no louder than the clip was playing (#228).
+#
+#    Two ways a stop let a clip out at its full level, a loud click near the end of a long fade
+#    out, and inside an edit's hand-over the copy that had left as well as the one coming in:
+#
+#    - On every stop. Stopping moves the playhead, so the first stopped block is not contiguous
+#      with the last, and WaveNodeRealTime ramps down over 40 samples from the last sample it
+#      read, so as not to click. That sample is from before the clip's FadeInOutNode, which
+#      passed the stopped block through as it was: a ramp from the clip's full level. The node
+#      now remembers the gain it gave the last sample of the last block it played (its fades,
+#      and the hand-over), and holds it while stopped, so the ramp starts from what was heard.
+#    - Now and then. Tracktion takes each block's place on the timeline from the playhead once,
+#      at its start, and defers play to a block's start but not stop. FadeInOutNode asked the
+#      playhead, live, whether it was playing, so a stop on the message thread that landed
+#      after the block's range was taken and before the node ran passed the rest of the block
+#      through with no fade. A block taken while stopped has an empty range already, so the
+#      node goes by the range alone, as patch 5's hand-over now does.
+#
+#    The gain is shared with the node for the same clip in the graph a new one replaces, as
+#    WaveNodeRealTime shares the last sample its ramp starts from, so a graph rebuilt as the
+#    transport stops (an edit in the same frame, or the fades ended on the stop) holds it too.
+#    Neither allocates or takes a lock on the audio thread: a gain worked out once a block, an
+#    atomic store, and a multiply while stopped. --projection-test stops a clip inside its fade
+#    out, during an edit's hand-over and in the frame of an edit, and stops the playhead from
+#    inside the graph between the two, and fails without it.
+#    Upstream: to be reported (#182).
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.h"
+"    bool isReadyToProcess() override;
+    void process (ProcessContext&) override;"
+"    bool isReadyToProcess() override;
+    void process (ProcessContext&) override;
+
+    // CollabGod patch (cmake/TracktionPatches.cmake): takes on the held gain of the node it replaces (#228).
+    void prepareToPlay (const tracktion::graph::PlaybackInitialisationInfo&) override;"
+    "a stop inside a fade: take on the gain held (#228)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.h"
+"    bool renderingNeeded (TimeRange);"
+"    bool renderingNeeded (TimeRange);
+
+    // CollabGod patch (cmake/TracktionPatches.cmake): the gain the last block played ended at, held
+    // while stopped (#228). Shared with the node for the same clip in the graph this one replaces, as
+    // WaveNodeRealTime shares the last sample its ramp starts from: a graph rebuilt as the transport
+    // stops plays the first stopped block.
+    std::shared_ptr<std::atomic<float>> lastGain = std::make_shared<std::atomic<float>> (1.0f);
+    float gainAtEnd (TimeRange editTime, juce::Range<int64_t> reference, int numFrames) const;"
+    "a stop inside a fade: the gain to hold (#228)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
+"    destMidiBlock.copyFrom (sourceBuffers.midi);
+"
+"    destMidiBlock.copyFrom (sourceBuffers.midi);
+
+    // CollabGod patch (cmake/TracktionPatches.cmake): stopped, the clip's reader ramps down from the
+    // last sample it read, which is from before this node: at the gain the last block ended at, the
+    // ramp starts from what was heard (#228). Playing, that gain is this block's.
+    if (editTimeRange.isEmpty())
+    {
+        if (const auto held = lastGain->load (std::memory_order_relaxed); held != 1.0f)
+        {
+            graph::copyIfNotAliased (destAudioBlock, sourceBuffers.audio);
+
+            if (held == 0.0f)
+                destAudioBlock.clear();
+            else
+                tracktion::graph::toAudioBuffer (destAudioBlock).applyGain (held);
+
+            return;
+        }
+    }
+    else
+    {
+        lastGain->store (gainAtEnd (editTimeRange, getReferenceSampleRange(), (int) destAudioBlock.getNumFrames()),
+                         std::memory_order_relaxed);
+    }
+"
+    "a stop inside a fade: hold the gain (#228)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_FadeInOutNode.cpp"
+"bool FadeInOutNode::renderingNeeded (const TimeRange timelineRange)
+{
+    if (! getPlayHead().isPlaying())
+        return false;
+
+    if (timelineRange.isEmpty())
+        return false;"
+"// CollabGod patch (cmake/TracktionPatches.cmake): the node for the same clip in the graph this one
+// replaces held the gain a stop must start from; it goes on holding it, here (#228).
+void FadeInOutNode::prepareToPlay (const tracktion::graph::PlaybackInitialisationInfo& info)
+{
+    if (auto old = tracktion::graph::findNodeWithIDIfNonZero<FadeInOutNode> (info.nodeGraphToReplace,
+                                                                             getNodeProperties().nodeID))
+        lastGain = old->lastGain;
+}
+
+// CollabGod patch (cmake/TracktionPatches.cmake): the gain this node gives the last sample of a block
+// over these times, from the clip's fades, what is cleared outside them, and an edit's hand-over (#228).
+float FadeInOutNode::gainAtEnd (TimeRange editTime, juce::Range<int64_t> reference, int numFrames) const
+{
+    const auto frames = std::max (1, numFrames);
+    const auto t = editTime.getEnd().inSeconds() - editTime.getLength().inSeconds() / frames;
+    const auto in = fadeIn + dynamicOffset, out = fadeOut + dynamicOffset;
+
+    if (clearExtraSamples && (t < in.getStart().inSeconds() || t >= out.getEnd().inSeconds()))
+        return 0.0f;
+
+    const auto curve = [] (AudioFadeCurve::Type type, double power, double alpha)
+    {
+        alpha = juce::jlimit (0.0, 1.0, alpha);
+        if (power == 1.0)
+            return (double) AudioFadeCurve::alphaToGainForType (type, (float) alpha);
+        return alpha > 0.0 ? std::pow (alpha, power) : 0.0;
+    };
+
+    // Only inside a fade: outside them, what is not cleared is passed through as it is.
+    double gain = 1.0;
+    if (in.getLength() > 0s && t >= in.getStart().inSeconds() && t < in.getEnd().inSeconds())
+        gain *= curve (fadeInType, fadeInPower, (t - in.getStart().inSeconds()) / in.getLength().inSeconds());
+    if (out.getLength() > 0s && t >= out.getStart().inSeconds() && t < out.getEnd().inSeconds())
+        gain *= curve (fadeOutType, fadeOutPower, (out.getEnd().inSeconds() - t) / out.getLength().inSeconds());
+
+    const auto perFrame = (double) reference.getLength() / frames;
+    gain *= fade_utils::handoverGain ((double) reference.getEnd() - perFrame, enterRange, leaveRange);
+    return (float) gain;
+}
+
+bool FadeInOutNode::renderingNeeded (const TimeRange timelineRange)
+{
+    // CollabGod patch (cmake/TracktionPatches.cmake): by the block's range alone, empty if it was taken
+    // stopped, never by whether the playhead plays now, which a stop on the message thread changes
+    // after the range was taken (#228).
+    if (timelineRange.isEmpty())
+        return false;"
+    "a stop inside a fade: go by the block's range (#228)")
