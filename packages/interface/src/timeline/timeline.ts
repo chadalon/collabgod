@@ -22,7 +22,8 @@
 //   drag in the loop band        an end resizes the loop, Alt on the middle moves it,
 //                                anywhere else draws a new one, over the old one too
 //   click on the loop            turns it on or off
-//   main button in the arrangement   to the clip editor, if one is set (`setInput`)
+//   main button in the arrangement   to the clip editor, if one is set (`setInput`): presses
+//                                and double clicks
 // The playhead and the loop land on the grid unless Shift is held (`ruler.ts`).
 // Snapping is on unless turned off (`setSnap`).
 
@@ -87,6 +88,8 @@ export interface ArrangementInput {
   /** The pointer was lost; true if that ended something. */
   cancel(): boolean;
   cursorAt(x: number, y: number): string;
+  /** A double click of the main button; true if it did something. */
+  doubleClick?(x: number, y: number): boolean;
   /** What to draw over the clips this frame. */
   marks(): readonly FrameMark[];
 }
@@ -440,6 +443,10 @@ export class Timeline implements Painter {
     canvas.addEventListener('pointermove', (e) => this.pointerMove(e, canvas));
     canvas.addEventListener('pointerup', (e) => this.pointerEnd(e, false));
     canvas.addEventListener('pointercancel', (e) => this.pointerEnd(e, true));
+    canvas.addEventListener('dblclick', (e) => {
+      const at = this.pointAt(e.offsetX, e.offsetY);
+      if (e.button === 0 && at.inside && this.input?.doubleClick?.(at.x, at.y) === true) e.preventDefault();
+    });
     // A middle click would otherwise start the browser's autoscroll on some platforms.
     canvas.addEventListener('auxclick', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {

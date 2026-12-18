@@ -158,16 +158,23 @@ namespace collabgod
 
             r.expect (defaultAudioThreads (4) == 1 && defaultAudioThreads (32) == 1,
                       "one audio thread by default until #113");
-            r.expect (isExclusiveModeType ("Windows Audio (Exclusive Mode)") && ! isExclusiveModeType ("Windows Audio")
-                          && ! isExclusiveModeType ("Windows Audio (Low Latency Mode)")
-                          && ! isExclusiveModeType ("ASIO"),
-                      "only exclusive mode is exclusive");
-            r.expect (safeExclusiveBlockSize ({ 32, 64, 128, 448, 960 }, 44100.0, 32) == 448,
-                      "exclusive mode: the smallest block of 10 ms or more");
-            r.expect (safeExclusiveBlockSize ({ 32, 64, 128 }, 48000.0, 32) == 128,
-                      "exclusive mode: the largest when none is 10 ms");
-            r.expect (safeExclusiveBlockSize ({}, 48000.0, 96) == 96,
-                      "exclusive mode: the current size when the device lists none");
+            r.expect (defaultBlockSize ({ 32, 64, 128, 448, 960 }, 44100.0, 32) == 448,
+                      "the default block: the smallest of 10 ms or more");
+            r.expect (defaultBlockSize ({ 64, 128, 256, 512, 1024 }, 44100.0, 256) == 512
+                          && defaultBlockSize ({ 64, 128, 256, 512, 1024 }, 48000.0, 256) == 512,
+                      "the default block: 512 samples at 44.1 and 48 kHz from a driver offering powers of two");
+            r.expect (defaultBlockSize ({ 64, 441, 480 }, 44100.0, 64) == 441
+                          && defaultBlockSize ({ 64, 441, 480 }, 48000.0, 64) == 480,
+                      "the default block: exactly 10 ms where the driver offers it");
+            r.expect (defaultBlockSize ({ 64, 128, 512, 1024 }, 48000.0, 1024) == 1024
+                          && defaultBlockSize ({ 64, 128, 512 }, 44100.0, 441) == 441,
+                      "the default block: the driver's default when it is 10 ms or more already");
+            r.expect (defaultBlockSize ({ 32, 64, 128 }, 48000.0, 32) == 128,
+                      "the default block: the largest when none is 10 ms");
+            r.expect (defaultBlockSize ({ 32, 64 }, 48000.0, 128) == 128,
+                      "the default block: never smaller than the driver's default");
+            r.expect (defaultBlockSize ({}, 48000.0, 96) == 96,
+                      "the default block: the current size when the device lists none");
 
             TempFolder temp;
             {
@@ -401,24 +408,89 @@ namespace collabgod
                       "without changing what is remembered");
         }
 
-        void testExclusiveMode (Results& r)
+        /** With no block size chosen, a device opens at 10 ms or more, under every driver type; a
+            size the person chose is kept, smaller ones included (#183). */
+        void testDefaultBlockSize (Results& r)
         {
             const ScopedSilentLog silent;
+            const juce::String type = SimulatedAudioDeviceType::typeName;
             TempFolder temp;
-            // Stands in for Windows Audio (Exclusive Mode), which opens at a few ms by default.
-            Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, "Simulated (Exclusive Mode)", 64);
+            {
+                // Stands in for an ASIO driver whose default is 256 samples, or Windows Audio's
+                // exclusive mode, which opens at a few ms.
+                Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, type, 64);
 
-            auto s = f.host->status();
-            r.expect (s.state == AudioState::open && s.bufferSize == 441,
-                      "exclusive mode does not open at its default block size, but at 10 ms or more: "
-                          + juce::String (s.bufferSize));
+                auto s = f.host->status();
+                r.expect (s.state == AudioState::open && s.bufferSize == 441,
+                          "with no block size chosen, the device opens at the smallest of 10 ms or more, not its "
+                          "default of 64: "
+                              + juce::String (s.bufferSize));
+                if (auto* device = f.openDevice())
+                    r.expect (device->getCurrentBufferSizeSamples() == 441, "the device itself is at that size");
 
-            s = f.host->choose ({ "Simulated (Exclusive Mode)", "Simulated Output 2", 44100.0, 128, 0 });
-            r.expect (s.bufferSize == 128,
-                      "a block size chosen in exclusive mode is kept: " + juce::String (s.bufferSize));
+                s = f.host->choose ({ type, "Simulated Output 2", 48000.0, 0, 0 });
+                r.expect (s.bufferSize == 480, "at 48 kHz, 10 ms is 480 samples: " + juce::String (s.bufferSize));
 
-            s = f.host->choose ({ "Simulated (Exclusive Mode)", "Simulated Output 2", 48000.0, 0, 0 });
-            r.expect (s.bufferSize == 480, "at 48 kHz, 10 ms is 480 samples: " + juce::String (s.bufferSize));
+                s = f.host->choose ({ type, "Simulated Output 2", 44100.0, 128, 0 });
+                r.expect (s.state == AudioState::open && s.bufferSize == 128,
+                          "a smaller block size the person chose is kept: " + juce::String (s.bufferSize));
+                r.expect (SettingsFile (temp.folder).audioChoice().bufferSize == 128, "and remembered");
+            }
+            {
+                Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, type, 64);
+                auto s = f.host->status();
+                r.expect (s.state == AudioState::open && s.device == "Simulated Output 2" && s.bufferSize == 128,
+                          "the next start opens it at the chosen size, not the default: "
+                              + juce::String (s.bufferSize));
+
+                s = f.host->choose ({ type, "Simulated Output 2", 44100.0, 0, 0 });
+                r.expect (s.bufferSize == 441,
+                          "back to the default, it is 10 ms or more again: " + juce::String (s.bufferSize));
+                r.expect (s.chosen.bufferSize == 0 && SettingsFile (temp.folder).audioChoice().bufferSize == 0,
+                          "and the default is what is remembered, not the size it opened at");
+            }
+            {
+                TempFolder other;
+                Fixture f (other.folder, SimulatedAudioDeviceType::Clock::manual, type, 1024);
+                const auto s = f.host->status();
+                r.expect (s.bufferSize == 1024, "a driver whose default is over 10 ms already opens at its default: "
+                                                    + juce::String (s.bufferSize));
+            }
+            {
+                // A size chosen for one device is not carried over to the fallback, which gets the
+                // default; the chosen device gets its chosen size back when it returns.
+                TempFolder other;
+                Fixture f (other.folder, SimulatedAudioDeviceType::Clock::manual, type, 64);
+                f.host->choose ({ type, "Simulated Output 2", 44100.0, 128, 0 });
+                f.type->unplug ("Simulated Output 2");
+                r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::fallback; }),
+                          "with the chosen device unplugged, it falls back");
+                // JUCE moves to another output on its own; the app sees it when the change message arrives.
+                pumpFor (200);
+                auto s = f.host->status();
+                const auto tenMs = static_cast<int> (std::ceil (s.sampleRate * minimumDefaultBlockMs / 1000.0));
+                r.expect (s.device == "Simulated Output 1" && s.sampleRate > 0.0 && s.bufferSize >= tenMs,
+                          "the fallback opens at the default of 10 ms or more, not the 128 chosen for the other: "
+                              + s.device + " " + juce::String (s.bufferSize) + " at " + juce::String (s.sampleRate));
+
+                f.type->plugIn ("Simulated Output 2");
+                r.expect (pumpUntil ([&] { return f.host->status().state == AudioState::open; }),
+                          "the chosen device comes back");
+                s = f.host->status();
+                r.expect (s.device == "Simulated Output 2" && s.bufferSize == 128,
+                          "at its chosen size: " + s.device + " " + juce::String (s.bufferSize));
+            }
+            {
+                TempFolder other;
+                Fixture f (other.folder, SimulatedAudioDeviceType::Clock::manual, "Simulated (Exclusive Mode)", 64);
+                auto s = f.host->status();
+                r.expect (s.state == AudioState::open && s.bufferSize == 441,
+                          "exclusive mode opens at 10 ms or more too: " + juce::String (s.bufferSize));
+
+                s = f.host->choose ({ "Simulated (Exclusive Mode)", "Simulated Output 2", 44100.0, 128, 0 });
+                r.expect (s.bufferSize == 128,
+                          "a block size chosen in exclusive mode is kept: " + juce::String (s.bufferSize));
+            }
         }
 
         void testSameDeviceOtherType (Results& r)
@@ -728,24 +800,24 @@ namespace collabgod
                       "after it was quiet: " + juce::String (juce::roundToInt (waited)) + " ms");
         }
 
-        /** In exclusive mode, a device that lists the safe block size but opens smaller is tried once, not
-            reopened on every change message. */
-        void testExclusiveModeTriesOnce (Results& r)
+        /** A device that lists the default block size but opens smaller is tried once, not reopened
+            on every change message. */
+        void testDefaultBlockSizeTriedOnce (Results& r)
         {
             const ScopedSilentLog silent;
             const ScopedLogCapture captured;
             TempFolder temp;
-            Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, "Simulated (Exclusive Mode)", 64, 0, {},
-                       true, true);
+            Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, SimulatedAudioDeviceType::typeName, 64, 0,
+                       {}, true, true);
             pumpFor (500);
 
             int tries = 0, refusals = 0;
             for (const auto& line : captured.lines())
             {
-                tries += line.startsWith ("Exclusive mode:") ? 1 : 0;
+                tries += line.startsWith ("No block size chosen:") ? 1 : 0;
                 refusals += line.startsWith ("The device did not take") ? 1 : 0;
             }
-            r.expect (tries == 1, "the safe block size is tried once: " + juce::String (tries) + " times");
+            r.expect (tries == 1, "the default block size is tried once: " + juce::String (tries) + " times");
             r.expect (refusals == 1, "and the log says the device did not take it");
             const auto s = f.host->status();
             r.expect (s.state == AudioState::open && s.bufferSize == 64,
@@ -758,42 +830,44 @@ namespace collabgod
             pumpFor (300);
             int triesAfter = 0;
             for (const auto& line : captured.lines())
-                triesAfter += line.startsWith ("Exclusive mode:") ? 1 : 0;
+                triesAfter += line.startsWith ("No block size chosen:") ? 1 : 0;
             r.expect (triesAfter <= 3,
                       "and a replug tries again at most once per device: " + juce::String (triesAfter));
         }
 
-        /** Exclusive mode's safe block size is applied again whenever the device reopens at its
-            small default: after a chosen block size is set back to the device's own, and after a
-            stalled device is reopened. Only a device that refused the size is left alone. */
-        void testExclusiveModeAppliesAgainAfterAReopen (Results& r)
+        /** The default block size is applied again whenever the device reopens at its small
+            default: after a chosen block size is set back to the default, and after a stalled
+            device is reopened. Only a device that refused the size is left alone. */
+        void testDefaultBlockSizeAppliesAgainAfterAReopen (Results& r)
         {
             const ScopedSilentLog silent;
             {
                 TempFolder temp;
-                Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, "Simulated (Exclusive Mode)", 64);
-                r.expect (f.host->status().bufferSize == 441, "exclusive mode starts at the safe size");
+                Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::manual, SimulatedAudioDeviceType::typeName,
+                           64);
+                r.expect (f.host->status().bufferSize == 441,
+                          "with no block size chosen, it starts at the default size");
 
-                auto s = f.host->choose ({ "Simulated (Exclusive Mode)", "Simulated Output 1", 44100.0, 128, 0 });
+                auto s = f.host->choose ({ SimulatedAudioDeviceType::typeName, "Simulated Output 1", 44100.0, 128, 0 });
                 r.expect (s.bufferSize == 128, "a chosen block size is kept");
 
-                s = f.host->choose ({ "Simulated (Exclusive Mode)", "Simulated Output 1", 44100.0, 0, 0 });
+                s = f.host->choose ({ SimulatedAudioDeviceType::typeName, "Simulated Output 1", 44100.0, 0, 0 });
                 r.expect (s.bufferSize == 441,
-                          "back to the device's own, the safe size is applied again: " + juce::String (s.bufferSize));
+                          "back to the default, the default size is applied again: " + juce::String (s.bufferSize));
             }
             {
                 TempFolder temp;
-                Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::realTime, "Simulated (Exclusive Mode)", 64);
-                r.expect (f.settle(), "a real-time exclusive device settles");
+                Fixture f (temp.folder, SimulatedAudioDeviceType::Clock::realTime, SimulatedAudioDeviceType::typeName,
+                           64);
+                r.expect (f.settle(), "a real-time device settles");
                 if (auto* device = f.openDevice())
                     device->freeze (true);
                 r.expect (pumpUntil ([&] { return f.host->status().message.contains ("stopped playing"); }, 5000),
                           "the stall is noticed");
 
                 const auto s = f.host->choose (f.host->status().chosen);
-                r.expect (s.bufferSize == 441,
-                          "a stalled exclusive device reopened by choosing it again is at the safe size: "
-                              + juce::String (s.bufferSize));
+                r.expect (s.bufferSize == 441, "a stalled device reopened by choosing it again is at the default size: "
+                                                   + juce::String (s.bufferSize));
             }
         }
 
@@ -989,7 +1063,7 @@ namespace collabgod
         testSoundAfterSettling (r);
         testLateCallbacks (r);
         testAudioThreads (r);
-        testExclusiveMode (r);
+        testDefaultBlockSize (r);
         testSameDeviceOtherType (r);
         testRemovalAndReconnection (r);
         testRemovalWhilePlaying (r);
@@ -999,8 +1073,8 @@ namespace collabgod
         testSettlingSeesADeviceChangeBeforeItsMessage (r);
         testSettlingWaitsForTheFirstMidiList (r);
         testLateFirstMidiListUnsettles (r);
-        testExclusiveModeTriesOnce (r);
-        testExclusiveModeAppliesAgainAfterAReopen (r);
+        testDefaultBlockSizeTriedOnce (r);
+        testDefaultBlockSizeAppliesAgainAfterAReopen (r);
         testDropoutsSurviveADeviceChange (r);
         testGoneButListed (r);
         testFallbackToAnotherType (r);

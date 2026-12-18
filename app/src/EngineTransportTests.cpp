@@ -638,6 +638,176 @@ namespace collabgod
                       "the loop turned on after its end lets it play on: " + juce::String (turnedOn, 3));
         }
 
+        /** Dragging an end of the loop while it plays, after it has gone round at least once,
+            leaves the playhead where it is: it plays on steadily, as it did before it went round.
+            Tracktion's node playhead counts on past the loop's end and wraps that count into the
+            loop as it is read, so a new range with the count left as it was put the playhead
+            somewhere else, and each step of the drag moved it again. Turning the loop off, or
+            dragging its end in past the playhead, made it jump on by the loops it had played. */
+        void testLoopDraggedAfterGoingRound (Results& r)
+        {
+            say ("The loop dragged while it plays, after it has gone round");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+            const auto at = [&] { return f.transport->state().position; };
+
+            // One drag, a step every two blocks as a pointer would move it, measured each step.
+            struct Drag
+            {
+                bool steady = true;
+                double worstStep = 0.0;
+                double lowest = 1e9, highest = -1e9;
+                juce::String seen;
+            };
+            const auto drag = [&] (double start, double end, double toStart, double toEnd, int steps)
+            {
+                Drag d;
+                double last = at();
+                d.seen << juce::String (last, 3);
+                for (int i = 1; i <= steps; ++i)
+                {
+                    const auto t = static_cast<double> (i) / steps;
+                    f.transport->setLoop (true, start + (toStart - start) * t, end + (toEnd - end) * t);
+                    f.render (2);
+                    f.transport->poll();
+                    const auto p = at();
+                    const auto step = p - last;
+                    // Two blocks on, give or take the block the loop took effect in.
+                    d.steady = d.steady && step > -1e-6 && step < 4 * blockSeconds;
+                    d.worstStep = std::abs (step - 2 * blockSeconds) > std::abs (d.worstStep - 2 * blockSeconds)
+                                      ? step
+                                      : d.worstStep;
+                    d.lowest = std::min (d.lowest, p);
+                    d.highest = std::max (d.highest, p);
+                    if (i % 5 == 0)
+                        d.seen << " " << juce::String (p, 3);
+                    last = p;
+                }
+                return d;
+            };
+
+            // Plays round a loop of 1 to 2 s twice, to 1.2 s or so on its third time round.
+            const auto goneRound = [&]
+            {
+                f.transport->stop();
+                f.render (2);
+                f.transport->setLoop (true, 1.0, 2.0);
+                f.transport->seek (1.0);
+                const auto plays = f.start();
+                bool wrapped = false;
+                double last = at();
+                for (int i = 0; i < 55; ++i)
+                {
+                    f.play (4);
+                    wrapped = wrapped || at() < last;
+                    last = at();
+                }
+                return plays && wrapped && at() >= 1.0 && at() < 2.0;
+            };
+
+            const auto report = [] (const Drag& d)
+            {
+                return juce::String (d.lowest, 3) + " to " + juce::String (d.highest, 3) + ", worst step "
+                       + juce::String (d.worstStep * 1000.0, 1) + " ms (" + d.seen + ")";
+            };
+
+            // The end dragged out, and in, staying ahead of the playhead.
+            auto played = f.unstopped (
+                [&]
+                {
+                    if (! goneRound())
+                        return std::pair { false, Drag {} };
+                    return std::pair { true, drag (1.0, 2.0, 1.0, 2.5, 30) };
+                });
+            r.expect (played.first, "it plays round the loop");
+            r.expect (played.second.steady && played.second.lowest >= 1.0,
+                      "the loop's end dragged out does not move the playhead: " + report (played.second));
+
+            played = f.unstopped (
+                [&]
+                {
+                    if (! goneRound())
+                        return std::pair { false, Drag {} };
+                    return std::pair { true, drag (1.0, 2.0, 1.0, 1.75, 20) };
+                });
+            r.expect (played.first && played.second.steady,
+                      "the loop's end dragged in does not move the playhead: " + report (played.second));
+
+            // The start dragged in and out, staying behind the playhead.
+            played = f.unstopped (
+                [&]
+                {
+                    if (! goneRound())
+                        return std::pair { false, Drag {} };
+                    return std::pair { true, drag (1.0, 2.0, 0.5, 2.0, 30) };
+                });
+            r.expect (played.first && played.second.steady,
+                      "the loop's start dragged out does not move the playhead: " + report (played.second));
+
+            played = f.unstopped (
+                [&]
+                {
+                    if (! goneRound())
+                        return std::pair { false, Drag {} };
+                    return std::pair { true, drag (1.0, 2.0, 1.15, 2.0, 30) };
+                });
+            r.expect (played.first && played.second.steady,
+                      "the loop's start dragged in does not move the playhead: " + report (played.second));
+
+            // After the drag it still loops, in the new range.
+            f.play (200);
+            double lowest = 1e9, highest = -1e9;
+            bool wrapped = false;
+            double last = at();
+            for (int i = 0; i < 50; ++i)
+            {
+                f.play (4);
+                lowest = std::min (lowest, at());
+                highest = std::max (highest, at());
+                wrapped = wrapped || at() < last;
+                last = at();
+            }
+            r.expect (wrapped && lowest >= 1.15 - 1e-6 && highest <= 2.0 + 1e-6,
+                      "and then loops in the new range: " + juce::String (lowest, 3) + " to "
+                          + juce::String (highest, 3) + (wrapped ? ", went back" : ", never went back"));
+
+            // The end dragged in past the playhead: from there it plays on out of the loop,
+            // without jumping on by the loops it had played.
+            played = f.unstopped (
+                [&]
+                {
+                    if (! goneRound())
+                        return std::pair { false, Drag {} };
+                    return std::pair { true, drag (1.0, 2.0, 1.0, 1.3, 20) };
+                });
+            r.expect (played.first && played.second.steady && played.second.highest < 1.8,
+                      "the loop's end dragged in past the playhead does not move it: " + report (played.second));
+
+            // The loop turned off: it plays on from where it was.
+            const auto turnedOff = f.unstopped (
+                [&]
+                {
+                    if (! goneRound())
+                        return std::pair { false, Drag {} };
+                    Drag d;
+                    const auto before = at();
+                    f.transport->setLoop (false, 1.0, 2.0);
+                    f.render (2);
+                    f.transport->poll();
+                    const auto step = at() - before;
+                    d.steady = step > -1e-6 && step < 4 * blockSeconds;
+                    d.worstStep = step;
+                    d.lowest = std::min (before, at());
+                    d.highest = std::max (before, at());
+                    d.seen << juce::String (before, 3) << " " << juce::String (at(), 3);
+                    return std::pair { true, d };
+                });
+            r.expect (turnedOff.first && turnedOff.second.steady,
+                      "the loop turned off does not move the playhead: " + report (turnedOff.second));
+        }
+
         /** A tempo change while it loops keeps it looping, in the loop at its new place (#187).
             The page sends the new tempo, every clip's new place, a seek and the loop's new
             range in one batch. The seek reaches the audio thread only at its next block, so the
@@ -666,6 +836,8 @@ namespace collabgod
                 a->setProperty ("gainDb", -12.0);
                 a->setProperty ("fadeIn", 0.0);
                 a->setProperty ("fadeOut", 0.0);
+                a->setProperty ("fadeInCurve", 0.0);
+                a->setProperty ("fadeOutCurve", 0.0);
                 if (type == "clipAdd")
                 {
                     a->setProperty ("sampleHash", "hash-tone");
@@ -984,6 +1156,217 @@ namespace collabgod
             r.expect (! f.transport->state().playing, "stop when asked stays stopped");
         }
 
+        /** Chad on Windows (#198): a clip whose fade out is as long as it, a loop that starts
+            before the clip and ends before the clip does, and the fade out's curve wiggled for a
+            few seconds while it plays: it stopped playing. Through the bridge, as the page sends it. */
+        void testFadeCurveWiggledInLoop (Results& r, double loopStart, double loopEnd)
+        {
+            say ("A whole-clip fade out wiggled in a loop from " + juce::String (loopStart, 1) + " to "
+                 + juce::String (loopEnd, 1) + " s keeps playing");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+            const auto tone = writeTone (temp.folder.getChildFile ("tone.wav"), 220.0, 2.0);
+            f.addClip ("t1", "c1", 1.0, 2.0, tone);
+            const auto clipSet = [] (double curve)
+            {
+                auto* a = new juce::DynamicObject();
+                a->setProperty ("id", "c1");
+                a->setProperty ("trackId", "t1");
+                a->setProperty ("start", 1.0);
+                a->setProperty ("length", 2.0);
+                a->setProperty ("offset", 0.0);
+                a->setProperty ("gainDb", 0.0);
+                a->setProperty ("fadeIn", 0.0);
+                a->setProperty ("fadeOut", 2.0);
+                a->setProperty ("fadeInCurve", 0.0);
+                a->setProperty ("fadeOutCurve", curve);
+                return command ("clipSet", a);
+            };
+            f.batch ({ clipSet (0.0) });
+            f.transport->setLoop (true, loopStart, loopEnd);
+            f.transport->seek (loopStart);
+            r.expect (f.start(), "it plays");
+            auto* d = f.device();
+            if (d == nullptr)
+                return;
+
+            // Wiggled every 20 ms for four seconds, then left alone for four.
+            constexpr int wiggles = 200, after = 400;
+            d->startRecording ((2 * wiggles + after) * block);
+            std::vector<double> positions;
+            for (int i = 0; i < wiggles; ++i)
+            {
+                f.batch ({ clipSet (0.15 * std::sin (i * 0.5)) });
+                for (int b = 0; b < 2; ++b)
+                {
+                    f.render (1);
+                    positions.push_back (f.transport->state().position);
+                }
+            }
+            for (int b = 0; b < after; ++b)
+            {
+                f.render (1);
+                positions.push_back (f.transport->state().position);
+            }
+            const auto heard = d->getRecording();
+            const auto s = f.transport->state();
+
+            // Each 10 ms block heard where the clip is, away from the loop's ends, has at least
+            // half the quietest level the fade can have there: the tone's 0.25, by t^1.4 at the
+            // most bowed curve sent, t from 1 at the clip's start to 0 at its end. Allowing a
+            // block for where the position was read.
+            // Nothing counts until the clip is first heard: play's own start-up is silent for a few
+            // blocks before that, 2 to 13 here with no edit at all, more on a slow runner, while
+            // the position the transport reports already moves (CI found it with the loop over
+            // the whole clip, the one case where the clip should sound from the first block).
+            // But no more than 20 blocks after it should be heard, so a long silence at the start
+            // still fails (Chad's review).
+            std::size_t firstHeard = 0, shouldSound = 0;
+            while (firstHeard < positions.size()
+                   && peakOf (heard, static_cast<int> (firstHeard) * block, block) < 0.01f)
+                ++firstHeard;
+            while (shouldSound < positions.size() && positions[shouldSound] < std::max (1.0, loopStart))
+                ++shouldSound;
+            int expected = 0, silentBlocks = 0, firstSilent = -1, run = 0, longestRun = 0;
+            for (std::size_t b = std::min (firstHeard, shouldSound + 20); b < positions.size(); ++b)
+            {
+                const auto at = positions[b];
+                if (at < std::max (1.0, loopStart) + 0.1 || at > std::min (3.0, loopEnd) - 0.1)
+                    continue;
+                const auto least = 0.5 * 0.25 * std::pow (std::max (0.0, (3.0 - (at + 0.02)) / 2.0), 1.4);
+                if (least < 0.002)
+                    continue;
+                ++expected;
+                const auto peak = peakOf (heard, static_cast<int> (b) * block, block);
+                if (peak < least)
+                {
+                    ++silentBlocks;
+                    if (firstSilent < 0)
+                        firstSilent = static_cast<int> (b);
+                    longestRun = std::max (longestRun, ++run);
+                }
+                else
+                    run = 0;
+            }
+            say ("  " + juce::String (silentBlocks) + " of " + juce::String (expected)
+                 + " blocks inside the clip silent, at most " + juce::String (longestRun) + " in a row"
+                 + (firstSilent >= 0 ? ", the first " + juce::String (firstSilent * blockSeconds, 2) + " s in" : "")
+                 + "; playing " + (s.playing ? "yes" : "no") + ", resumes " + juce::String (s.resumes));
+            r.expect (s.playing, "it is still playing");
+            // The bug was silence for as long as the edits went on: dozens of blocks in a row. A
+            // lone silent block is reported above, not failed on: a graph swap or Tracktion
+            // muting a block can cost one (docs/realtime.md).
+            r.expect (expected > 100 && longestRun <= 2,
+                      "it never goes silent inside the clip: " + juce::String (silentBlocks) + " of "
+                          + juce::String (expected) + " blocks silent, at most " + juce::String (longestRun)
+                          + " in a row, the first " + juce::String (firstSilent * blockSeconds, 2) + " s in");
+            f.transport->setLoop (false, loopStart, loopEnd);
+        }
+
+        /** An edit just before the loop goes round leaves no gap at the start of the next pass
+            (#224). Its hand-over came after the loop had gone back, and the clip as it is had
+            been made to start where the old one handed over, which the next pass had not reached:
+            20 to 50 ms of silence at the start of each pass inside the clip. Through the bridge,
+            as the page sends it: the clip's gain nudged once a pass, a block before the loop's end. */
+        void testEditBeforeLoopEnd (Results& r, double loopStart, double loopEnd)
+        {
+            say ("An edit just before the loop's end, looping from " + juce::String (loopStart, 1) + " to "
+                 + juce::String (loopEnd, 1) + " s, leaves no gap on the next pass");
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            f.settle();
+            const auto tone = writeTone (temp.folder.getChildFile ("tone.wav"), 220.0, 2.0);
+            f.addClip ("t1", "c1", 1.0, 2.0, tone);
+            const auto clipSet = [] (double gainDb)
+            {
+                auto* a = new juce::DynamicObject();
+                a->setProperty ("id", "c1");
+                a->setProperty ("trackId", "t1");
+                a->setProperty ("start", 1.0);
+                a->setProperty ("length", 2.0);
+                a->setProperty ("offset", 0.0);
+                a->setProperty ("gainDb", gainDb);
+                a->setProperty ("fadeIn", 0.0);
+                a->setProperty ("fadeOut", 0.0);
+                a->setProperty ("fadeInCurve", 0.0);
+                a->setProperty ("fadeOutCurve", 0.0);
+                return command ("clipSet", a);
+            };
+            f.transport->setLoop (true, loopStart, loopEnd);
+            f.transport->seek (loopStart);
+            r.expect (f.start(), "it plays");
+            auto* d = f.device();
+            if (d == nullptr)
+                return;
+
+            const auto passes = 6;
+            const auto blocks = static_cast<int> ((passes + 1) * (loopEnd - loopStart) / blockSeconds);
+            d->startRecording (blocks * block);
+            std::vector<double> positions;
+            int edits = 0, firstEdit = -1;
+            auto editedThisPass = false;
+            for (int b = 0; b < blocks; ++b)
+            {
+                const auto at = f.transport->state().position;
+                // The last block of the pass: the next one goes round.
+                if (at < loopEnd && at + 1.5 * blockSeconds > loopEnd && ! editedThisPass)
+                {
+                    f.batch ({ clipSet (edits % 2 == 0 ? -1.0 : 0.0) });
+                    ++edits;
+                    if (firstEdit < 0)
+                        firstEdit = b;
+                    editedThisPass = true;
+                }
+                else if (at < loopEnd - 0.5)
+                    editedThisPass = false;
+                f.render (1);
+                positions.push_back (f.transport->state().position);
+            }
+            const auto heard = d->getRecording();
+            const auto s = f.transport->state();
+
+            // Every 10 ms block after the first edit with the playhead inside the clip has the
+            // tone in it: 0.25, 1 dB down at the most, through the master's headroom, and at least
+            // half of that. The block that goes round has the end of one pass and the start of the
+            // next in it, so it never counts as silent when either sounds.
+            const auto least = 0.5f * 0.25f * juce::Decibels::decibelsToGain (-1.0f)
+                               * juce::Decibels::decibelsToGain (EngineProjection::headroomDb);
+            int expected = 0, silentBlocks = 0, firstSilent = -1, run = 0, longestRun = 0;
+            for (std::size_t b = static_cast<std::size_t> (std::max (0, firstEdit)); b < positions.size(); ++b)
+            {
+                const auto at = positions[b];
+                if (at < std::max (1.0, loopStart) + blockSeconds || at > std::min (3.0, loopEnd))
+                    continue;
+                ++expected;
+                if (peakOf (heard, static_cast<int> (b) * block, block) < least)
+                {
+                    ++silentBlocks;
+                    if (firstSilent < 0)
+                        firstSilent = static_cast<int> (b);
+                    longestRun = std::max (longestRun, ++run);
+                }
+                else
+                    run = 0;
+            }
+            say ("  " + juce::String (edits) + " edits; " + juce::String (silentBlocks) + " of "
+                 + juce::String (expected) + " blocks inside the clip silent, at most " + juce::String (longestRun)
+                 + " in a row"
+                 + (firstSilent >= 0
+                        ? ", the first at " + juce::String (positions[static_cast<std::size_t> (firstSilent)], 3) + " s"
+                        : "")
+                 + "; playing " + (s.playing ? "yes" : "no"));
+            r.expect (s.playing && edits >= passes - 1, "it plays on, edited once a pass");
+            // The gap was two to five silent blocks at the start of every pass. A lone silent block
+            // is allowed for a graph swap or Tracktion muting one (docs/realtime.md).
+            r.expect (expected > 100 && silentBlocks <= 1,
+                      "no gap at the start of a pass: " + juce::String (silentBlocks) + " of " + juce::String (expected)
+                          + " blocks inside the clip silent, at most " + juce::String (longestRun) + " in a row");
+            f.transport->setLoop (false, loopStart, loopEnd);
+        }
+
         void testThroughTheBridge (Results& r)
         {
             say ("The commands through the bridge, and the frame");
@@ -1065,11 +1448,17 @@ namespace collabgod
         testPositionMovesAndStops (r);
         testLoop (r);
         testLoopFromOutside (r);
+        testLoopDraggedAfterGoingRound (r);
         testTempoChangeWhileLooping (r);
         testMetronome (r);
         testTempoMovesNoClip (r);
         testKeepsPlaying (r);
         testThroughTheBridge (r);
+        testFadeCurveWiggledInLoop (r, 0.0, 2.0);
+        testFadeCurveWiggledInLoop (r, 0.5, 2.5);
+        testFadeCurveWiggledInLoop (r, 1.0, 3.0);
+        testEditBeforeLoopEnd (r, 1.5, 2.5);
+        testEditBeforeLoopEnd (r, 1.0, 3.0);
         say (juce::String (r.passed) + " passed, " + juce::String (r.failed) + " failed");
         return r.failed == 0 ? 0 : 1;
     }

@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-01 (accepted 2026-12-04)
 - **Deciders:** Chad
+- **Amended by:** #224: an edit to a sounding clip hands over in the device's reference samples, with both copies whole, so one inside a clip's own fade is heard straight away and loops are handled (see "Amendment").
 
 ## Context
 
@@ -75,3 +76,15 @@ The rebuild is the cost, not the change to the edit, and it is in line with the 
 | WAV, pitched up 2 semitones (SoundTouch) | 247 Hz | 0.10 ms (2.69) | 0 of 100 | 0 of 280 |
 
 Every format plays at the right pitch with no missed reads, and well inside a 10 ms block. SoundTouch's worst block, at 2.7 ms, is the one to watch with many stretched clips on a slower machine. These are 1-second files on a fast disk, and `--edit-check` writes its tones just before it plays, so every read it makes is already cached. Nothing has measured a large library on a slow disk, or a clip whose file has not been read yet; #185 does.
+
+## Amendment (#224, 2026-12-13)
+
+Chad chose that an edit inside a playing fade be heard straight away (#198's pull request, ADR-0027), so decision 5 changed how a sounding clip hands over. The look-ahead, the late fades and the timer stay as they were. The clip as it was is no longer cut or shortened: it plays on as it is and fades out over 10 ms from the look-ahead. The clip as it is is written whole at once and fades in over the same 10 ms. Both keep their own fades. The 10 ms lines are not Tracktion's clip fades but a range of the device's reference samples on each clip, which a patch to Tracktion's `FadeInOutNode` multiplies the clip by (`cmake/TracktionPatches.cmake`, patch 5). Edits a frame apart each hand over once the clip they replace has finished coming in. So:
+
+- The consequence that an edit inside a clip's own fade waits for the fade, and a clip removed in its fade in plays on until it is done, no longer holds: each is heard from the look-ahead and the crossing on.
+- Clips with too little left for a full fade, and clips that start after the look-ahead, need no rule of their own.
+- A loop that goes round before the hand-over no longer leaves a fade to end early: reference samples only go forward, so the next pass plays each clip as it is now. A seek doesn't end a fade either: the crossing happens at its reference samples wherever the playhead has gone, so the clip as it is comes in over 10 ms there as it would have. A stop ends fades at once. So does the device starting again, which starts the reference from 0: the next batch or the timer, whichever comes first, ends every fade made before it, and an edit never hands over after one of them.
+- The engine depends on two more patches to the same node than the three listed above: the fade curves (ADR-0027) and this hand-over. `--projection-test` fails with a cut at every edit to a sounding clip without it.
+- Neither copy's end changes while it sounds, so the reader patch above no longer matters to edits, but it stays for any change of a clip's end.
+
+`--projection-test` checks that an edit inside each kind of fade plays the new level exactly within the look-ahead and the crossing, and `--transport-test` that edits just before a loop's end leave no gap on the next pass (docs/realtime.md, "Fades on edits").

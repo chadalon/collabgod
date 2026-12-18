@@ -103,6 +103,8 @@ export function benchmarkSession(samples: GeneratedSamples, options: BenchmarkSe
         gain: -Math.floor(next() * 7),
         fadeIn: fade,
         fadeOut: next() < 0.25 ? beat * 2 : 0,
+        fadeInCurve: 0,
+        fadeOutCurve: 0,
         sample,
       },
     });

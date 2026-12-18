@@ -16,9 +16,12 @@ import {
   type Clip,
   type ClipId,
   effectiveFades,
+  fadeExponent,
   fileTimeAt,
   MAX_CLIP_GAIN_DB,
+  MAX_FADE_CURVE,
   MIN_CLIP_GAIN_DB,
+  MIN_FADE_CURVE,
   type NewClip,
   type RejectReason,
   Session,
@@ -30,9 +33,10 @@ import {
   trackPositionAt,
 } from '@collabgod/session';
 import { type Camera, rowToY, tickToX } from './timeline/camera';
+import { metrics } from './timeline/palette';
 
 /** Which part of a clip the pointer is on, and so what dragging it does. */
-export type ClipPart = 'body' | 'left' | 'right' | 'fadeIn' | 'fadeOut' | 'gain';
+export type ClipPart = 'body' | 'left' | 'right' | 'fadeIn' | 'fadeOut' | 'fadeInCurve' | 'fadeOutCurve' | 'gain';
 
 export interface ClipHit {
   readonly clipId: ClipId;
@@ -51,6 +55,10 @@ export const handles = {
    */
   minWidthForEdges: 18,
   minWidthForGain: 40,
+  /** How near a fade's curve a press grabs it, in CSS pixels. */
+  curve: 5,
+  /** A fade narrower than this has no curve to grab: it is all but an edge. */
+  minWidthForCurve: 8,
 } as const;
 
 /** Where a clip is drawn, in CSS pixels inside the arrangement, as the clip shader places it. */
@@ -62,25 +70,81 @@ export interface ClipBox {
   /** Where the fade handles are, from the clip's left edge. */
   readonly fadeInX: number;
   readonly fadeOutX: number;
+  /** Where the waveform, and each fade's curve, begins below the clip's top: under its name strip. */
+  readonly bodyTop: number;
+  /** Each fade's exponent, as the shader draws its curve (`fadeExponent`, #198). */
+  readonly fadeInExponent: number;
+  readonly fadeOutExponent: number;
 }
 
 export function clipBox(clip: Clip, row: number, camera: Camera): ClipBox {
   const x = tickToX(camera, clip.start);
   const width = Math.max(clip.length / camera.ticksPerPx, 1);
   const fades = effectiveFades(clip);
+  const height = Math.max(camera.trackHeight - 2, 1);
   return {
     x,
     y: rowToY(camera, row) + 1,
     width,
-    height: Math.max(camera.trackHeight - 2, 1),
+    height,
     fadeInX: fades.fadeIn / camera.ticksPerPx,
     fadeOutX: width - fades.fadeOut / camera.ticksPerPx,
+    // As the renderer gives the shader its `u_header`.
+    bodyTop: camera.trackHeight >= metrics.minTrackForNames ? Math.min(metrics.clipHeader, height - 1) : 0,
+    fadeInExponent: fadeExponent(clip.fadeInCurve),
+    fadeOutExponent: fadeExponent(clip.fadeOutCurve),
   };
 }
 
 /**
- * The part of a clip at `x`, `y` in a box: handles first, then edges, then the body. Fade and
- * gain handles are only where they are drawn: on the selected clip, if it is wide enough.
+ * How far `x`, `y` is from the curve a fade draws in its box, in CSS pixels: the line between
+ * the shaded part above it and the waveform, as the clip shader draws it. `from` and `to` are
+ * the fade's ends from the clip's left edge, silent end first; the curve's level at t of the way
+ * from the silent end is t^exponent, from the bottom of the body at 0 to its top at 1.
+ */
+function distanceToCurve(box: ClipBox, from: number, to: number, exponent: number, x: number, y: number): number {
+  const top = box.y + box.bodyTop;
+  const height = Math.max(box.height - box.bodyTop, 1);
+  const width = Math.abs(to - from);
+  const pointAt = (t: number): [number, number] => [box.x + from + (to - from) * t, top + (1 - t ** exponent) * height];
+  // The curve is monotonic both ways, so each piece of it between two points on it lies inside
+  // the box those points span: the distance to that box is as near as the piece can come. A
+  // first pass over a few hundred points gives a distance the curve does reach, and only pieces
+  // whose box is nearer than that are searched again, in steps under a pixel wide. At any zoom,
+  // and at a steep end, the answer is within a pixel of the line as drawn (Chad's review: with
+  // points alone, most of a fade 8,000 pixels wide could not be grabbed).
+  const pieces = Math.min(256, Math.max(16, Math.ceil(width + height)));
+  const points = Array.from({ length: pieces + 1 }, (_, i) => pointAt(i / pieces));
+  let nearest = Math.min(...points.map(([px, py]) => Math.hypot(x - px, y - py)));
+  const steps = Math.min(4096, Math.max(1, Math.ceil(width / pieces)));
+  for (let i = 0; i < pieces; i++) {
+    const [ax, ay] = pointAt(i / pieces);
+    const [bx, by] = pointAt((i + 1) / pieces);
+    const dx = Math.max(Math.min(ax, bx) - x, 0, x - Math.max(ax, bx));
+    const dy = Math.max(Math.min(ay, by) - y, 0, y - Math.max(ay, by));
+    if (Math.hypot(dx, dy) >= nearest) continue;
+    for (let j = 1; j <= steps; j++) {
+      const [px, py] = pointAt((i + j / steps) / pieces);
+      const [qx, qy] = pointAt((i + (j - 1) / steps) / pieces);
+      nearest = Math.min(nearest, distanceToSegment(x, y, qx, qy, px, py));
+    }
+  }
+  return nearest;
+}
+
+/** How far `x`, `y` is from the straight line between `ax`, `ay` and `bx`, `by`. */
+function distanceToSegment(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
+  const lx = bx - ax;
+  const ly = by - ay;
+  const length = lx * lx + ly * ly;
+  const t = length === 0 ? 0 : clamp(((x - ax) * lx + (y - ay) * ly) / length, 0, 1);
+  return Math.hypot(x - (ax + t * lx), y - (ay + t * ly));
+}
+
+/**
+ * The part of a clip at `x`, `y` in a box: handles first, then edges, then a fade's curve, then
+ * the body. Fade and gain handles are only where they are drawn, and fade curves only grabbed,
+ * on the selected clip, if it is wide enough.
  */
 export function partAt(box: ClipBox, x: number, y: number, selected: boolean): ClipPart | undefined {
   if (x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height) return undefined;
@@ -96,6 +160,18 @@ export function partAt(box: ClipBox, x: number, y: number, selected: boolean): C
   if (box.width >= handles.minWidthForEdges) {
     if (local <= handles.edge) return 'left';
     if (local >= box.width - handles.edge) return 'right';
+  }
+  if (selected && box.width >= handles.minWidthForEdges && y > box.y + box.bodyTop - handles.curve) {
+    // The nearer of the two curves, where both are near: each is drawn on its own side.
+    const fadeIn =
+      box.fadeInX >= handles.minWidthForCurve
+        ? distanceToCurve(box, 0, box.fadeInX, box.fadeInExponent, x, y)
+        : Number.POSITIVE_INFINITY;
+    const fadeOut =
+      box.width - box.fadeOutX >= handles.minWidthForCurve
+        ? distanceToCurve(box, box.width, box.fadeOutX, box.fadeOutExponent, x, y)
+        : Number.POSITIVE_INFINITY;
+    if (Math.min(fadeIn, fadeOut) <= handles.curve) return fadeIn <= fadeOut ? 'fadeInCurve' : 'fadeOutCurve';
   }
   return 'body';
 }
@@ -155,6 +231,8 @@ export function cursorFor(part: ClipPart | undefined): string {
     case 'fadeIn':
     case 'fadeOut':
       return 'col-resize';
+    case 'fadeInCurve':
+    case 'fadeOutCurve':
     case 'gain':
       return 'ns-resize';
     case 'body':
@@ -181,7 +259,15 @@ export type Gesture =
       readonly copyId?: ClipId;
       readonly newTrackId?: TrackId;
     }
-  | { readonly kind: 'left' | 'right' | 'fadeIn' | 'fadeOut'; readonly clip: Clip }
+  | { readonly kind: 'left' | 'right'; readonly clip: Clip }
+  /**
+   * A fade's length, by its handle. `grab` is ticks from the handle to where it was pressed, so
+   * the fade's end moves by as far as the pointer does and never jumps by how far off its centre
+   * the handle was pressed (Chad's review); none means pressed at its centre.
+   */
+  | { readonly kind: 'fadeIn' | 'fadeOut'; readonly clip: Clip; readonly grab?: number }
+  /** A fade's curve (#198), by the curve itself, dragged up and down from `downY`. */
+  | { readonly kind: 'fadeInCurve' | 'fadeOutCurve'; readonly clip: Clip; readonly downY: number }
   /** Clip gain, by dragging up and down from `downY`. */
   | { readonly kind: 'gain'; readonly clip: Clip; readonly downY: number };
 
@@ -193,9 +279,10 @@ export interface PointerAt {
   readonly tick: number;
   /** The track row under it: may be above the first track or below the last. */
   readonly row: number;
-  /** CSS pixels down the arrangement. */
+  /** CSS pixels along and down the arrangement. */
+  readonly x: number;
   readonly y: number;
-  /** Shift: no snapping to the grid, and fine steps for gain. */
+  /** Shift: no snapping to the grid, and fine steps for gain and fade curves. */
   readonly fine: boolean;
 }
 
@@ -210,6 +297,26 @@ export interface GestureContext {
 /** Decibels of clip gain per CSS pixel dragged, and with Shift held. */
 export const GAIN_DB_PER_PX = 0.25;
 export const FINE_GAIN_DB_PER_PX = 0.05;
+
+/**
+ * A fade's curve per CSS pixel a fade handle is dragged up, and with Shift held: 100 pixels from a
+ * straight line to the most bowed. Curves go in steps of `FADE_CURVE_STEP`.
+ */
+export const CURVE_PER_PX = 0.01;
+export const FINE_CURVE_PER_PX = 0.002;
+export const FADE_CURVE_STEP = 0.01;
+/** A fade's curve after the pointer moved `up` CSS pixels from where it went down. */
+export function fadeCurveAfter(curve: number, up: number, fine: boolean): number {
+  if (up === 0) return curve;
+  const step = fine ? FINE_CURVE_PER_PX : CURVE_PER_PX;
+  const next = clamp(
+    Math.round((curve + up * step) / FADE_CURVE_STEP) * FADE_CURVE_STEP,
+    MIN_FADE_CURVE,
+    MAX_FADE_CURVE,
+  );
+  // Rounded to the step exactly as it is written (0.29, not 0.29000000000000004), and never -0.
+  return Number(next.toFixed(2)) || 0;
+}
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
@@ -261,18 +368,35 @@ export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureC
     }
     // A fade stops where the other begins: fades that overlap are scaled down to fit when they
     // play and are drawn, so neither handle would stay under the pointer. The other fade is
-    // kept as it is heard, which also mends fades that overlap from before.
-    case 'fadeIn': {
-      const fadeOut = effectiveFades(clip).fadeOut;
-      const fadeIn = clamp(snap(at.tick) - clip.start, 0, clip.length - fadeOut);
-      if (fadeIn === clip.fadeIn && fadeOut === clip.fadeOut) return undefined;
-      return { type: 'clip.fade', clipId: clip.id, fadeIn, fadeOut };
-    }
+    // kept as it is heard, which also mends fades that overlap from before. Only what changes
+    // is in the operation, so whatever someone else changes meanwhile, a curve included, stays.
+    case 'fadeIn':
     case 'fadeOut': {
-      const fadeIn = effectiveFades(clip).fadeIn;
-      const fadeOut = clamp(end - snap(at.tick), 0, clip.length - fadeIn);
-      if (fadeIn === clip.fadeIn && fadeOut === clip.fadeOut) return undefined;
-      return { type: 'clip.fade', clipId: clip.id, fadeIn, fadeOut };
+      const heard = effectiveFades(clip);
+      const lengths: { fadeIn?: number; fadeOut?: number } = {};
+      const handle = snap(at.tick - (gesture.grab ?? 0));
+      if (gesture.kind === 'fadeIn') {
+        const fadeIn = clamp(handle - clip.start, 0, clip.length - heard.fadeOut);
+        if (fadeIn !== clip.fadeIn) lengths.fadeIn = fadeIn;
+        if (heard.fadeOut !== clip.fadeOut) lengths.fadeOut = heard.fadeOut;
+      } else {
+        const fadeOut = clamp(end - handle, 0, clip.length - heard.fadeIn);
+        if (fadeOut !== clip.fadeOut) lengths.fadeOut = fadeOut;
+        if (heard.fadeIn !== clip.fadeIn) lengths.fadeIn = heard.fadeIn;
+      }
+      if (Object.keys(lengths).length === 0) return undefined;
+      return { type: 'clip.fade', clipId: clip.id, ...lengths };
+    }
+    // Up bows the curve up, down bows it down; only the curve is in the operation.
+    case 'fadeInCurve': {
+      const fadeInCurve = fadeCurveAfter(clip.fadeInCurve, gesture.downY - at.y, at.fine);
+      if (fadeInCurve === clip.fadeInCurve) return undefined;
+      return { type: 'clip.fade', clipId: clip.id, fadeInCurve };
+    }
+    case 'fadeOutCurve': {
+      const fadeOutCurve = fadeCurveAfter(clip.fadeOutCurve, gesture.downY - at.y, at.fine);
+      if (fadeOutCurve === clip.fadeOutCurve) return undefined;
+      return { type: 'clip.fade', clipId: clip.id, fadeOutCurve };
     }
     case 'gain': {
       const step = at.fine ? FINE_GAIN_DB_PER_PX : GAIN_DB_PER_PX;
@@ -285,6 +409,12 @@ export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureC
       return { type: 'clip.gain', clipId: clip.id, gain };
     }
   }
+}
+
+/** The tick a fade's handle is at: where the fade ends, as it is heard and drawn. */
+export function fadeHandleTick(clip: Clip, which: 'fadeIn' | 'fadeOut'): number {
+  const heard = effectiveFades(clip);
+  return which === 'fadeIn' ? clip.start + heard.fadeIn : clip.start + clip.length - heard.fadeOut;
 }
 
 /** A new track's name for a sample: its file name without the extension. */
@@ -310,6 +440,8 @@ export function newClipOf(clip: Clip, id: ClipId): NewClip {
     gain: clip.gain,
     fadeIn: clip.fadeIn,
     fadeOut: clip.fadeOut,
+    fadeInCurve: clip.fadeInCurve,
+    fadeOutCurve: clip.fadeOutCurve,
     sample: clip.sample,
   };
 }
@@ -368,14 +500,35 @@ export function describeGesture(gesture: Gesture, change: Change | undefined, te
     case 'right':
       return 'Trimming the end';
     case 'fadeIn':
-      return `Fade in ${seconds(change?.type === 'clip.fade' ? change.fadeIn : gesture.clip.fadeIn)}`;
+    case 'fadeInCurve': {
+      const fade = change?.type === 'clip.fade' ? change : undefined;
+      const curve = fade?.fadeInCurve ?? gesture.clip.fadeInCurve;
+      return `Fade in ${seconds(fade?.fadeIn ?? gesture.clip.fadeIn)}, ${describeCurve(curve)}`;
+    }
     case 'fadeOut':
-      return `Fade out ${seconds(change?.type === 'clip.fade' ? change.fadeOut : gesture.clip.fadeOut)}`;
+    case 'fadeOutCurve': {
+      const fade = change?.type === 'clip.fade' ? change : undefined;
+      const curve = fade?.fadeOutCurve ?? gesture.clip.fadeOutCurve;
+      return `Fade out ${seconds(fade?.fadeOut ?? gesture.clip.fadeOut)}, ${describeCurve(curve)}`;
+    }
     case 'gain': {
       const gain = change?.type === 'clip.gain' ? change.gain : gesture.clip.gain;
       return `Gain ${gain > 0 ? '+' : ''}${gain.toFixed(1)} dB`;
     }
   }
+}
+
+/** A fade's curve for the status line: its value, and which way it bows. */
+export function describeCurve(curve: number): string {
+  if (curve === 0) return 'curve 0 (straight)';
+  return `curve ${curve > 0 ? '+' : ''}${curve.toFixed(2)} (${curve > 0 ? 'bowed up' : 'bowed down'})`;
+}
+
+/** A double click on a fade's curve: back to a straight line. Undefined if it is straight already. */
+export function straightenFade(clip: Clip, which: 'fadeIn' | 'fadeOut'): Change | undefined {
+  if (which === 'fadeIn')
+    return clip.fadeInCurve === 0 ? undefined : { type: 'clip.fade', clipId: clip.id, fadeInCurve: 0 };
+  return clip.fadeOutCurve === 0 ? undefined : { type: 'clip.fade', clipId: clip.id, fadeOutCurve: 0 };
 }
 
 /**

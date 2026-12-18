@@ -111,7 +111,7 @@ export const AudioChoice = t.object(
     device: t.string('An output device of that type; empty for its default device'),
     sampleRate: t.number("Samples per second; 0 for the device's own"),
     bufferSize: t.integer(
-      "Samples per block; 0 for the device's own (in exclusive mode, the smallest of at least 10 ms)",
+      "Samples per block; 0 for the app's default: the smallest the device offers of at least 10 ms, or the device's own if that is longer",
     ),
     audioThreads: t.integer(
       "CPUs the engine may use for audio, the audio thread included; 0 for the app's default (one, until #113)",
@@ -253,6 +253,10 @@ const clipFields = {
   gainDb: t.number('Clip gain in decibels, -96 to 24'),
   fadeIn: t.number('Seconds; with fadeOut, no more than length'),
   fadeOut: t.number('Seconds'),
+  fadeInCurve: t.number(
+    "The fade in's curve, -1 to 1, 0 a straight line: its level at t, from 0 to 1 through the fade, is t^(2^(-3 x curve)) (fadeGain in @collabgod/session, ADR-0027)",
+  ),
+  fadeOutCurve: t.number("The fade out's curve, likewise, with t from 1 where it starts to 0 at the clip's end"),
 } as const;
 
 export const ClipAddCommand = t.object(
@@ -802,6 +806,8 @@ export const functions = {
                 gainDb: -3,
                 fadeIn: 0.01,
                 fadeOut: 0.05,
+                fadeInCurve: 0,
+                fadeOutCurve: -0.5,
                 sampleHash: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
                 file: 'C:\\Samples\\kick.wav',
                 playable: true,
@@ -1078,6 +1084,8 @@ export const commands = {
       gainDb: -3,
       fadeIn: 0.01,
       fadeOut: 0.05,
+      fadeInCurve: 0,
+      fadeOutCurve: -0.5,
       sampleHash: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
       file: 'C:\\Samples\\kick.wav',
     },
@@ -1085,7 +1093,18 @@ export const commands = {
   clipSet: command({
     doc: 'Gives a clip new values, all at once. A clip sounding now crosses over to them with a short fade',
     args: ClipSetCommand,
-    example: { id: 'c1', trackId: 't2', start: 2, length: 0.25, offset: 0.5, gainDb: 0, fadeIn: 0, fadeOut: 0 },
+    example: {
+      id: 'c1',
+      trackId: 't2',
+      start: 2,
+      length: 0.25,
+      offset: 0.5,
+      gainDb: 0,
+      fadeIn: 0.1,
+      fadeOut: 0,
+      fadeInCurve: 0.25,
+      fadeOutCurve: 0,
+    },
   }),
   clipRemove: command({
     doc: 'Removes a clip. One sounding now fades out first',

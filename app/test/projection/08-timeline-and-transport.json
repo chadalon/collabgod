@@ -19,6 +19,8 @@
         "gainDb": 0,
         "fadeIn": 0,
         "fadeOut": 0,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
         "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "file": "${samples}/a.wav"
       }
@@ -41,7 +43,9 @@
         "offset": 0,
         "gainDb": 0,
         "fadeIn": 0,
-        "fadeOut": 0
+        "fadeOut": 0,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0
       }
     },
     {
@@ -68,6 +72,8 @@
         "gainDb": 0,
         "fadeIn": 0,
         "fadeOut": 0,
+        "fadeInCurve": 0,
+        "fadeOutCurve": 0,
         "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "file": "${samples}/a.wav"
       }
@@ -123,6 +129,8 @@
             "gainDb": 0,
             "fadeIn": 0,
             "fadeOut": 0,
+            "fadeInCurve": 0,
+            "fadeOutCurve": 0,
             "sampleHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "file": "${samples}/a.wav"
           }
