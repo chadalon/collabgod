@@ -388,6 +388,17 @@ namespace collabgod
         samples->analyseSample (params, reply);
     }
 
+    void BridgeHost::sampleLength (const bridge::SamplePath& params, bridge::Reply<bridge::SampleLength> reply)
+    {
+        count ("sampleLength");
+        if (samples == nullptr)
+        {
+            reply.fail (noSamples);
+            return;
+        }
+        samples->sampleLength (params, reply);
+    }
+
     void BridgeHost::samplePeaks (const bridge::PeaksRequest& params, bridge::Reply<bridge::SamplePeaks> reply)
     {
         count ("samplePeaks");

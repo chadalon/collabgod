@@ -601,6 +601,31 @@ namespace collabgod
         return out;
     }
 
+    LengthReading readSampleLength (const juce::File& file, juce::AudioFormatManager& formats)
+    {
+        LengthReading out;
+        if (! file.existsAsFile())
+        {
+            out.error = "\"" + file.getFileName() + "\" is not there any more";
+            return out;
+        }
+        // The same reader the engine and `readPeaks` use, so the length is the one they play and draw.
+        const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+        if (reader == nullptr)
+        {
+            out.error = "\"" + file.getFileName() + "\" is not audio that CollabGod can play";
+            return out;
+        }
+        if (reader->lengthInSamples <= 0 || reader->sampleRate <= 0)
+        {
+            out.error = "\"" + file.getFileName() + "\" holds no audio";
+            return out;
+        }
+        out.length.sampleRate = reader->sampleRate;
+        out.length.frames = reader->lengthInSamples;
+        return out;
+    }
+
     PeaksReading readPeaks (const juce::File& file, int framesPerPeak, juce::AudioFormatManager& formats,
                             const StopFlag* stop)
     {
@@ -744,6 +769,25 @@ namespace collabgod
                             reply.fail (reading->error);
                         else
                             reply (reading->info);
+                    });
+    }
+
+    void SampleHost::sampleLength (const bridge::SamplePath& params, const bridge::Reply<bridge::SampleLength>& reply)
+    {
+        if (! juce::File::isAbsolutePath (params.path))
+        {
+            reply.fail ("\"" + params.path + "\" is not a full path to a file");
+            return;
+        }
+        auto reading = std::make_shared<LengthReading>();
+        background ([file = juce::File (params.path), reading, formats = formatManager]
+                    { *reading = readSampleLength (file, *formats); },
+                    [reading, reply]
+                    {
+                        if (reading->error.isNotEmpty())
+                            reply.fail (reading->error);
+                        else
+                            reply (reading->length);
                     });
     }
 

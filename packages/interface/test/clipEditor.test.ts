@@ -53,12 +53,20 @@ function setup() {
   const notices: string[] = [];
   let ids = 0;
   let playhead = 0;
+  // Clip a's file is a minute long, unless a test says it is not known yet.
+  let fileSeconds: number | undefined = 60;
+  const lengthReads: ClipId[] = [];
+  let lengthArrives: () => void = () => undefined;
   const host: ClipEditorHost = {
     view: session,
     camera: () => camera,
     snap: (tick, free) => (free ? Math.round(tick) : Math.round(tick / 960) * 960),
     playhead: () => playhead,
-    fileSeconds: () => undefined,
+    fileSeconds: () => fileSeconds,
+    readFileSeconds: (clip) => {
+      lengthReads.push(clip.id);
+      return new Promise<void>((resolve) => (lengthArrives = resolve));
+    },
     newClipId: (): ClipId => `new${++ids}`,
     newTrackId: (): TrackId => `track${++ids}`,
     submit: (change) => {
@@ -83,6 +91,9 @@ function setup() {
     shown,
     notices,
     setPlayhead: (tick: number) => (playhead = tick),
+    setFileSeconds: (seconds: number | undefined) => (fileSeconds = seconds),
+    lengthReads,
+    lengthArrives: () => lengthArrives(),
     clip: (id: string): Clip | undefined => session.clips.get(id),
   };
 }
@@ -601,6 +612,7 @@ describe('the clip editor', () => {
       snap: (tick) => Math.round(tick / 960) * 960,
       playhead: () => 0,
       fileSeconds: () => undefined,
+      readFileSeconds: () => Promise.resolve(),
       newClipId: () => 'n',
       newTrackId: () => 't',
       submit: (change) => {
@@ -639,6 +651,7 @@ describe('the clip editor', () => {
       snap: (tick) => tick,
       playhead: () => 0,
       fileSeconds: () => undefined,
+      readFileSeconds: () => Promise.resolve(),
       newClipId: () => 'n',
       newTrackId: () => 't',
       submit: () => Promise.reject(new Error('the app is not answering')),
@@ -708,6 +721,51 @@ describe('the clip editor', () => {
     await settle();
     // To the grid line nearest tick 12000.
     expect(clip('a')).toMatchObject({ start: 9600, length: 2880 });
+  });
+
+  it("stops a right edge where the clip ends until its file's length is known, then at the end of the audio (#195)", async () => {
+    const { editor, submitted, setFileSeconds, lengthReads, lengthArrives } = setup();
+    // Known already: nothing to ask.
+    editor.select('a');
+    editor.down(1918, 36, none);
+    editor.cancel();
+    expect(lengthReads).toEqual([]);
+
+    // A project just opened: the waveform has not been read, so the length is asked for.
+    setFileSeconds(undefined);
+    editor.down(1918, 36, none);
+    expect(lengthReads).toEqual(['a']);
+    editor.move(2500, 36, none);
+    expect(editor.status).toBe('Trimming the end');
+    // Not lengthened meanwhile, but shortened all the same.
+    expect(editor.preview?.clips.get('a')?.length).toBe(9600);
+    editor.move(1500, 36, none);
+    expect(editor.preview?.clips.get('a')?.length).toBe(5760);
+    editor.move(2500, 36, none);
+    expect(editor.preview?.clips.get('a')?.length).toBe(9600);
+
+    // The length arrives with the pointer still: the edge goes on to it, and stops at the end of the audio.
+    setFileSeconds(10);
+    lengthArrives();
+    await settle();
+    expect(editor.preview?.clips.get('a')?.length).toBe(15_360);
+    editor.move(3500, 36, none);
+    expect(editor.preview?.clips.get('a')?.length).toBe(19_200);
+    editor.up(3500, 36, none);
+    expect(submitted).toEqual([{ type: 'clip.trim', clipId: 'a', to: 10 }]);
+    await settle();
+
+    // Let go before the length arrives: it changes nothing afterwards.
+    setFileSeconds(undefined);
+    editor.down(2878, 36, none);
+    editor.move(2000, 36, none);
+    editor.up(2000, 36, none);
+    expect(lengthReads).toEqual(['a', 'a']);
+    setFileSeconds(60);
+    lengthArrives();
+    await settle();
+    expect(submitted).toHaveLength(2);
+    expect(editor.preview).toBeUndefined();
   });
 
   it('selects what an undo or redo brought back or changed', () => {

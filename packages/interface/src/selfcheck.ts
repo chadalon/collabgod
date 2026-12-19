@@ -429,6 +429,11 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
       info.frames === 88_200 && info.sampleRate === 44_100 && info.channels === 1,
       `analyseSample: the tone is 2 s of mono 44.1 kHz, read as ${info.frames} frames at ${info.sampleRate} Hz`,
     );
+    const length = await call('sampleLength', { path });
+    check(
+      length.frames === info.frames && length.sampleRate === info.sampleRate,
+      `sampleLength: ${length.frames} frames at ${length.sampleRate} Hz, not the ${info.frames} at ${info.sampleRate} Hz analyseSample read`,
+    );
 
     // On its own, so the rest is checked even when the worker fails, which its own step reports.
     await step('samples', async () => {

@@ -192,6 +192,7 @@ export class Shell {
       snap: (tick, free) => timeline?.snapTick(tick, timeline.snap && !free) ?? Math.round(tick),
       playhead: () => timeline?.playhead ?? 0,
       fileSeconds: (clip) => project.sampleSeconds(clip.sample),
+      readFileSeconds: (clip) => project.readSampleLength(clip.sample),
       newClipId: () => newId('clip'),
       newTrackId: () => newId('track'),
       submit: (change) => project.edit(change),

@@ -141,6 +141,10 @@ function checkSamples(host: () => FakeHost): FakeHandlers {
         frames,
       };
     },
+    sampleLength: (p) => {
+      if (p.path !== CHECK_TONE) throw new Error(`${p.path} is not there any more`);
+      return { sampleRate: 44_100, frames };
+    },
     samplePeaks: (p) => ({ sampleRate: 44_100, frames, framesPerPeak: p.framesPerPeak, peaks: level0 }),
     droppedFiles: (p) => {
       const paths = p.files.filter((f) => f.startsWith('/'));

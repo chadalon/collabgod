@@ -298,6 +298,18 @@ describe('gestures', () => {
     expect(clipA(s).length).toBe(1);
   });
 
+  it('trims from the right no further than where the clip ends while the length of its file is not known (#195)', () => {
+    const s = session();
+    const clip = clipA(s);
+    expect(gestureChange({ kind: 'right', clip }, at(30_000), context(s))).toBeUndefined();
+    expect(gestureChange({ kind: 'right', clip }, at(clip.start + clip.length + 960), context(s))).toBeUndefined();
+    expect(gestureChange({ kind: 'right', clip }, at(14_000), context(s))).toEqual({
+      type: 'clip.trim',
+      clipId: 'a',
+      to: 3.5,
+    });
+  });
+
   it('never lets fades overlap, and mends fades that overlapped before', () => {
     const s = session();
     apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 4800, fadeOut: 0 });

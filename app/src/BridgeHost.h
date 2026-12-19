@@ -63,6 +63,7 @@ namespace collabgod
         void newMember (const bridge::NewMemberRequest&, bridge::Reply<bridge::NewMember>) override;
         void shareMembership (const bridge::MembershipShare&, bridge::Reply<void>) override;
         void analyseSample (const bridge::SamplePath&, bridge::Reply<bridge::SampleInfo>) override;
+        void sampleLength (const bridge::SamplePath&, bridge::Reply<bridge::SampleLength>) override;
         void samplePeaks (const bridge::PeaksRequest&, bridge::Reply<bridge::SamplePeaks>) override;
         void chooseAudioFiles (const bridge::AudioFilesDialog&, bridge::Reply<bridge::AudioFiles>) override;
         bridge::AudioFiles droppedFiles (const bridge::DroppedFiles&) override;

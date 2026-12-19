@@ -168,7 +168,8 @@ namespace collabgod
                 // reason, but not over their arguments.
                 const auto namesAFile =
                     juce::String (name) == "readProjectFile" || juce::String (name) == "writeProjectFile"
-                    || juce::String (name) == "analyseSample" || juce::String (name) == "samplePeaks";
+                    || juce::String (name) == "analyseSample" || juce::String (name) == "sampleLength"
+                    || juce::String (name) == "samplePeaks";
                 if (namesAFile)
                     r.expect (static_cast<bool> (answer["ok"])
                                   || (answer["error"].toString().isNotEmpty()
