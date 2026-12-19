@@ -11,6 +11,7 @@ import { FakeHost, functions } from '@collabgod/bridge';
 import { loadProject } from '@collabgod/project';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitingText } from '../src/clipEditor';
+import type { ProjectPrompts, UnsavedAnswer } from '../src/project';
 import { Shell } from '../src/shell';
 import type { Surface } from '../src/surface';
 import { sample } from './engineHelpers';
@@ -47,7 +48,7 @@ describe('project dialogs and clip edits (#197)', () => {
    * A started shell holding one track with clips `a` (ticks 1000 to 3000) and `b` (5000 to 6000),
    * where a pixel is a tick, and the dialogs and writes the test answers.
    */
-  async function setup() {
+  async function setup(prompts?: ProjectPrompts) {
     const dialogs: { answer: (path: string | null) => void }[] = [];
     const writes: { path: string; text: string; done: () => void }[] = [];
     let slowWrites = false;
@@ -70,7 +71,7 @@ describe('project dialogs and clip edits (#197)', () => {
     const surface = { gl: null, canvas: {}, setPainter: () => undefined } as unknown as Surface;
     const panel = { hidden: true, textContent: '' } as unknown as HTMLElement;
     const notice = { hidden: true, textContent: '' } as unknown as HTMLElement;
-    const shell = new Shell(host, surface, panel, undefined, { notice });
+    const shell = new Shell(host, surface, panel, undefined, { notice, ...(prompts === undefined ? {} : { prompts }) });
     await shell.start();
 
     const clip = (id: string, start: number, length: number) =>
@@ -98,15 +99,16 @@ describe('project dialogs and clip edits (#197)', () => {
 
     const keydown = listeners.get('keydown');
     if (keydown === undefined) throw new Error('the shell listens for no keys');
-    const press = (key: string): boolean => {
+    /** Presses a key, with Ctrl if `ctrl`, on `target`: the page, or a button in an open dialog. */
+    const press = (key: string, target: unknown = null, ctrl = false): boolean => {
       let prevented = false;
       keydown({
         key,
-        ctrlKey: false,
+        ctrlKey: ctrl,
         metaKey: false,
         altKey: false,
         shiftKey: false,
-        target: null,
+        target,
         preventDefault: () => (prevented = true),
       });
       return prevented;
@@ -205,5 +207,42 @@ describe('project dialogs and clip edits (#197)', () => {
     expect(shell.statusLine).not.toContain('your last edit');
     // Saved before the drag was made, so the project has a change that is not saved.
     expect(shell.project.unsaved).toBe(true);
+  });
+
+  it("leaves the project alone when a clip key, undo or redo is pressed in the page's own question", async () => {
+    const asked: string[] = [];
+    const answer = later<UnsavedAnswer>();
+    const { shell, press, start } = await setup({
+      unsavedChanges: (name, doing) => {
+        asked.push(`${doing} ${name}`);
+        return answer.promise;
+      },
+      cannotOpen: () => Promise.resolve(false),
+      tell: () => Promise.resolve(),
+    });
+    shell.editor.select('a');
+    shell.command('new');
+    await vi.waitFor(() => expect(asked).toEqual(['new Untitled']));
+
+    // The question is a modal <dialog>, and its Save button has the keyboard.
+    const button = { closest: (selector: string) => (selector === 'dialog[open]' ? {} : null) };
+    const clips = (): string[] => [...shell.project.view.clips.keys()].sort();
+    const steps = shell.project.history.undo.length;
+    press('s', button);
+    press('Delete', button);
+    press('Backspace', button);
+    press('d', button, true);
+    expect(press('z', button, true)).toBe(true);
+    expect(press('y', button, true)).toBe(true);
+    // An edit made now is made after anything those keys queued: once it is, they have had their effect.
+    expect(await shell.project.edit({ type: 'tempo.set', tempo: 140 })).toBe(true);
+    expect(clips()).toEqual(['a', 'b']);
+    expect(start('a')).toBe(1000);
+    expect(shell.project.history.undo).toHaveLength(steps + 1);
+
+    // The same key on the page edits the clip, as before.
+    press('Delete');
+    await vi.waitFor(() => expect(clips()).toEqual(['b']));
+    answer.answer('cancel');
   });
 });

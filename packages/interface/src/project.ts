@@ -266,6 +266,8 @@ export class ProjectController {
   private doing: string | undefined;
   /** The commands that ask the person something, one at a time (`command`). */
   private commands: Promise<unknown> = Promise.resolve();
+  /** How many saves have succeeded, so that Open knows whether a file it read may have been saved over. */
+  private saves = 0;
   private samples = new Map<string, Resolution>();
   /** How long a file is in seconds, by path, for the files this install has read. */
   private readonly lengths = new Map<string, number>();
@@ -414,9 +416,24 @@ export class ProjectController {
       if (allowed === undefined) return false;
       const path = await this.app.chooseFile('open', 'Open a project', '');
       if (path === null) return false;
-      const read = await this.readProject(path);
-      if (read === undefined) return false;
-      return this.whenAllowed('open', `Opening "${projectName(path)}"`, () => this.opened(read), allowed);
+      let consent: Consent | undefined = allowed;
+      for (;;) {
+        const savesBefore = this.saves;
+        const read = await this.readProject(path);
+        if (read === undefined) return false;
+        // A save made after the file was read, when the question came again, may have been to
+        // this very file: what was read is then out of date, so it is read again.
+        const opened = await this.whenAllowed(
+          'open',
+          `Opening "${projectName(path)}"`,
+          async () => (this.saves === savesBefore ? this.opened(read) : undefined),
+          consent,
+        );
+        if (opened !== undefined) return opened;
+        this.report('info', `Saved while opening ${path}: reading it again`);
+        // Asked again only if something is unsaved since that save.
+        consent = undefined;
+      }
     });
   }
 
@@ -884,6 +901,7 @@ export class ProjectController {
       this.report('error', `Saving ${path} failed: ${reason}`);
       return `"${projectName(path)}" could not be saved. ${reason}`;
     }
+    this.saves += 1;
     this.savedAt = editsSaved;
     this.fromBackup = false;
     this.migratedFrom = undefined;

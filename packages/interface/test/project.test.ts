@@ -1039,6 +1039,33 @@ describe('nothing in the queue waits for the person (#197)', () => {
     expect(project.state.path).toBe('/songs/Kept.collabgod');
   });
 
+  it('reads the file again when the question asked again saved over it, so the edit is not lost', async () => {
+    const { app, person, project } = setup();
+    await project.start();
+    await project.edit({ type: 'tempo.set', tempo: 99 });
+    app.pick = ['/a/Song.collabgod'];
+    expect(await project.save()).toBe(true);
+
+    // Nothing unsaved, so Open asks nothing before its dialog. A clip is edited while it is open,
+    // then the same file is picked: it is read as it was saved, tempo 99.
+    const dialog = later<string | null>();
+    app.chooseFile = () => dialog.promise;
+    const opening = project.open();
+    await settle();
+    expect(person.asked).toEqual([]);
+    expect(await project.edit({ type: 'tempo.set', tempo: 130 })).toBe(true);
+    person.unsaved = ['save'];
+    dialog.answer('/a/Song.collabgod');
+
+    // The question comes for the edit, and Save writes it to that same file. What was read
+    // before is out of date, so the file is read again and opens with the edit in it.
+    expect(await opening).toBe(true);
+    expect(person.asked).toEqual(['open Song']);
+    expect(app.calls.filter((call) => call === 'read /a/Song.collabgod')).toHaveLength(2);
+    expect(project.view.timeline.tempo).toBe(130);
+    expect(project.unsaved).toBe(false);
+  });
+
   it('makes edits while a file that would not open is explained, and a failed save too', async () => {
     const { app, person, project } = setup();
     await project.start();
