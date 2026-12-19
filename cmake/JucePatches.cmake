@@ -24,7 +24,9 @@ set(_juce_devices "${juce_SOURCE_DIR}/modules/juce_audio_devices")
 #    in --edit-check's storm while what the engine played was clean, which is what these
 #    count. The patch marks the processor running when it starts, in one replacement, so it
 #    applies whole or not at all.
-#    Upstream: to be reported (#182).
+#    Upstream: fixed on JUCE's develop on 2026-12-11 (ca7c93c7b, which sets it in start()),
+#    not from a report of ours. Tracktion Engine's develop now points at a JUCE that has it
+#    (f01dd340), so this patch goes when the pins next move (#182).
 collabgod_patch_source("${_juce_devices}/native/juce_CoreAudio_mac.cpp"
     "        return created
             && device.isAlive()
