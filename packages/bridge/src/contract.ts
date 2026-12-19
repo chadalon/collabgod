@@ -570,6 +570,15 @@ export const SampleInfo = t.object(
   'An audio file, read once: its identity and what the engine will play. Refused, with the reason, if the engine cannot read it as audio or it changed while it was read',
 );
 
+export const SampleLength = t.object(
+  'SampleLength',
+  {
+    sampleRate: t.number(),
+    frames: t.integer("The audio's length in frames, as the engine reads it"),
+  },
+  "How long a sample's file is, from its format alone: the file is neither hashed nor decoded",
+);
+
 export const PeaksRequest = t.object('PeaksRequest', {
   path: t.string("The sample's file on this machine"),
   framesPerPeak: t.integer('Frames per peak, 1 or more'),
@@ -976,6 +985,16 @@ export const functions = {
         channels: 1,
         frames: 44100,
       },
+    },
+  }),
+  sampleLength: fn({
+    doc: "Reads only the format of a sample's file, off the message thread, and answers with its length: how far a clip's right edge can be dragged before its waveform has been read (#195). Fails, with the reason, if it is not audio the engine can play",
+    answersLater: true,
+    params: SamplePath,
+    result: SampleLength,
+    example: {
+      params: { path: '/Users/chad/Samples/kick.wav' },
+      result: { sampleRate: 44100, frames: 44100 },
     },
   }),
   samplePeaks: fn({

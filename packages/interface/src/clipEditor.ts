@@ -54,6 +54,11 @@ export interface ClipEditorHost {
   readonly playhead: () => number;
   /** How long a clip's file is in seconds, if known. */
   readonly fileSeconds: (clip: Clip) => number | undefined;
+  /**
+   * Finds out how long a clip's file is, when `fileSeconds` does not know yet, and settles once
+   * `fileSeconds` knows or it cannot be found out. Never rejects.
+   */
+  readonly readFileSeconds: (clip: Clip) => Promise<unknown>;
   /** A new clip id. */
   readonly newClipId: () => ClipId;
   /** A new track id, for a clip moved below the last track. */
@@ -97,9 +102,10 @@ interface Drag {
   readonly eitherFade: boolean;
   readonly downX: number;
   readonly downY: number;
-  /** Where the pointer was last, so a change of modifier keys alone can update the drag. */
+  /** Where the pointer was last, and the keys held, so a drag can be updated with it still. */
   lastX: number;
   lastY: number;
+  lastMods: Modifiers;
   /**
    * The copy's id, made the first time Alt is down during a move and kept for the rest of the
    * drag, so switching between copy and move never shows the engine a new clip.
@@ -214,12 +220,14 @@ export class ClipEditor {
       downY: y,
       lastX: x,
       lastY: y,
+      lastMods: mods,
       copyId,
       started: false,
       preview: undefined,
       change: undefined,
     };
     this.copyIf(this.drag, mods.alt);
+    if (gesture.kind === 'right' && this.host.fileSeconds(clip) === undefined) this.readLength(this.drag);
     return true;
   }
 
@@ -228,6 +236,7 @@ export class ClipEditor {
     if (drag === undefined) return;
     drag.lastX = x;
     drag.lastY = y;
+    drag.lastMods = mods;
     // Alt decides copy or move for as long as the drag lasts, not only as it begins.
     this.copyIf(drag, mods.alt);
     if (!drag.started) {
@@ -431,6 +440,16 @@ export class ClipEditor {
   private pointerAt(x: number, y: number, mods: Modifiers): PointerAt {
     const camera = this.host.camera();
     return { tick: xToTick(camera, x), row: yToRow(camera, y), x, y, fine: mods.shift };
+  }
+
+  /**
+   * A right edge stops where the clip ends until its file's length is known (#195): a project just
+   * opened knows none until the waveforms are read. Once it is, the drag goes on to the pointer.
+   */
+  private readLength(drag: Drag): void {
+    void this.host.readFileSeconds(drag.gesture.clip).then(() => {
+      if (this.drag === drag && drag.started) this.move(drag.lastX, drag.lastY, drag.lastMods);
+    });
   }
 
   private fileSecondsOf(clip: Clip): { fileSeconds?: number } {

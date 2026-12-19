@@ -90,6 +90,16 @@ namespace collabgod
         message thread. */
     SampleReading analyseSample (const juce::File& file, juce::AudioFormatManager&, const StopFlag* stop = nullptr);
 
+    struct LengthReading
+    {
+        juce::String error;
+        bridge::SampleLength length;
+    };
+
+    /** Reads only `file`'s format, for its length: what `sampleLength` answers. Neither hashes nor
+        decodes it, but opens it, so call it off the message thread. */
+    LengthReading readSampleLength (const juce::File& file, juce::AudioFormatManager&);
+
     struct PeaksReading
     {
         juce::String error;
@@ -130,6 +140,7 @@ namespace collabgod
         ~SampleHost();
 
         void analyseSample (const bridge::SamplePath&, const bridge::Reply<bridge::SampleInfo>&);
+        void sampleLength (const bridge::SamplePath&, const bridge::Reply<bridge::SampleLength>&);
         void samplePeaks (const bridge::PeaksRequest&, const bridge::Reply<bridge::SamplePeaks>&);
         void chooseAudioFiles (const bridge::AudioFilesDialog&, const bridge::Reply<bridge::AudioFiles>&);
 
