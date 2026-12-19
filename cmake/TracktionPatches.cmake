@@ -84,7 +84,7 @@ set(_tg "${tracktion_SOURCE_DIR}/modules/tracktion_graph")
 #    every beat that sounded clicky on some beats and dull on others). The preroll is now
 #    never below 0; --projection-test plays a click on every beat across the block and fails
 #    without it.
-#    Upstream: to be reported (#182).
+#    Upstream: reported as Tracktion/tracktion_engine#553 on 2026-12-19 (#182).
 set(_te_preroll_fixed "        // before t, so the first frames read do not ramp in from silence. Never before a
         // t below 0, a clip starting inside the block, which is silence there already (#187).
         const auto preroll = std::max<SampleCount> (0, std::min<SampleCount> (t, static_cast<SampleCount> (primeFrames)));")
