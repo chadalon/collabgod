@@ -119,6 +119,8 @@ export class Shell {
   /** Selecting and editing clips on the timeline (#32). */
   readonly editor: ClipEditor;
   private readonly noticeElement: HTMLElement | undefined;
+  /** The project's questions to the person; while one is open, no key runs behind it. */
+  private readonly prompts: ProjectPrompts;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -169,9 +171,10 @@ export class Shell {
       });
       show();
     }
+    this.prompts = options.prompts ?? declineAll;
     this.project = new ProjectController(
       bridgeProjectApp((name, ...params) => this.client.call(name, ...params)),
-      options.prompts ?? declineAll,
+      this.prompts,
       { report: (level, text) => this.report(level, text) },
     );
     this.project.onChange = () => this.showProject();
@@ -759,11 +762,13 @@ export class Shell {
     if (this.modifierKey(e)) return;
     const commandKey = (e.ctrlKey || e.metaKey) && !e.altKey;
     const project = commandKey ? projectKey(e.key.toLowerCase(), e.shiftKey) : undefined;
-    // A key pressed in the page's own question, such as the one about unsaved changes, is the
-    // question's (#197). The question is modal, so nothing behind it answers a key: no project
-    // command, clip edit, undo or transport key, then or once it is answered. The shortcuts the
-    // shell owns are still taken from the web view, which would otherwise act on them itself.
-    if (inOpenDialog(e.target)) {
+    // While the page's own question is open, such as the one about unsaved changes, a key is
+    // the question's (#197). It is modal, so nothing behind it answers a key: no project
+    // command, clip edit, undo or transport key, then or once it is answered. This goes by
+    // whether a question is open, not only by where the key went: a click on the question's
+    // text leaves the focus on the page. The shortcuts the shell owns are still taken from
+    // the web view, which would otherwise act on them itself.
+    if (this.prompts.open === true || inOpenDialog(e.target)) {
       if (project !== undefined || (commandKey && clipKeyOf(e) !== undefined)) e.preventDefault();
       return;
     }

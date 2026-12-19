@@ -4,7 +4,8 @@
 // question's (#197). That question is a modal <dialog> (`prompts.ts`) whose buttons are not
 // fields, so without this a key pressed there reached the shell's key listener: a clip key,
 // undo or redo edited the project behind it once the question was answered, Ctrl+N asked
-// the question again, and L and Home moved the transport. Through the shell's own keydown
+// the question again, and L and Home moved the transport. It holds wherever the focus is: a
+// click on the question's text leaves it on the page's body. Through the shell's own keydown
 // listener, against a fake app with no display.
 
 import { FakeHost, functions } from '@collabgod/bridge';
@@ -41,14 +42,26 @@ describe("keys in the page's own question", () => {
     });
     const surface = { gl: null, canvas: {}, setPainter: () => undefined } as unknown as Surface;
     const panel = { hidden: true, textContent: '' } as unknown as HTMLElement;
+    // On screen from when the question is asked until it is answered, as `PagePrompts` is.
+    let showing = false;
     const shell = new Shell(host, surface, panel, undefined, {
       prompts: {
         unsavedChanges: (name, doing) => {
           asked.push(`${doing} ${name}`);
-          return new Promise<UnsavedAnswer>((resolve) => (answer = resolve));
+          showing = true;
+          return new Promise<UnsavedAnswer>(
+            (resolve) =>
+              (answer = (value) => {
+                showing = false;
+                resolve(value);
+              }),
+          );
         },
         cannotOpen: () => Promise.resolve(false),
         tell: () => Promise.resolve(),
+        get open() {
+          return showing;
+        },
       },
     });
     await shell.start();
@@ -103,26 +116,32 @@ describe("keys in the page's own question", () => {
     const transport = vi.spyOn(shell, 'transportCommand');
     const home = vi.spyOn(shell, 'home');
 
-    // The question is a modal <dialog>, and its Save button has the keyboard.
+    // The question is a modal <dialog>. Its Save button has the keyboard; or, after a click on
+    // the question's text, which takes no focus, the page's body has it.
     const button = { closest: (selector: string) => (selector === 'dialog[open]' ? {} : null) };
+    const body = { closest: () => null };
     const steps = shell.project.history.undo.length;
-    // A bare key is left to the question: S, Delete, Backspace and Escape may mean something there.
-    expect(press('s', button)).toBe(false);
-    expect(press('Delete', button)).toBe(false);
-    expect(press('Backspace', button)).toBe(false);
-    expect(press('Escape', button)).toBe(false);
-    expect(press('l', button)).toBe(false);
-    expect(press('Home', button)).toBe(false);
-    // The shortcuts the shell owns are taken from the web view, which would otherwise act on them.
-    expect(press('d', button, true)).toBe(true);
-    expect(press('t', button, true)).toBe(true);
-    expect(press('z', button, true)).toBe(true);
-    expect(press('y', button, true)).toBe(true);
-    expect(press('z', button, true, true)).toBe(true);
-    expect(press('n', button, true)).toBe(true);
-    expect(press('o', button, true)).toBe(true);
-    expect(press('s', button, true)).toBe(true);
-    expect(press('s', button, true, true)).toBe(true);
+    for (const target of [button, body]) {
+      // A bare key is left to the question: S, Delete, Backspace, Escape and Space may mean
+      // something there.
+      expect(press('s', target)).toBe(false);
+      expect(press('Delete', target)).toBe(false);
+      expect(press('Backspace', target)).toBe(false);
+      expect(press('Escape', target)).toBe(false);
+      expect(press(' ', target)).toBe(false);
+      expect(press('l', target)).toBe(false);
+      expect(press('Home', target)).toBe(false);
+      // The shortcuts the shell owns are taken from the web view, which would otherwise act on them.
+      expect(press('d', target, true)).toBe(true);
+      expect(press('t', target, true)).toBe(true);
+      expect(press('z', target, true)).toBe(true);
+      expect(press('y', target, true)).toBe(true);
+      expect(press('z', target, true, true)).toBe(true);
+      expect(press('n', target, true)).toBe(true);
+      expect(press('o', target, true)).toBe(true);
+      expect(press('s', target, true)).toBe(true);
+      expect(press('s', target, true, true)).toBe(true);
+    }
 
     // None of them ran a command, moved the transport or changed the selection.
     expect(commands).not.toHaveBeenCalled();

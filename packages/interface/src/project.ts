@@ -118,6 +118,11 @@ export interface ProjectPrompts {
   cannotOpen(message: string, offerBackup: boolean): Promise<boolean>;
   /** Something went wrong that the person should know about, such as a failed save. */
   tell(message: string): Promise<void>;
+  /**
+   * Whether a question is on screen now. While one is, the shell runs no key behind it,
+   * wherever the focus is (#197). Prompts that are never on screen leave it out.
+   */
+  readonly open?: boolean;
 }
 
 /** What the controller reports, for the log. */
