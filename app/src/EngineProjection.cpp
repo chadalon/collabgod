@@ -428,8 +428,9 @@ namespace collabgod
             refuse ("Tracktion did not make clip " + v.id);
 
         // The file as it is, never stretched to the tempo or shifted to a key (#227). Tracktion turns
-        // both on for a file whose ACID tags give a root note or a loop's beats, as loops from sample
-        // packs often do. Its time-stretcher allocates on the audio thread and starts again on each
+        // auto tempo on for a file it takes for a loop and auto pitch for one whose key it finds: from
+        // ACID tags, or, for a file with no tempo of its own, from its name ("... G#m 124BPM.wav"), as
+        // loops from sample packs often have. Its time-stretcher allocates on the audio thread and starts again on each
         // edit's new copy, and even at the file's own tempo it does not play a loop's wrap as the file.
         clip->setAutoTempo (false);
         clip->setAutoPitch (false);

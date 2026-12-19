@@ -2216,18 +2216,64 @@ namespace collabgod
             return { best, fit };
         }
 
-        /** ACID tags as a loop from a sample pack has them (#227): 17 beats, so 127.5 BPM for the
+        /** A file the drag tests play: 8 seconds of noise, as a person might add it (#227). */
+        struct Material
+        {
+            juce::String kind;
+            juce::String fileName = "noise.wav";
+            std::unordered_map<juce::String, juce::String> metadata;
+            /** Whether Tracktion reads it as a loop with a key, which it would stretch and shift. */
+            bool loop = false;
+        };
+
+        Material plainFile()
+        {
+            return { "a plain file" };
+        }
+
+        /** ACID tags as a loop from a sample pack has them: 17 beats, so 127.5 BPM for the
             8 seconds the tests write, which Tracktion would stretch to the edit's 120; and D as the
             root note, which it would shift to its default key, C. (ACID keeps whole beats only.) */
-        std::unordered_map<juce::String, juce::String> taggedLoop()
+        Material taggedLoop()
         {
-            return { { juce::WavAudioFormat::acidRootSet, "1" },     { juce::WavAudioFormat::acidRootNote, "62" },
-                     { juce::WavAudioFormat::acidBeats, "17" },      { juce::WavAudioFormat::acidNumerator, "4" },
-                     { juce::WavAudioFormat::acidDenominator, "4" }, { juce::WavAudioFormat::acidOneShot, "0" } };
+            return { "a loop with ACID tags",
+                     "noise.wav",
+                     { { juce::WavAudioFormat::acidRootSet, "1" },
+                       { juce::WavAudioFormat::acidRootNote, "62" },
+                       { juce::WavAudioFormat::acidBeats, "17" },
+                       { juce::WavAudioFormat::acidNumerator, "4" },
+                       { juce::WavAudioFormat::acidDenominator, "4" },
+                       { juce::WavAudioFormat::acidOneShot, "0" } },
+                     true };
+        }
+
+        /** A loop named as sample packs name them, with nothing in the file: Tracktion reads a
+            tempo and a key from the name of a file with no tempo of its own (LoopInfo::deduceTempo),
+            here 90 BPM, so 12 beats for the 8 seconds the tests write, and D, and stretches and
+            shifts it as it does a tagged loop. Chad's loop in #227 was one of these, with no tags,
+            and "124BPM" and "G#m" in its name. */
+        Material namedLoop()
+        {
+            return { "a loop named with its tempo and key", "noise 90BPM Dm.wav", {}, true };
+        }
+
+        /** That Tracktion reads the file as a loop with a key, or as neither, as the material means:
+            otherwise a test of a loop would pass with nothing for the projection to turn off. */
+        void expectReadAsLoop (Results& r, const Fixture& f, const juce::File& file, const Material& m)
+        {
+            const auto info = te::AudioFile (f.host->getEdit().engine, file).getInfo();
+            const auto loopable = info.loopInfo.isLoopable();
+            const auto rootNote = info.loopInfo.getRootNote();
+            r.expect (loopable == m.loop && (rootNote != -1) == m.loop,
+                      m.kind + ": Tracktion reads the file as "
+                          + (m.loop ? "a loop with a key" : "neither a loop nor a key") + " (loopable "
+                          + juce::String (static_cast<int> (loopable)) + ", "
+                          + juce::String (info.loopInfo.getNumBeats()) + " beats, root note " + juce::String (rootNote)
+                          + ")");
         }
 
         /** That every clip the projection made plays its file as it is: Tracktion neither
-            stretches it to the tempo nor shifts it to a key, whatever the file's ACID tags say (#227). */
+            stretches it to the tempo nor shifts it to a key, whatever the file's ACID tags or name say (#227). */
         void expectPlainClip (Results& r, const Fixture& f, const juce::String& name)
         {
             for (auto* t : te::getAudioTracks (f.host->getEdit()))
@@ -2249,14 +2295,13 @@ namespace collabgod
             it was to a copy as it is; if the two are not sample for sample the same stretch of
             the file, the noise here comes out different. Where the edit changes nothing heard,
             what plays must be the file exactly; where it changes the gain, every sample must be
-            the file's at a gain between the drag's lowest and highest. A file with ACID tags, as
-            loops from sample packs have, is played as it is too: Tracktion stretched it to the tempo,
-            and did not play the loop point right even without a drag.
+            the file's at a gain between the drag's lowest and highest. A loop from a sample pack,
+            with ACID tags or with its tempo and key in its name, is played as it is too: Tracktion
+            stretched it to the tempo, and did not play the loop point right even without a drag.
         */
-        void testDragsOnRealMaterial (Results& r, const juce::String& kind,
-                                      const std::unordered_map<juce::String, juce::String>& metadata)
+        void testDragsOnRealMaterial (Results& r, const Material& m)
         {
-            say ("A clip of real material, " + kind
+            say ("A clip of real material, " + m.kind
                  + ", dragged while it plays: nothing but the change is heard (#227)");
 
             const TempFolder temp;
@@ -2266,8 +2311,9 @@ namespace collabgod
             const auto source = noise (seconds, 0.5f);
             juce::WavAudioFormat wav;
             const auto file = writeAudio (
-                temp.folder.getChildFile ("noise.wav"), seconds,
-                [&source] (int i) { return source[static_cast<std::size_t> (i)]; }, wav, 16, metadata);
+                temp.folder.getChildFile (m.fileName), seconds,
+                [&source] (int i) { return source[static_cast<std::size_t> (i)]; }, wav, 16, m.metadata);
+            expectReadAsLoop (r, f, file, m);
             const auto hash = juce::String::repeatedString ("a", 64);
             const auto master = juce::Decibels::decibelsToGain (EngineProjection::headroomDb);
 
@@ -2398,10 +2444,9 @@ namespace collabgod
             driver's does, so that graphs are rebuilt while it plays and swapped in at whichever
             block they are ready for, with `threads` audio threads.
         */
-        void testDragsOnRealMaterialInRealTime (Results& r, const juce::String& kind,
-                                                const std::unordered_map<juce::String, juce::String>& metadata)
+        void testDragsOnRealMaterialInRealTime (Results& r, const Material& m)
         {
-            say ("A clip of real material, " + kind
+            say ("A clip of real material, " + m.kind
                  + ", dragged while it plays in real time: nothing but the change is heard, and the audio "
                    "thread never stretches it (#227)");
 
@@ -2412,8 +2457,9 @@ namespace collabgod
             const auto source = noise (seconds, 0.5f);
             juce::WavAudioFormat wav;
             const auto file = writeAudio (
-                temp.folder.getChildFile ("noise.wav"), seconds,
-                [&source] (int i) { return source[static_cast<std::size_t> (i)]; }, wav, 16, metadata);
+                temp.folder.getChildFile (m.fileName), seconds,
+                [&source] (int i) { return source[static_cast<std::size_t> (i)]; }, wav, 16, m.metadata);
+            expectReadAsLoop (r, f, file, m);
             const auto hash = juce::String::repeatedString ("a", 64);
             const auto master = juce::Decibels::decibelsToGain (EngineProjection::headroomDb);
 
@@ -2740,9 +2786,10 @@ namespace collabgod
         testCurveWiggledInLoop (r);
         testStopInsideAFadeNode (r);
         testStopInsideAFade (r);
-        testDragsOnRealMaterial (r, "a plain file", {});
-        testDragsOnRealMaterial (r, "a loop with ACID tags", taggedLoop());
-        testDragsOnRealMaterialInRealTime (r, "a loop with ACID tags", taggedLoop());
+        testDragsOnRealMaterial (r, plainFile());
+        testDragsOnRealMaterial (r, taggedLoop());
+        testDragsOnRealMaterial (r, namedLoop());
+        testDragsOnRealMaterialInRealTime (r, taggedLoop());
         testGraphSwapsKeepPlaying (r);
         testHeadroom (r);
         testFilesThatCannotBeRead (r);
