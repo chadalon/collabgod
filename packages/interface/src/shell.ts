@@ -763,7 +763,12 @@ export class Shell {
     const commandKey = (e.ctrlKey || e.metaKey) && !e.altKey;
     const project = commandKey ? projectKey(e.key.toLowerCase(), e.shiftKey) : undefined;
     const history = project === 'undo' || project === 'redo';
-    if (history && this.editor.busy) {
+    // A key pressed in the page's own question, such as the one about unsaved changes, is the
+    // question's: it never edits the project the question is about, behind it (#197).
+    const inDialog = inOpenDialog(e.target);
+    if (history && inDialog) {
+      e.preventDefault();
+    } else if (history && this.editor.busy) {
       // An undo or redo during a drag would change what the drag is changing.
       e.preventDefault();
     } else if (project !== undefined && !(typing(e.target) && history)) {
@@ -801,7 +806,7 @@ export class Shell {
       if (this.benchmarkOnScreen) {
         if (this.benchmark === undefined) this.endBenchmarkSession();
       } else this.editor.select(undefined);
-    } else if (!this.benchmarkOnScreen && !typing(e.target)) {
+    } else if (!this.benchmarkOnScreen && !typing(e.target) && !inDialog) {
       if (this.editor.busy ? isClipKey(e) : this.clipKey(e)) e.preventDefault();
     }
   }
@@ -890,6 +895,14 @@ export function keepsSpace(element: {
   if (element.isContentEditable || element.tagName === 'TEXTAREA') return true;
   if (element.tagName !== 'INPUT') return false;
   return ['text', 'search', 'email', 'url', 'password', 'tel', ''].includes((element.type ?? 'text').toLowerCase());
+}
+
+/** Whether a key goes to an open dialog, such as the page's own questions (`prompts.ts`). */
+export function inOpenDialog(target: EventTarget | null): boolean {
+  const element = target as { closest?: (selector: string) => unknown } | null;
+  if (typeof element?.closest !== 'function') return false;
+  const dialog = element.closest('dialog[open]');
+  return dialog !== null && dialog !== undefined;
 }
 
 /** Whether a key goes to a control that takes text or choices: a field, a list, or editable text. */
