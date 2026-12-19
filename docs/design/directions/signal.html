@@ -1,0 +1,2112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Signal design direction</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+/* ==========================================================================
+   SIGNAL — tokens. Every value a component or the timeline shader uses lives
+   here. A skin replaces this block (or a [data-theme] block) and nothing else.
+   Each colour is defined once, as hex: there are no -rgb twins. HTML layers that
+   need a translucent colour use a pseudo-element with an --alpha-* opacity, and
+   the shader receives the hex as a vec3 uniform or per-instance attribute.
+   ========================================================================== */
+:root {
+  /* ---- Primitives: ink (surfaces). Steps of 1.07-1.19 from lanes up ---- */
+  --ink-0: #07080b;
+  --ink-1: #0b0d12;
+  --ink-2: #13161c;
+  --ink-3: #1a1e26;
+  --ink-4: #232833;
+  --ink-5: #2e3442;
+  --ink-lane-odd: #101319;
+  /* ---- Primitives: line ---- */
+  --line-1: #1e222b;
+  --line-2: #2c313d;
+  --line-3: #808a9c;
+  /* ---- Primitives: fog (text) ---- */
+  --fog-1: #f2f4f8;
+  --fog-2: #b0b8c6;
+  --fog-3: #959eb0;
+  --fog-4: #5a6273;
+
+  /* ---- Primitives: signal colours (chrome, never content) ---- */
+  --signal-yellow: #ffd84d;
+  --signal-red: #ff5a64;
+  --signal-green: #4fe0a0;
+
+  /* ---- Primitives: content hues (tracks, mid chroma, chosen on the as-drawn colours) ---- */
+  --hue-sky: #08abfb;
+  --hue-ochre: #ab812d;
+  --hue-orchid: #be84b0;
+  --hue-leaf: #92b677;
+  --hue-raspberry: #d25577;
+  --hue-teal: #41be9b;
+  --hue-terracotta: #b26c57;
+  --hue-cobalt: #4d7ebe;
+
+  /* ---- Primitives: neon (people, full chroma, every one >= 8:1 on lanes) ---- */
+  --neon-cyan: #2ee6ff;
+  --neon-pink: #ff72dc;
+  --neon-mint: #33f691;
+  --neon-orange: #ff8a3d;
+
+  /* ---- Semantic: surfaces ---- */
+  --color-bg: var(--ink-0);
+  --color-surface-0: var(--ink-1);        /* timeline lanes */
+  --color-surface-1: var(--ink-2);        /* track headers, ruler */
+  --color-surface-2: var(--ink-3);        /* transport, panels, dialogs */
+  --color-surface-3: var(--ink-4);        /* raised controls, selected header */
+  --color-surface-4: var(--ink-5);        /* hover, pressed toggles */
+  --color-lane-even: var(--ink-1);
+  --color-lane-odd: var(--ink-lane-odd);
+  --color-line-faint: var(--line-1);      /* decorative: grid beats, lane seams */
+  --color-line: var(--line-2);            /* decorative dividers, grid bars */
+  --color-line-strong: var(--line-3);     /* every control boundary, >= 3:1 on every surface */
+
+  /* ---- Semantic: text ---- */
+  --color-text: var(--fog-1);
+  --color-text-2: var(--fog-2);
+  --color-text-3: var(--fog-3);
+  --color-text-disabled: var(--fog-4);
+
+  /* ---- Semantic: roles ---- */
+  --color-accent: var(--fog-1);           /* primary action fill: light grey, not a hue */
+  --color-on-accent: var(--ink-1);
+  --color-accent-pressed: var(--fog-2);
+  --color-toggle-on: var(--ink-5);        /* pressed toggles, M and S: a fill step plus a bar */
+  --color-toggle-bar: var(--fog-1);
+  --color-focus: var(--fog-1);            /* keyboard focus: a light ring with an ink gap */
+  --color-focus-gap: var(--ink-0);
+  --color-selection: var(--signal-yellow);/* your selection: the only chrome hue */
+  --color-on-selection: var(--ink-1);
+  --color-playhead: var(--fog-1);
+  --color-loop: #dfe4ee;
+  --color-danger: var(--signal-red);
+  --color-ok: var(--signal-green);
+  --color-missing: var(--fog-3);
+  --color-shade: var(--ink-0);            /* fade shading, keylines around handles, tags and pointers */
+  --color-wave-lift: var(--fog-1);        /* the waveform core is lifted toward this; a light theme lifts toward ink */
+  --color-meter-low: var(--fog-3);
+  --color-meter-mid: var(--fog-1);
+  --color-meter-hot: var(--signal-yellow);
+  --color-meter-clip: var(--signal-red);
+  --color-meter-bed: var(--line-2);
+
+  /* ---- Semantic: tracks 1-8 (content). Ordered so neighbours differ most ---- */
+  --color-track-1: var(--hue-sky);
+  --color-track-2: var(--hue-ochre);
+  --color-track-3: var(--hue-orchid);
+  --color-track-4: var(--hue-leaf);
+  --color-track-5: var(--hue-raspberry);
+  --color-track-6: var(--hue-teal);
+  --color-track-7: var(--hue-terracotta);
+  --color-track-8: var(--hue-cobalt);
+
+  /* ---- Semantic: presence 1-4. Defaults the app may hand out; a member's colour is
+          passed in per element as --presence, with --on-presence computed for it ---- */
+  --color-presence-1: var(--neon-cyan);
+  --color-presence-2: var(--neon-pink);
+  --color-presence-3: var(--neon-mint);
+  --color-presence-4: var(--neon-orange);
+  --color-on-presence: var(--ink-1);      /* fallback only; each member gets ink or light, whichever is >= 4.5:1 */
+
+  /* ---- Alphas: HTML layer opacities and timeline shader uniforms ---- */
+  --alpha-clip-body: 0.18;
+  --alpha-clip-strip: 0.42;
+  --alpha-clip-edge: 1;
+  --alpha-wave-edge: 1;
+  --alpha-wave-lift: 0.3;
+  --alpha-muted: 0.38;
+  --alpha-muted-wave: 0.5;
+  --alpha-hatch: 0.3;
+  --alpha-loop-band: 0.22;
+  --alpha-loop-lane: 0.07;
+  --alpha-loop-line: 0.45;
+  --alpha-fade-shade: 0.55;
+  --alpha-fade-curve: 0.8;
+  --alpha-gain-line: 0.6;
+  --alpha-glow: 0.55;                     /* event glow peak: drag, arrival flash, playhead at full level */
+  --alpha-halo: 0.32;                     /* the steady halo every presence mark carries at rest */
+  --alpha-playhead-glow: 0.22;
+  --alpha-other-playhead: 0.9;
+  --alpha-lane-selected: 0.03;
+  --alpha-now-band: 0.5;
+  --alpha-ghost: 0.06;
+  --alpha-ghost-edge: 0.6;
+  --alpha-drag: 0.08;
+  --alpha-stripe: 0.22;
+  --alpha-progress-dots: 0.5;
+  --alpha-avatar-tint: 0.16;
+  --alpha-scrim: 0.72;
+  --alpha-peak: 0.85;
+  --alpha-meter-floor: 0.55;
+  --alpha-dim: 0.55;                      /* header contents on a track silenced by someone else's solo */
+
+  /* ---- Type ---- */
+  --font-ui: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  --text-2xs: 11px;                       /* caps labels and small mono numbers; nothing is smaller */
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-readout: 17px;
+  --text-xl: 20px;
+  --text-2xl: 28px;
+  --text-display: 56px;
+  --weight-regular: 500;
+  --weight-medium: 600;
+  --weight-bold: 700;
+  --weight-heavy: 800;
+  --leading-tight: 1.15;
+  --leading-body: 1.5;
+  --tracking-caps: 0.06em;
+  --tracking-tight: -0.02em;
+
+  /* ---- Space (4 px rhythm, 2 px for hairline gaps) ---- */
+  --space-0: 2px;
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 8px;
+  --space-4: 12px;
+  --space-5: 16px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+
+  /* ---- Radius ---- */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+  --radius-clip: 4px;
+  --radius-tag: 999px;                    /* name tags are pills; numeric tags use --radius-xs */
+
+  /* ---- Sizes: frame ---- */
+  --size-transport: 44px;
+  --size-ruler: 28px;
+  --size-track: 72px;
+  --size-header: 184px;
+  --size-status: 24px;
+  --size-dock: 150px;
+  --size-dock-collapsed: 28px;
+  --size-dock-side: 300px;
+  --size-dialog: 420px;
+  /* ---- Sizes: controls ---- */
+  --size-control: 26px;
+  --size-control-sm: 20px;
+  --size-control-xs: 22px;
+  --size-play: 32px;
+  --size-readout: 32px;
+  --size-avatar: 26px;
+  --size-avatar-sm: 22px;
+  --size-icon: 16px;
+  --size-icon-sm: 12px;
+  --size-logo: 20px;
+  --size-dot: 6px;
+  --size-pip: 8px;
+  --size-meter: 4px;
+  --size-track-bar: 3px;
+  --size-track-bar-on: 5px;
+  --size-focus: 2px;
+  --size-focus-gap: 2px;
+  --size-keyline: 1px;
+  --size-line: 1px;                       /* hairline borders and dividers */
+  --size-line-bold: 1.5px;
+  --size-ring: 2px;                       /* avatar rings, presence edges, peak marks */
+  --size-toggle-bar: 2px;
+  /* ---- Sizes: timeline (shader uniforms) ---- */
+  --size-clip-strip: 16px;
+  --size-clip-inset: 3px;
+  --size-handle: 8px;
+  --size-handle-hover: 11px;
+  --size-handle-gap: 12px;                /* a fade handle never sits closer than this to its trim edge */
+  --size-trim: 3px;
+  --size-hit-handle: 16px;                /* pointer target around a fade or gain handle */
+  --size-hit-trim-in: 8px;                /* trim target inside the clip edge */
+  --size-hit-trim-out: 4px;               /* ...and outside it */
+  --size-hit-curve: 8px;                  /* band around the fade curve that grabs a bend */
+  --size-playhead: 2px;
+  --size-playhead-cap: 9px;
+  --size-flag: 14px;
+  --size-tag: 16px;
+  --size-pointer: 16px;
+  --size-glow: 12px;
+  --size-halo: 5px;
+  --size-stripe: 7px;
+  --size-dash: 4px;
+  --size-dash-gap: 3px;
+
+  /* ---- Motion ---- */
+  --motion-instant: 70ms;
+  --motion-fast: 140ms;
+  --motion-base: 220ms;
+  --motion-slow: 480ms;
+  --motion-ripple: 1100ms;
+  --motion-pulse: 1600ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-snap: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-linear: linear;
+}
+/* Reduced motion: durations go to 0, so state changes still happen, instantly.
+   Data keeps moving (playhead, clock, meters); decoration stops (glow modulation,
+   ripples, rings, snap easing, arrival flash, pulsing pip). */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) {
+    --motion-instant: 0ms; --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms;
+    --motion-ripple: 0ms; --motion-pulse: 0ms;
+  }
+}
+:root[data-motion='reduce'] {
+  --motion-instant: 0ms; --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms;
+  --motion-ripple: 0ms; --motion-pulse: 0ms;
+}
+
+/* ==========================================================================
+   Page (the exploration document itself)
+   ========================================================================== */
+* { box-sizing: border-box; }
+html { background: var(--color-bg); }
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: var(--weight-regular) var(--text-md)/var(--leading-body) var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+.page { width: 1376px; margin: 0 auto; padding: 0 var(--space-7) var(--space-8); }
+.doc-nav {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: var(--space-5);
+  height: var(--size-transport); padding: 0 var(--space-7);
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-line-faint);
+  font-size: var(--text-sm); color: var(--color-text-2);
+}
+.doc-nav a { color: var(--color-text-2); text-decoration: none; border-radius: var(--radius-xs); }
+.doc-nav a:hover { color: var(--color-text); }
+.doc-nav .grow { flex: 1; }
+.doc-nav label { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+.doc-nav input { accent-color: var(--color-selection); }
+.section { padding-top: var(--space-8); }
+.eyebrow {
+  font: var(--weight-bold) var(--text-xs)/1 var(--font-mono);
+  letter-spacing: var(--tracking-caps); text-transform: uppercase;
+  color: var(--color-text-3);
+}
+h1, h2, h3 { margin: 0; letter-spacing: var(--tracking-tight); }
+h2 { font-size: var(--text-2xl); font-weight: var(--weight-heavy); margin: var(--space-2) 0 var(--space-5); }
+h3 { font-size: var(--text-lg); font-weight: var(--weight-bold); margin: 0 0 var(--space-3); }
+p.lede { max-width: 760px; color: var(--color-text-2); margin: 0 0 var(--space-6); }
+.muted { color: var(--color-text-2); }
+.small { font-size: var(--text-xs); }
+code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+
+/* Focus: one recipe everywhere. A light ring outside an ink gap, drawn with box-shadow so it
+   follows border-radius in Safari 15.4 too; the transparent outline keeps Windows High Contrast working. */
+:focus-visible, .is-focus {
+  outline: var(--size-focus) solid transparent; outline-offset: var(--size-focus-gap);
+  box-shadow: 0 0 0 var(--size-focus-gap) var(--color-focus-gap), 0 0 0 calc(var(--size-focus-gap) + var(--size-focus)) var(--color-focus);
+}
+
+/* Header */
+.masthead { display: grid; grid-template-columns: 1fr 520px; gap: var(--space-8); padding: var(--space-7) 0 var(--space-6); align-items: center; }
+.masthead h1 {
+  font-size: var(--text-display); font-weight: var(--weight-heavy); line-height: 1;
+  display: flex; align-items: center; gap: var(--space-4);
+}
+.masthead h1 .mark { width: 52px; height: 52px; color: var(--color-text); }
+.masthead .premise { font-size: var(--text-xl); line-height: 1.35; font-weight: var(--weight-medium); max-width: 640px; margin: var(--space-5) 0 0; }
+.masthead .premise em { font-style: normal; color: var(--color-presence-1); }
+.masthead .premise b { font-weight: var(--weight-medium); color: var(--color-presence-2); }
+.principles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); counter-reset: p; }
+.principles li {
+  counter-increment: p;
+  display: grid; grid-template-columns: 28px 1fr; gap: var(--space-3);
+  padding: var(--space-3) 0; border-top: 1px solid var(--color-line);
+  color: var(--color-text-2);
+}
+.principles li::before { content: '0' counter(p); font: var(--weight-medium) var(--text-xs)/1.9 var(--font-mono); color: var(--color-text-3); }
+.principles b { color: var(--color-text); font-weight: var(--weight-bold); }
+
+/* Hero frame */
+.hero-wrap { display: flex; justify-content: center; padding: var(--space-6) 0; }
+.hero-caption { display: flex; gap: var(--space-6); justify-content: center; color: var(--color-text-3); font-size: var(--text-xs); margin-top: var(--space-3); }
+.hero-caption span::before { content: ''; display: inline-block; width: var(--size-dot); height: var(--size-dot); border-radius: 50%; background: var(--color-line-strong); margin-right: var(--space-2); vertical-align: middle; }
+
+/* ==========================================================================
+   Components. These read semantic tokens only.
+   ========================================================================== */
+.icon { width: var(--size-icon); height: var(--size-icon); flex: none; display: block; }
+.icon--sm { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  height: var(--size-control); padding: 0 var(--space-3);
+  font: var(--weight-medium) var(--text-sm)/1 var(--font-ui);
+  color: var(--color-text);
+  background: var(--color-surface-3);
+  border: var(--size-line) solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer; white-space: nowrap;
+  transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), transform var(--motion-instant) var(--ease-out);
+}
+.btn--xs { height: var(--size-control-xs); padding: 0 var(--space-2); }
+.btn:hover, .btn.is-hover { background: var(--color-surface-4); }
+.btn:active, .btn.is-active { transform: translateY(var(--size-line)); background: var(--color-surface-1); }
+.btn--ghost:active, .btn--ghost.is-active, .btn--icon:active, .btn--icon.is-active { background: var(--color-surface-4); color: var(--color-text); }
+.btn--primary { background: var(--color-accent); color: var(--color-on-accent); border-color: var(--color-accent); font-weight: var(--weight-bold); }
+/* Primary hover is a shape change (an inset ink ring), not a near-identical lighter fill */
+.btn--primary:hover, .btn--primary.is-hover { background: var(--color-accent); box-shadow: inset 0 0 0 var(--size-line) var(--color-accent), inset 0 0 0 var(--size-ring) var(--color-on-accent); }
+.btn--primary:active, .btn--primary.is-active { background: var(--color-accent-pressed); border-color: var(--color-accent-pressed); }
+.btn--primary.is-focus.is-hover { box-shadow: 0 0 0 var(--size-focus-gap) var(--color-focus-gap), 0 0 0 calc(var(--size-focus-gap) + var(--size-focus)) var(--color-focus); }
+.btn--ghost { background: transparent; border-color: transparent; color: var(--color-text-2); }
+.btn--ghost:hover, .btn--ghost.is-hover { background: var(--color-surface-3); color: var(--color-text); }
+.btn--icon { width: var(--size-control); padding: 0; background: transparent; border-color: transparent; color: var(--color-text-2); }
+.btn--icon:hover, .btn--icon.is-hover { background: var(--color-surface-3); color: var(--color-text); }
+.btn--toggle { width: var(--size-control); padding: 0; background: transparent; color: var(--color-text-2); }
+/* Pressed toggles: a fill step, a light icon and a bar along the bottom edge. Three cues, none of them hue. */
+.btn--toggle[aria-pressed='true'], .ms[aria-pressed='true'] {
+  background: var(--color-toggle-on); border-color: var(--color-line-strong); color: var(--color-text);
+  box-shadow: inset 0 calc(-1 * var(--size-toggle-bar)) 0 var(--color-toggle-bar);
+}
+.btn--toggle[aria-pressed='true']:hover, .btn--toggle[aria-pressed='true'].is-hover { background: var(--color-surface-3); }
+.btn--toggle[aria-pressed='true'].is-focus, .ms[aria-pressed='true'].is-focus, .btn--toggle[aria-pressed='true']:focus-visible, .ms[aria-pressed='true']:focus-visible {
+  box-shadow: inset 0 calc(-1 * var(--size-toggle-bar)) 0 var(--color-toggle-bar), 0 0 0 var(--size-focus-gap) var(--color-focus-gap), 0 0 0 calc(var(--size-focus-gap) + var(--size-focus)) var(--color-focus);
+}
+.btn:disabled, .btn.is-disabled {
+  cursor: not-allowed; transform: none; box-shadow: none;
+  color: var(--color-text-disabled); background: transparent;
+  border: var(--size-line) dashed var(--color-line);
+}
+.btn--icon:disabled { border-color: transparent; }
+.btn--play {
+  width: var(--size-play); height: var(--size-play); padding: 0;
+  border-radius: var(--radius-pill);
+  background: transparent; border: var(--size-line-bold) solid var(--color-line-strong); color: var(--color-text);
+}
+/* Playing: a filled step and a ring in the playhead colour; no white disc, so people stay the brightest thing */
+.btn--play[aria-pressed='true'] { background: var(--color-toggle-on); border: var(--size-toggle-bar) solid var(--color-playhead); color: var(--color-text); }
+.btn--play[aria-pressed='true']:hover, .btn--play[aria-pressed='true'].is-hover { background: var(--color-surface-3); }
+.btn--rec .icon { color: inherit; }
+.btn--danger { color: var(--color-danger); }
+/* Danger hover keeps the surface (danger text needs it for 4.5:1) and turns the boundary red instead */
+.btn--danger:hover, .btn--danger.is-hover { background: var(--color-surface-3); border-color: var(--color-danger); }
+.btn--danger:active, .btn--danger.is-active { background: var(--color-surface-2); }
+
+/* Transport bar */
+.transport {
+  display: flex; align-items: center; gap: var(--space-4);
+  height: var(--size-transport); padding: 0 var(--space-3) 0 var(--space-4);
+  background: var(--color-surface-2);
+  border-bottom: var(--size-line) solid var(--color-line);
+  position: relative;
+}
+.tp-group { display: flex; align-items: center; gap: var(--space-1); flex: none; }
+.tp-group:first-child { flex: 0 1 auto; min-width: 0; }
+.tp-sep { width: var(--size-line); height: var(--size-control-sm); background: var(--color-line); flex: none; }
+.tp-grow { flex: 1; }
+.logo { width: var(--size-logo); height: var(--size-logo); color: var(--color-text); flex: none; }
+.project { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.project-name { font-weight: var(--weight-bold); font-size: var(--text-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.unsaved {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  font-size: var(--text-2xs); color: var(--color-text-3); font-weight: var(--weight-medium);
+}
+.unsaved::before { content: ''; width: var(--size-dot); height: var(--size-dot); border-radius: 50%; background: var(--color-text); }
+.readout {
+  display: flex; align-items: baseline; gap: var(--space-3);
+  height: var(--size-readout); padding: 0 var(--space-4);
+  background: var(--color-surface-0);
+  border: var(--size-line) solid var(--color-line);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+  line-height: calc(var(--size-readout) - 2 * var(--size-line));
+}
+/* min-widths in ch: the readout fits its digits in tabular mono, whatever the font size */
+.readout .bbt { font-size: var(--text-readout); font-weight: var(--weight-medium); color: var(--color-text); letter-spacing: -0.01em; min-width: 8.5ch; }
+.readout .bbt i { font-style: normal; color: var(--color-text-3); }
+.readout .clock { font-size: var(--text-sm); color: var(--color-text-2); min-width: 8ch; }
+.readout .live { width: var(--size-dot); height: var(--size-dot); border-radius: 50%; border: var(--size-line) solid var(--color-line-strong); align-self: center; }
+.transport[data-state='playing'] .readout .live, .transport[data-state='looping'] .readout .live { background: var(--color-playhead); border-color: var(--color-playhead); }
+.transport[data-state='stopped'] .readout .bbt, .transport[data-state='offline'] .readout .bbt { color: var(--color-text-2); }
+.loop-chip {
+  font: var(--weight-medium) var(--text-2xs)/1 var(--font-mono); color: var(--color-text-2);
+  padding: var(--space-1) var(--space-2); border: var(--size-line) solid var(--color-line); border-radius: var(--radius-xs);
+  font-variant-numeric: tabular-nums;
+}
+.transport:not([data-state='looping']) .loop-chip { display: none; }
+.field {
+  display: inline-flex; align-items: baseline; gap: var(--space-1);
+  height: var(--size-control); padding: 0 var(--space-2);
+  border: var(--size-line) solid var(--color-line-strong); border-radius: var(--radius-sm);
+  background: var(--color-surface-0);
+  font: var(--weight-medium) var(--text-sm)/calc(var(--size-control) - 2 * var(--size-line)) var(--font-mono); font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+.field .unit { font-family: var(--font-ui); font-size: var(--text-2xs); color: var(--color-text-3); font-weight: var(--weight-bold); letter-spacing: var(--tracking-caps); }
+/* Relay lost: the transport says so in words, with a ring-shaped dot and the warning glyph */
+.conn {
+  display: none; align-items: center; gap: var(--space-1); height: var(--size-control-xs); padding: 0 var(--space-2) 0 var(--space-1); flex: none;
+  border: var(--size-line) solid var(--color-danger); border-radius: var(--radius-pill);
+  font: var(--weight-bold) var(--text-xs)/1 var(--font-ui); color: var(--color-danger); white-space: nowrap;
+}
+.conn .num { font-family: var(--font-mono); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.transport[data-state='offline'] .conn { display: inline-flex; }
+.transport[data-state='offline'] .members .avatar:not(.is-you) { opacity: var(--alpha-dim); }
+
+/* Avatars: the member's colour comes in as --presence (and --on-presence, computed for it) */
+.members { display: flex; align-items: center; gap: var(--space-1); }
+.avatar {
+  position: relative; isolation: isolate;
+  width: var(--size-avatar); height: var(--size-avatar); border-radius: var(--radius-pill);
+  display: inline-flex; align-items: center; justify-content: center;
+  font: var(--weight-heavy) var(--text-xs)/1 var(--font-ui);
+  color: var(--presence);
+  background: var(--color-surface-2);
+  box-shadow: inset 0 0 0 var(--size-ring) var(--presence);
+  flex: none;
+}
+.avatar::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--presence); opacity: var(--alpha-avatar-tint); z-index: -1; }
+.avatar--sm { width: var(--size-avatar-sm); height: var(--size-avatar-sm); }
+.avatar .pip {
+  position: absolute; right: calc(-1 * var(--size-ring)); bottom: calc(-1 * var(--size-ring)); width: var(--size-pip); height: var(--size-pip); border-radius: 50%;
+  background: var(--presence); box-shadow: 0 0 0 var(--size-ring) var(--color-surface-2);
+}
+.avatar.is-away { color: var(--color-text-3); box-shadow: inset 0 0 0 var(--size-line-bold) var(--color-line-strong); }
+.avatar.is-away::before { opacity: 1; background: transparent; inset: var(--size-clip-inset); border: var(--size-line) dashed var(--color-line-strong); }
+.avatar .ring {
+  position: absolute; inset: calc(-1 * var(--size-ring)); border-radius: 50%; border: var(--size-ring) solid var(--presence); opacity: 0; pointer-events: none;
+}
+
+/* Track header */
+.th {
+  position: relative;
+  height: var(--size-track); width: var(--size-header);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5);
+  display: flex; flex-direction: column; justify-content: space-between;
+  background: var(--color-surface-1);
+  border-bottom: var(--size-line) solid var(--color-line-faint);
+  border-right: var(--size-line) solid var(--color-line);
+  transition: background-color var(--motion-fast) var(--ease-out);
+}
+.th:hover, .th.is-hover { background: var(--color-surface-2); }
+.th.is-focus, .th:focus-visible { box-shadow: inset 0 0 0 var(--size-focus) var(--color-focus), inset 0 0 0 calc(var(--size-focus) + var(--size-line)) var(--color-focus-gap); outline: none; }
+.th-bar {
+  position: absolute; left: var(--space-2); top: var(--space-2); bottom: var(--space-2);
+  width: var(--size-track-bar); border-radius: var(--radius-xs); background: var(--track);
+  transition: width var(--motion-fast) var(--ease-out);
+}
+/* Selected: a surface step, a wider bar, a heavier name and the number as a filled badge (not colour alone) */
+.th[data-selected] { background: var(--color-surface-3); }
+.th[data-selected] .th-bar { width: var(--size-track-bar-on); }
+.th[data-selected] .th-name { font-weight: var(--weight-heavy); }
+.th[data-selected] .th-num { background: var(--color-text); color: var(--color-on-accent); }
+.th-top { display: flex; align-items: center; gap: var(--space-2); min-width: 0; height: var(--size-control-sm); }
+.th-num {
+  font: var(--weight-medium) var(--text-2xs)/1 var(--font-mono); color: var(--color-text-3); font-variant-numeric: tabular-nums;
+  padding: var(--space-0) var(--space-0); border-radius: var(--radius-xs); margin-left: calc(-1 * var(--space-0));
+}
+.th-name { font-size: var(--text-md); font-weight: var(--weight-bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.th[data-muted] .th-name { color: var(--color-text-2); }
+.th-who {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  height: var(--size-tag); padding: 0 var(--space-2); border-radius: var(--radius-tag);
+  font: var(--weight-bold) var(--text-2xs)/1 var(--font-ui);
+  color: var(--on-presence, var(--color-on-presence)); background: var(--presence);
+  box-shadow: 0 0 0 var(--size-keyline) var(--color-shade), 0 0 var(--size-halo) var(--presence);
+  flex: none;
+}
+.th[data-presence]::after {
+  content: ''; position: absolute; right: calc(-1 * var(--size-line)); top: 0; bottom: 0; width: var(--size-ring); background: var(--presence);
+  box-shadow: 0 0 var(--size-halo) var(--presence);
+}
+.th-bottom { display: flex; align-items: center; gap: var(--space-1); }
+.ms {
+  width: var(--size-control-sm); height: var(--size-control-sm); padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  font: var(--weight-heavy) var(--text-2xs)/1 var(--font-mono);
+  color: var(--color-text-2); background: transparent;
+  border: var(--size-line) solid var(--color-line-strong); border-radius: var(--radius-xs);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+.ms:hover { color: var(--color-text); background: var(--color-surface-4); }
+.ms:disabled { color: var(--color-text-disabled); border-style: dashed; border-color: var(--color-line); cursor: not-allowed; background: transparent; }
+/* Silenced by another track's solo: M is dashed (implied, not set by you) and the header dims */
+.ms.is-implied { border-style: dashed; color: var(--color-text); }
+.th[data-implied] .th-name, .th[data-implied] .meter, .th[data-implied] .th-bar { opacity: var(--alpha-dim); }
+.th-note { font: var(--weight-medium) var(--text-2xs)/1 var(--font-ui); color: var(--color-text-3); white-space: nowrap; margin-left: var(--space-1); }
+.meter {
+  flex: 1; margin-left: var(--space-2); display: grid; gap: var(--space-0); align-content: center; height: var(--size-control-sm);
+}
+.meter i {
+  position: relative; display: block; height: var(--size-meter); border-radius: var(--radius-xs);
+  background: var(--color-meter-bed); overflow: hidden;
+}
+.meter i::before {
+  content: ''; position: absolute; inset: 0; transform-origin: 0 50%;
+  transform: scaleX(var(--lvl, 0));
+  background: linear-gradient(90deg, var(--track), var(--track) 70%, var(--color-text) 100%);
+}
+.meter i::after {
+  content: ''; position: absolute; top: 0; bottom: 0; width: var(--size-ring); left: calc(var(--pk, 0) * 100% - var(--size-ring));
+  background: var(--color-text); opacity: var(--alpha-peak);
+}
+.th[data-muted] .meter i::before, .th[data-muted] .meter i::after { opacity: 0; }
+
+/* Timeline frame */
+.app {
+  width: 1280px; height: 760px; position: relative; overflow: hidden;
+  background: var(--color-surface-0);
+  border: var(--size-line) solid var(--color-line);
+  border-radius: var(--radius-lg);
+  display: grid; grid-template-rows: var(--size-transport) minmax(0, 1fr) auto var(--size-status);
+}
+.arrange { display: grid; grid-template-columns: var(--size-header) 1fr; min-height: 0; position: relative; }
+.headers { display: flex; flex-direction: column; background: var(--color-surface-1); border-right: var(--size-line) solid var(--color-line); }
+.corner {
+  height: var(--size-ruler); display: flex; align-items: center; justify-content: space-between; flex: none;
+  padding: 0 var(--space-2) 0 var(--space-4);
+  border-bottom: var(--size-line) solid var(--color-line); border-right: var(--size-line) solid var(--color-line);
+  font: var(--weight-bold) var(--text-2xs)/1 var(--font-ui); color: var(--color-text-3); letter-spacing: var(--tracking-caps); text-transform: uppercase;
+}
+/* Snap is a control, so it gets a control boundary */
+.corner .snap {
+  font: var(--weight-medium) var(--text-2xs)/1 var(--font-mono); text-transform: none; letter-spacing: 0; color: var(--color-text-2);
+  height: var(--size-control-sm); padding: 0 var(--space-1); background: transparent; cursor: pointer;
+  border: var(--size-line) solid var(--color-line-strong); border-radius: var(--radius-xs);
+}
+.add-row { padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); }
+.timeline-canvas { display: block; }
+/* Live numbers (a gain drag) are one HTML element over the canvas, not label-texture entries */
+.live-tag {
+  position: absolute; pointer-events: none; z-index: 2;
+  height: var(--size-tag); padding: 0 var(--space-1); border-radius: var(--radius-xs);
+  font: var(--weight-medium) var(--text-2xs)/var(--size-tag) var(--font-mono); font-variant-numeric: tabular-nums;
+  background: var(--color-selection); color: var(--color-on-selection);
+  box-shadow: 0 0 0 var(--size-keyline) var(--color-shade);
+  white-space: nowrap;
+}
+
+/* Room dock: collapsible to a summary row. Opening it is an event (a join, an upload, a missing sample). */
+.room {
+  display: grid; grid-template-columns: var(--size-dock-side) 1fr var(--size-dock-side); height: var(--size-dock);
+  background: var(--color-surface-2); border-top: var(--size-line) solid var(--color-line); position: relative;
+}
+.room > div { padding: var(--space-3) var(--space-4); border-right: var(--size-line) solid var(--color-line-faint); min-width: 0; }
+.room > div:nth-of-type(3) { border-right: 0; }
+.room h4 {
+  margin: 0 0 var(--space-3); display: flex; align-items: center; gap: var(--space-2);
+  font: var(--weight-bold) var(--text-2xs)/1 var(--font-ui); color: var(--color-text-3); letter-spacing: var(--tracking-caps); text-transform: uppercase;
+}
+.room h4 .count { font-family: var(--font-mono); letter-spacing: 0; color: var(--color-text-2); text-transform: none; font-weight: var(--weight-medium); }
+.dock-toggle { position: absolute; right: var(--space-2); top: var(--space-1); z-index: 1; }
+.dock-toggle .icon { transition: transform var(--motion-fast) var(--ease-out); }
+.room-summary { display: none; }
+.room.is-collapsed { height: var(--size-dock-collapsed); grid-template-columns: 1fr; }
+.room.is-collapsed > div:not(.room-summary) { display: none; }
+.room.is-collapsed .room-summary {
+  display: flex; align-items: center; gap: var(--space-4); padding: 0 var(--space-7) 0 var(--space-4);
+  font-size: var(--text-xs); color: var(--color-text-2); white-space: nowrap; overflow: hidden;
+}
+.room.is-collapsed .dock-toggle { top: calc((var(--size-dock-collapsed) - var(--size-control-xs)) / 2); }
+.room.is-collapsed .dock-toggle .icon { transform: rotate(180deg); }
+.room-summary .members .avatar { width: var(--size-control-sm); height: var(--size-control-sm); font-size: var(--text-2xs); }
+.room-summary .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.room-summary b { color: var(--color-text); font-weight: var(--weight-bold); }
+.who-row { display: flex; align-items: center; gap: var(--space-3); height: var(--size-readout); font-size: var(--text-sm); }
+.who-row .what { color: var(--color-text-2); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who-row b { font-weight: var(--weight-bold); }
+.xfer { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-3); align-items: center; margin-bottom: var(--space-3); font-size: var(--text-sm); }
+.xfer .sub { color: var(--color-text-2); font-size: var(--text-xs); }
+.xfer .num { font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); color: var(--color-text-2); font-variant-numeric: tabular-nums; }
+.xfer .bar { grid-column: 1 / -1; height: var(--size-track-bar); border-radius: var(--radius-xs); background: var(--color-line); overflow: hidden; }
+.xfer .bar i { display: block; height: 100%; width: calc(var(--p) * 100%); background: var(--presence); border-radius: var(--radius-xs); }
+.xfer .from { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.xfer .dot { width: var(--size-pip); height: var(--size-pip); border-radius: 50%; background: var(--presence); flex: none; }
+.xfer.is-missing .name { color: var(--color-text-2); }
+.feed { list-style: none; margin: 0; padding: 0; font-size: var(--text-xs); }
+.feed li { display: grid; grid-template-columns: auto var(--size-dot) 1fr; align-items: center; gap: var(--space-2); height: var(--size-control-xs); color: var(--color-text-2); white-space: nowrap; overflow: hidden; }
+.feed time { font-family: var(--font-mono); color: var(--color-text-3); font-variant-numeric: tabular-nums; }
+.feed .d { width: var(--size-dot); height: var(--size-dot); border-radius: 50%; background: var(--presence); }
+.feed b { color: var(--color-text); font-weight: var(--weight-bold); }
+
+.status {
+  display: flex; align-items: center; gap: var(--space-5); padding: 0 var(--space-4);
+  background: var(--color-surface-1); border-top: var(--size-line) solid var(--color-line);
+  font: var(--weight-regular) var(--text-2xs)/1 var(--font-mono); color: var(--color-text-2); font-variant-numeric: tabular-nums;
+}
+.status .conn-dot { display: inline-flex; align-items: center; gap: var(--space-2); }
+.status .conn-dot::before { content: ''; display: inline-block; width: var(--size-dot); height: var(--size-dot); border-radius: 50%; background: var(--color-ok); }
+/* Lost: the dot becomes a hollow ring in danger, plus words */
+.status .conn-dot.is-lost { color: var(--color-danger); }
+.status .conn-dot.is-lost::before { background: transparent; box-shadow: inset 0 0 0 var(--size-line-bold) var(--color-danger); }
+.status .grow { flex: 1; }
+
+/* Toast */
+.toast {
+  display: flex; align-items: center; gap: var(--space-3);
+  width: max-content; max-width: var(--size-dialog); padding: var(--space-3);
+  background: var(--color-surface-3); border: var(--size-line) solid var(--color-line); border-radius: var(--radius-md);
+  font-size: var(--text-sm); color: var(--color-text);
+  position: relative; overflow: hidden;
+}
+.toast::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: var(--size-track-bar); background: var(--presence, var(--color-text-3)); }
+.toast .sub { color: var(--color-text-2); font-size: var(--text-xs); }
+.toast--danger { --presence: var(--color-danger); }
+.toast .icon { color: var(--presence); }
+
+/* Dialog */
+.scrim { position: relative; isolation: isolate; padding: var(--space-7); border-radius: var(--radius-lg); border: var(--size-line) solid var(--color-line-faint); display: flex; justify-content: center; }
+.scrim::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--color-shade); opacity: var(--alpha-scrim); z-index: -1; }
+.dialog {
+  width: var(--size-dialog); padding: var(--space-5) var(--space-5) var(--space-4);
+  background: var(--color-surface-2); border: var(--size-line) solid var(--color-line-strong); border-radius: var(--radius-lg);
+}
+.dialog h3 { font-size: var(--text-lg); font-weight: var(--weight-heavy); margin-bottom: var(--space-2); }
+.dialog p { margin: 0 0 var(--space-5); color: var(--color-text-2); font-size: var(--text-md); }
+.dialog .actions { display: flex; gap: var(--space-2); }
+.dialog .actions .grow { flex: 1; }
+
+/* ==========================================================================
+   Document sections: tokens, specimens, demos
+   ========================================================================== */
+.grid { display: grid; gap: var(--space-4); }
+.card { background: var(--color-surface-1); border: 1px solid var(--color-line); border-radius: var(--radius-lg); padding: var(--space-5); }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-3); }
+.sw { border: 1px solid var(--color-line); border-radius: var(--radius-md); overflow: hidden; background: var(--color-surface-1); }
+.sw .chip { height: 52px; display: flex; align-items: flex-end; padding: var(--space-1) var(--space-2); font: var(--weight-bold) var(--text-xs)/1.2 var(--font-mono); }
+.sw .meta { padding: var(--space-2); font: var(--weight-regular) var(--text-2xs)/1.45 var(--font-mono); color: var(--color-text-2); }
+.sw .meta b { color: var(--color-text); font-weight: var(--weight-medium); display: block; font-family: var(--font-ui); font-size: var(--text-xs); }
+.ratio { display: inline-block; padding: 0 3px; border-radius: var(--radius-xs); background: var(--color-surface-3); color: var(--color-text); }
+.ratio.pass::after { content: ' ✓'; color: var(--color-ok); }
+.ratio.fail { box-shadow: inset 0 0 0 1px var(--color-danger); }
+.ratio.fail::after { content: ' ✗'; color: var(--color-danger); }
+.ratio.na { color: var(--color-text-3); }
+.tok-group { margin-bottom: var(--space-6); }
+.tok-group h3 small { font-weight: var(--weight-regular); color: var(--color-text-3); font-size: var(--text-xs); margin-left: var(--space-2); }
+.type-row { display: grid; grid-template-columns: 210px 1fr; gap: var(--space-5); align-items: baseline; padding: var(--space-3) 0; border-top: 1px solid var(--color-line-faint); }
+.type-row .spec { font: var(--weight-regular) var(--text-2xs)/1.5 var(--font-mono); color: var(--color-text-3); }
+.type-row .spec b { color: var(--color-text-2); font-weight: var(--weight-medium); }
+.scale-row { display: grid; grid-template-columns: 150px 64px 1fr; gap: var(--space-4); align-items: center; height: 26px; font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); color: var(--color-text-2); }
+.scale-row .bar { height: 10px; background: var(--color-text-2); border-radius: 1px; }
+.radius-box { width: 88px; height: 56px; border: 1.5px solid var(--color-text-2); background: var(--color-surface-3); }
+.motion-row { display: grid; grid-template-columns: 150px 210px 1fr; gap: var(--space-4); align-items: center; height: 34px; font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); color: var(--color-text-2); border-top: 1px solid var(--color-line-faint); }
+.motion-track { position: relative; height: 18px; border-radius: var(--radius-pill); background: var(--color-surface-0); border: 1px solid var(--color-line-faint); }
+.motion-dot { position: absolute; left: 3px; top: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--color-text); transform: translateX(0); }
+.motion-track.go .motion-dot { transform: translateX(var(--dist, 520px)); }
+
+.spec-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-4); }
+.btn-matrix { display: grid; grid-template-columns: 150px repeat(5, 1fr); gap: var(--space-3) var(--space-4); align-items: center; }
+.btn-matrix .h { font: var(--weight-bold) var(--text-2xs)/1 var(--font-ui); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-text-3); }
+.btn-matrix .rl { font-size: var(--text-sm); color: var(--color-text-2); }
+.th-specimens { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
+.th-frame { display: flex; flex-direction: column; gap: var(--space-2); }
+.th-frame .th { border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+.clip-specimens { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-4) var(--space-4); }
+.clip-frame { display: flex; flex-direction: column; gap: var(--space-2); position: relative; }
+.clip-frame canvas { border: 1px solid var(--color-line); border-radius: var(--radius-sm); display: block; }
+.clip-frame .label, .th-frame .label { font-size: var(--text-xs); color: var(--color-text-2); }
+.clip-frame .label b, .th-frame .label b { color: var(--color-text); font-weight: var(--weight-bold); }
+.tp-specimens { display: grid; gap: var(--space-4); }
+.tp-specimen { border: 1px solid var(--color-line); border-radius: var(--radius-md); overflow: hidden; }
+.tp-specimen .label { padding: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--color-text-2); background: var(--color-surface-1); border-top: 1px solid var(--color-line-faint); }
+
+.demo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
+.demo { background: var(--color-surface-1); border: 1px solid var(--color-line); border-radius: var(--radius-lg); overflow: hidden; display: flex; flex-direction: column; }
+.demo-stage { position: relative; background: var(--color-surface-0); border-bottom: 1px solid var(--color-line); height: 236px; overflow: hidden; }
+.demo-body { padding: var(--space-4) var(--space-5) var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); flex: 1; }
+.demo-body p { margin: 0; color: var(--color-text-2); font-size: var(--text-sm); }
+.demo-body .rules { margin: 0; padding-left: var(--space-5); color: var(--color-text-2); font-size: var(--text-xs); }
+.demo-body .rules li { margin-bottom: var(--space-1); }
+.demo-top { display: flex; align-items: center; gap: var(--space-2); height: 40px; padding: 0 var(--space-3); background: var(--color-surface-2); border-bottom: 1px solid var(--color-line); }
+.demo-toast-slot { position: absolute; left: 50%; bottom: var(--space-4); transform: translate(-50%, 12px); opacity: 0; transition: opacity var(--motion-base) var(--ease-out), transform var(--motion-base) var(--ease-out); }
+.demo-toast-slot.show { opacity: 1; transform: translate(-50%, 0); }
+.avatar.enter { animation: avatar-in var(--motion-slow) var(--ease-snap) both; }
+.avatar.enter .ring { animation: ring-out var(--motion-pulse) var(--ease-out) 2; }
+@keyframes avatar-in { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes ring-out { from { transform: scale(1); opacity: 0.9; } to { transform: scale(1.9); opacity: 0; } }
+.avatar.sending .pip { animation: pip var(--motion-pulse) var(--ease-in-out) infinite; }
+@keyframes pip { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.55); } }
+:root[data-motion='reduce'] .avatar.sending .pip { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion='full']) .avatar.sending .pip { animation: none; } }
+.vmeter { position: absolute; right: var(--space-4); top: var(--space-4); bottom: var(--space-4); width: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+.vmeter i { position: relative; background: var(--color-meter-bed); border-radius: 1px; overflow: hidden; }
+.vmeter i::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 100%; transform-origin: 50% 100%; transform: scaleY(var(--lvl, 0)); background: linear-gradient(0deg, var(--color-meter-low), var(--color-meter-mid) 78%, var(--color-meter-hot) 92%, var(--color-meter-clip)); }
+.vmeter i::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; bottom: calc(var(--pk, 0) * 100%); background: var(--color-text); }
+
+.notes-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+table.spec { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+table.spec th, table.spec td { text-align: left; vertical-align: top; padding: var(--space-2) var(--space-3) var(--space-2) 0; border-top: 1px solid var(--color-line-faint); }
+table.spec th { font: var(--weight-bold) var(--text-2xs)/1.4 var(--font-ui); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-text-3); }
+table.spec td { color: var(--color-text-2); }
+table.spec td:first-child { color: var(--color-text); font-weight: var(--weight-medium); white-space: nowrap; }
+table.cvd td, table.cvd th { font-family: var(--font-mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+table.cvd td:first-child { font-family: var(--font-ui); }
+ul.risks { margin: 0; padding-left: var(--space-5); color: var(--color-text-2); font-size: var(--text-sm); }
+ul.risks li { margin-bottom: var(--space-2); }
+ul.risks b { color: var(--color-text); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-4); font-size: var(--text-xs); color: var(--color-text-2); }
+.legend span { display: inline-flex; align-items: center; gap: var(--space-2); }
+.legend i { width: 14px; height: 4px; border-radius: 2px; background: var(--c); }
+</style>
+</head>
+<body>
+
+<!-- Icons: drawn for Signal. 16 px grid, 1.5 px strokes with round caps; solid shapes for transport verbs. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-logo" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.4" fill="currentColor"/><path d="M6.2 13.8a5.4 5.4 0 0 1 0-7.6M13.8 6.2a5.4 5.4 0 0 1 0 7.6M3.6 16.4a9 9 0 0 1 0-12.8M16.4 3.6a9 9 0 0 1 0 12.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-play" viewBox="0 0 16 16"><path d="M5 3.2c0-.6.7-1 1.2-.7l6.4 4.3c.5.3.5 1.1 0 1.4L6.2 12.5c-.5.3-1.2 0-1.2-.7z" fill="currentColor"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 16 16"><rect x="3.75" y="3.75" width="8.5" height="8.5" rx="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-record" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.25" fill="currentColor"/></symbol>
+    <symbol id="i-loop" viewBox="0 0 16 16"><path d="M2.75 9V7.5A3 3 0 0 1 5.75 4.5h6.5M10.5 2.5l2 2-2 2M13.25 7v1.5a3 3 0 0 1-3 3h-6.5M5.5 13.5l-2-2 2-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-metro" viewBox="0 0 16 16"><path d="M6.6 2.75h2.8l2.6 10.5H4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 10.25 11.75 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="10.25" r="1.1" fill="currentColor"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5.5 3.5 2.75 6.25 5.5 9M3 6.25h6.25a3.5 3.5 0 0 1 0 7H7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 16 16"><path d="M10.5 3.5l2.75 2.75L10.5 9M13 6.25H6.75a3.5 3.5 0 0 0 0 7H9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-import" viewBox="0 0 16 16"><path d="M8 2.5v7.25M5 7l3 3 3-3M2.75 10.5v1.75c0 .7.55 1.25 1.25 1.25h8c.7 0 1.25-.55 1.25-1.25V10.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3.25v9.5M3.25 8h9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 16 16"><path d="M2.75 4.5h10.5M2.75 8h10.5M2.75 11.5h10.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="5.5" cy="4.5" r="1.75" fill="var(--color-surface-2)" stroke="currentColor" stroke-width="1.5"/><circle cx="10.5" cy="8" r="1.75" fill="var(--color-surface-2)" stroke="currentColor" stroke-width="1.5"/><circle cx="7" cy="11.5" r="1.75" fill="var(--color-surface-2)" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.75 14 13H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11.4" r=".85" fill="currentColor"/></symbol>
+    <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 3v10M4.5 9.5 8 13l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 16 16"><path d="M4 6.5 8 10.5l4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-join" viewBox="0 0 16 16"><circle cx="6.5" cy="5.75" r="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.25 13.25a4.25 4.25 0 0 1 8.5 0M12.5 5.5v4M10.5 7.5h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<nav class="doc-nav" aria-label="Sections">
+  <b style="color:var(--color-text)">Signal</b>
+  <a href="#hero">App</a><a href="#tokens">Tokens</a><a href="#components">Components</a><a href="#motion">Motion</a><a href="#notes">Notes</a>
+  <span class="grow"></span>
+  <label><input type="checkbox" id="reduce-toggle" /> Preview reduced motion</label>
+</nav>
+
+<main class="page">
+
+<!-- 1. Header -->
+<header class="masthead">
+  <div>
+    <div class="eyebrow">CollabGod design direction · #33 · option</div>
+    <h1><svg class="mark" aria-hidden="true"><use href="#i-logo"/></svg>Signal</h1>
+    <p class="premise">An ink-black room where the only vivid colours are <em>the people</em> in it and <b>the sound</b> they make: quiet chrome, luminous presence, and light that moves only when something real happens.</p>
+  </div>
+  <ol class="principles">
+    <li><span><b>People are the only saturated light on screen.</b> Presence colours are full-chroma neon and carry a soft halo even at rest. Chrome stays greyscale, and nothing on it is brighter than a light grey.</span></li>
+    <li><span><b>Colour is information.</b> Tracks get mid-chroma content hues, chrome is greyscale, and the one chrome hue is signal yellow for <i>your</i> selection. Keyboard focus is a light ring with an ink gap: a shape, not a hue.</span></li>
+    <li><span><b>Light means a person or an event.</b> Besides the people's halos, a glow appears only for audio, a join, an upload or a drag, then fades.</span></li>
+    <li><span><b>Every pixel on the timeline is a shader term.</b> Flat fills, rounded-rect and circle SDFs, linear gradients and one exponential glow. No images, no blur.</span></li>
+    <li><span><b>Dense, never cramped.</b> 72 px tracks, 11-13 px type, tabular mono for every number, and nothing smaller than 11 px.</span></li>
+  </ol>
+</header>
+
+<!-- 2. Hero -->
+<section id="hero" class="section" style="padding-top:var(--space-4)">
+  <div class="eyebrow">The app, two people in the room</div>
+  <div class="hero-wrap">
+    <div class="app" id="app">
+      <div id="hero-transport"></div>
+      <div class="arrange">
+        <div class="headers" id="hero-headers"></div>
+        <canvas class="timeline-canvas" id="hero-canvas"></canvas>
+      </div>
+      <div class="room" id="hero-room">
+        <button class="btn btn--icon btn--xs dock-toggle" id="dock-toggle" aria-expanded="true" aria-controls="hero-room" aria-label="Collapse the room" title="Collapse the room (opens again on a join, an upload or a missing sample)"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+        <div>
+          <h4>In the room <span class="count">2 of 3 members</span></h4>
+          <div class="who-row"><span class="avatar is-you" style="--presence:var(--color-presence-1)">A</span><div><b>Ana</b> <span class="what">· you · Rhodes chords selected</span></div></div>
+          <div class="who-row"><span class="avatar" style="--presence:var(--color-presence-2)">T<span class="pip"></span></span><div><b>Theo</b> <span class="what">· moving Vox chop 02 · listening at bar 12</span></div></div>
+          <div class="who-row"><span class="avatar is-away" style="--presence:var(--color-presence-4)">K</span><div><b style="color:var(--color-text-2)">Kai</b> <span class="what">· member, not here · seen 2 d ago</span></div></div>
+        </div>
+        <div>
+          <h4>Samples <span class="count">1 arriving · 1 missing</span></h4>
+          <div class="xfer" style="--presence:var(--color-presence-2);--p:0.62">
+            <span class="from"><span class="dot"></span><span class="name">Impact.wav</span><span class="sub">from Theo</span></span>
+            <span class="num">62% · 3.1 MB/s · 4 s</span>
+            <span class="bar"><i></i></span>
+          </div>
+          <div class="xfer is-missing" style="--presence:var(--color-text-3);--p:0">
+            <span class="from"><svg class="icon icon--sm" style="color:var(--color-text-2)"><use href="#i-warn"/></svg><span class="name">Rimshot fill.wav</span><span class="sub">not on this machine or Theo's</span></span>
+            <button class="btn btn--ghost btn--xs">Find file…</button>
+          </div>
+        </div>
+        <div>
+          <h4>Activity</h4>
+          <ul class="feed">
+            <li style="--presence:var(--color-presence-2)"><time>12:41</time><span class="d"></span><span><b>Theo</b> is moving Vox chop 02</span></li>
+            <li style="--presence:var(--color-presence-1)"><time>12:40</time><span class="d"></span><span><b>Ana</b> shortened the fade out on Rhodes chords</span></li>
+            <li style="--presence:var(--color-presence-2)"><time>12:38</time><span class="d"></span><span><b>Theo</b> imported Impact.wav</span></li>
+            <li style="--presence:var(--color-presence-2)"><time>12:36</time><span class="d"></span><span><b>Theo</b> joined</span></li>
+          </ul>
+        </div>
+        <div class="room-summary" aria-live="polite">
+          <span class="members"><span class="avatar" style="--presence:var(--color-presence-1)">A</span><span class="avatar" style="--presence:var(--color-presence-2)">T</span></span>
+          <span><b>Theo</b> is moving Vox chop 02</span>
+          <span>Samples <span class="num">1</span> arriving · <span class="num">1</span> missing</span>
+          <span class="num">12:41</span>
+        </div>
+      </div>
+      <footer class="status">
+        <span class="conn-dot">Relay connected · 38 ms</span>
+        <span>48 kHz · 256 smp · 5.3 ms</span>
+        <span class="grow"></span>
+        <span>CPU 14%</span>
+      </footer>
+    </div>
+  </div>
+  <div class="hero-caption">
+    <span>Header, transport and room dock: HTML + CSS</span>
+    <span>Ruler and lanes: canvas sketch of what the WebGL2 shader draws, reading the same tokens</span>
+    <span>Animated: looping bars 5-9 at 124 BPM; meters and glow follow the drawn audio. The chevron collapses the room.</span>
+  </div>
+</section>
+
+<!-- 3. Tokens -->
+<section id="tokens" class="section">
+  <div class="eyebrow">3 · Tokens</div>
+  <h2>One block of custom properties on :root</h2>
+  <p class="lede">Primitives are the raw palette and are never read by a component. Semantic tokens are what components and the shader read. Hex values and ratios below are computed in this page from whatever theme is loaded (WCAG 2.x relative luminance), so a skin documents itself; a Node script (<code>tools/sig-contrast.cjs</code>) cross-checks the same numbers. Translucent clip fills are composited over <code>--color-surface-1</code> first. A ✗ marks a failure against the floor shown.</p>
+  <div id="token-swatches"></div>
+
+  <div class="tok-group">
+    <h3>Type <small>Manrope for UI, JetBrains Mono for every number. Tabular figures everywhere a value changes.</small></h3>
+    <div id="type-scale"></div>
+  </div>
+  <div class="grid" style="grid-template-columns: 1fr 1fr; gap: var(--space-6)">
+    <div class="tok-group">
+      <h3>Space <small>4 px rhythm, 2 px hairline gap</small></h3>
+      <div id="space-scale"></div>
+    </div>
+    <div class="tok-group">
+      <h3>Radius <small>small on dense things, larger on floating things</small></h3>
+      <div id="radius-scale" style="display:flex; gap:var(--space-4); flex-wrap:wrap"></div>
+      <h3 style="margin-top:var(--space-6)">Sizes <small>density for a laptop screen</small></h3>
+      <div id="size-scale"></div>
+    </div>
+  </div>
+  <div class="tok-group">
+    <h3>Motion <small>durations and easings. With reduced motion every duration becomes 0 ms and pulses stop; state still changes.</small></h3>
+    <div style="display:flex; gap:var(--space-3); margin-bottom:var(--space-3)"><button class="btn" id="motion-play"><svg class="icon"><use href="#i-play"/></svg>Play all</button><span class="muted" style="font-size:var(--text-xs); align-self:center" id="motion-state"></span></div>
+    <div id="motion-scale"></div>
+  </div>
+</section>
+
+<!-- 4. Components -->
+<section id="components" class="section">
+  <div class="eyebrow">4 · Components</div>
+  <h2>Components in every state</h2>
+
+  <div class="card tok-group">
+    <h3>Buttons <small>pressed is a fill step plus a bar, never only a colour change; focus is a light ring with an ink gap</small></h3>
+    <div class="btn-matrix" id="btn-matrix"></div>
+    <p class="muted small" style="margin:var(--space-4) 0 0">Hover: one surface step lighter (<code>--color-surface-4</code>), 140 ms ease-out; the primary button gains an inset ink ring instead. Press: 1 px down, 70 ms. Toggles on: a fill step, a light icon and a 2 px bar along the bottom. Focus: a 2 px light ring outside a 2 px ink gap, drawn with box-shadow so it follows the radius in Safari 15.4. Disabled: dashed boundary, disabled text, no hover. Record is disabled in v1 and says why in its tooltip.</p>
+  </div>
+
+  <div class="card tok-group">
+    <h3>Track header <small>184 × 72. Mute and solo are letters; pressed adds a fill and a bar. The track colour is a bar; selection widens it and fills the number.</small></h3>
+    <div class="th-specimens" id="th-specimens"></div>
+  </div>
+
+  <div class="card tok-group">
+    <h3>Clip <small>drawn by the clip shader; these canvases imitate it and read the same tokens. Dashed outlines in the handle specimens show the hit areas, which are never drawn in the app.</small></h3>
+    <div class="clip-specimens" id="clip-specimens"></div>
+  </div>
+
+  <div class="card tok-group">
+    <h3>Transport bar <small>stopped, playing, looping, relay lost</small></h3>
+    <div class="tp-specimens" id="tp-specimens"></div>
+  </div>
+
+  <div class="grid" style="grid-template-columns: 1fr 1fr; gap: var(--space-4)">
+    <div class="card">
+      <h3>Notice and toast</h3>
+      <div style="display:grid; gap:var(--space-3)">
+        <div class="toast" style="--presence:var(--color-presence-3)"><span class="avatar avatar--sm">M</span><div><b>Mira joined</b><div class="sub">Member since today · 41 ms to the relay</div></div></div>
+        <div class="toast" style="--presence:var(--color-presence-2)"><svg class="icon"><use href="#i-down"/></svg><div><b>Impact.wav arrived from Theo</b><div class="sub">2.8 MB · now playable on this machine</div></div></div>
+        <div class="toast toast--danger"><svg class="icon"><use href="#i-warn"/></svg><div><b>Couldn't move the clip</b><div class="sub">Theo deleted Vox chop 02 a moment before.</div></div><button class="btn btn--ghost btn--xs">Dismiss</button></div>
+        <div class="toast toast--danger"><svg class="icon"><use href="#i-warn"/></svg><div><b>Lost the relay. Reconnecting…</b><div class="sub">Your edits are kept and sent when it is back. Others see you as away.</div></div><button class="btn btn--ghost btn--xs">Retry now</button></div>
+      </div>
+      <p class="muted small" style="margin:var(--space-4) 0 0">Toasts sit bottom centre, 4 s, one at a time. The edge bar takes the member's presence colour; problems take danger and always carry the warning shape. A lost relay stays until it is back.</p>
+    </div>
+    <div class="card">
+      <h3>Confirm dialog</h3>
+      <div class="scrim">
+        <div class="dialog" role="dialog" aria-labelledby="dlg-t">
+          <h3 id="dlg-t">Save changes before opening?</h3>
+          <p>Night Drive has changes since it was last saved. Theo and Mira will stay in this session's room.</p>
+          <div class="actions">
+            <button class="btn btn--danger">Don't save</button>
+            <span class="grow"></span>
+            <button class="btn btn--ghost">Cancel</button>
+            <button class="btn btn--primary is-focus">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. Motion and lobby moments -->
+<section id="motion" class="section">
+  <div class="eyebrow">5 · Motion and lobby moments (UX-3)</div>
+  <h2>Light means something happened</h2>
+  <p class="lede">Three events get light. Every effect on the timeline is a uniform on an existing draw: a band position, a glow strength, a progress value. Nothing allocates per frame and nothing is blurred.</p>
+  <div class="demo-grid">
+    <div class="demo">
+      <div class="demo-stage" id="join-stage">
+        <div class="demo-top">
+          <div class="members" id="join-members">
+            <span class="avatar" style="--presence:var(--color-presence-1)">A</span>
+            <span class="avatar" style="--presence:var(--color-presence-2)">T</span>
+          </div>
+        </div>
+        <canvas id="join-canvas"></canvas>
+        <div class="demo-toast-slot" id="join-toast"><div class="toast" style="--presence:var(--color-presence-3)"><span class="avatar avatar--sm">M</span><div><b>Mira joined</b></div></div></div>
+      </div>
+      <div class="demo-body">
+        <h3>A member joins</h3>
+        <p>Their avatar snaps in with two rings in their colour, one ripple band sweeps the ruler and lanes once, left to right, and a toast names them.</p>
+        <ul class="rules"><li>Shader: one band uniform <code>u_ripple = (x, colour, strength)</code>, a linear gradient 160 px wide.</li><li>Reduced motion: avatar and toast appear, no rings, no sweep.</li></ul>
+        <div><button class="btn" id="join-replay"><svg class="icon"><use href="#i-join"/></svg>Simulate join</button></div>
+      </div>
+    </div>
+    <div class="demo">
+      <div class="demo-stage" id="xfer-stage">
+        <div class="demo-top">
+          <div class="members">
+            <span class="avatar" style="--presence:var(--color-presence-1)">A</span>
+            <span class="avatar sending" id="xfer-avatar" style="--presence:var(--color-presence-2)">T<span class="pip"></span></span>
+          </div>
+          <span class="tp-grow"></span>
+          <span class="mono muted" id="xfer-label">Impact.wav · 0%</span>
+        </div>
+        <canvas id="xfer-canvas"></canvas>
+      </div>
+      <div class="demo-body">
+        <h3>A sample arrives</h3>
+        <p>The clip exists at once with its name. Its waveform grows from the left as peaks arrive, over a progress line in the sender's colour. On arrival the edge flashes once, then rests.</p>
+        <ul class="rules"><li>Shader: <code>a_progress</code> per clip instance; columns past it draw a dotted centre line.</li><li>Reduced motion: no flash; the sender's pip stays solid.</li></ul>
+        <div><button class="btn" id="xfer-replay"><svg class="icon"><use href="#i-import"/></svg>Replay transfer</button></div>
+      </div>
+    </div>
+    <div class="demo">
+      <div class="demo-stage" id="audio-stage">
+        <canvas id="audio-canvas"></canvas>
+        <div class="vmeter" id="audio-meter"><i></i><i></i></div>
+      </div>
+      <div class="demo-body">
+        <h3>The room hears the sound</h3>
+        <p>The playhead's glow follows the master level. The waveform brightens in a narrow band under it, so you see what you hear. Meters hold their peak for 1 s.</p>
+        <ul class="rules"><li>Shader: <code>u_level</code> scales the playhead's <code>exp(-d/r)</code> glow and the band's <code>smoothstep</code> lift.</li><li>Reduced motion: the meters still move (they are data); the glow stays at a fixed low strength.</li></ul>
+        <div><button class="btn btn--toggle" aria-pressed="true" id="audio-toggle" style="width:auto;padding:0 var(--space-3)"><svg class="icon"><use href="#i-play"/></svg>&nbsp;Playing</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. Notes -->
+<section id="notes" class="section">
+  <div class="eyebrow">6 · Notes</div>
+  <h2>Fonts, colour vision, shader plan and open questions</h2>
+  <div class="notes-grid">
+    <div class="card">
+      <h3>Fonts</h3>
+      <table class="spec">
+        <tr><th>Family</th><th>Licence</th><th>Use</th></tr>
+        <tr><td>Manrope</td><td>SIL Open Font License 1.1 (Mikhail Sharanda, the Manrope Project Authors). Variable 200-800, bundled as WOFF2 in the app.</td><td>All UI text: names, labels, buttons, headings. 500 is the body weight so 11-12 px stays solid on dark.</td></tr>
+        <tr><td>JetBrains Mono</td><td>SIL Open Font License 1.1 (The JetBrains Mono Project Authors).</td><td>Every number: position, tempo, meters, bar numbers, times, percentages, gain. Prose never uses it.</td></tr>
+        <tr><td>System UI</td><td>Not bundled</td><td>Fallback in the font stack only.</td></tr>
+      </table>
+      <p class="muted small">Both are loaded from Google Fonts in this mockup. The app would ship the two WOFF2 files with their OFL text in <code>THIRD_PARTY.md</code>. Canvas labels (ADR-0021 decision 4) are rasterised after <code>document.fonts.ready</code>. Nothing is smaller than 11 px. <code>-webkit-font-smoothing</code> does nothing on Windows, where weight 500 renders lighter than in these screenshots, so the 11 px caps and mono labels use 600-700 and need a look in WebView2 at 100% and 125% scale.</p>
+
+      <h3 style="margin-top:var(--space-5)">Track colours under colour-vision deficiency</h3>
+      <p class="muted small" style="margin-top:0">The eight track hues were found by a search over OKLCH that scores the colours <i>as drawn</i>, not the raw tokens: the name strip composite, the lifted waveform core and the full-colour edge. It uses CIEDE2000 after Machado 2009 simulation at severity 1.0, with floors of 10 in normal vision and 6 under protan and deutan between tracks, and 12 / 6 against presence, selection and playhead. Hues now cover the wheel: sky, ochre, orchid, leaf, raspberry, teal, terracotta, cobalt, ordered so neighbours differ most. The table below is computed live from the loaded tokens (hover a cell for the pair). The earlier claim of "ΔE 13.9" was CIE76 on raw hex values and is withdrawn.</p>
+      <table class="spec cvd" id="cvd-table"></table>
+      <p class="muted small">Tritan floors are not enforced (tritanopia is rare); its worst pairs are shown for information. Presence marks never rest on hue alone: every one has an ink keyline, a name tag or initial, and a steady halo.</p>
+      <div class="legend" id="hue-legend"></div>
+    </div>
+    <div class="card">
+      <h3>How the timeline shader draws Signal</h3>
+      <table class="spec">
+        <tr><th>Element</th><th>Technique</th></tr>
+        <tr><td>Draw order</td><td>1 lanes and grid · 2 clips · 3 lifted clips (selected, dragged; quad grown by <code>--size-glow</code> so glows fit) · 4 tags and pointers · 5 ruler · 6 playheads, caps and flags. Tags and pointers stay inside their own lane; only glows cross a lane edge.</td></tr>
+        <tr><td>Lanes, grid, ruler</td><td>Flat rects in the existing rect program. Bar lines <code>--color-line</code>, beats <code>--color-line-faint</code>; loop range as a tint plus two 1 px lines.</td></tr>
+        <tr><td>Clip body</td><td>Rounded-rect SDF (r = <code>--radius-clip</code>): track × <code>alpha-clip-body</code>, top <code>--size-clip-strip</code> × <code>alpha-clip-strip</code>, 1 px edge at full track colour from the SDF band. Muted: grey, a <code>fract()</code> hatch on the strip and a <code>--color-line-strong</code> edge.</td></tr>
+        <tr><td>Waveform</td><td>Filled between low and high peaks from the RG8 texture; a vertical gradient from the track colour at the edge to the core, lifted toward <code>--color-wave-lift</code> by <code>alpha-wave-lift</code>.</td></tr>
+        <tr><td>Fades</td><td>Per pixel: fade gain at x scales the waveform; above the curve is shaded; the curve is a 1 px distance band, 2 px with a hit band and a bend point (circle SDF) on hover.</td></tr>
+        <tr><td>Selection, focus</td><td>Selection: 1.5 px yellow SDF band flush outside, trim bands, square and circle handles with an ink keyline. Focus: a second band 2 px further out in <code>--color-focus</code> with an ink gap. Different shape, different colour.</td></tr>
+        <tr><td>Presence</td><td>Per-instance colour. Ink keyline band, 1.5 px band in their colour, and <code>alpha · exp(-d / r)</code> outside the SDF: r = <code>--size-halo</code> at rest, <code>--size-glow</code> while dragging. The name tag is a pill from the label texture, drawn inside the clip's strip.</td></tr>
+        <tr><td>Playheads</td><td>Own: 2 px line, a circle-SDF cap and, only while sound plays, an <code>exp(-|dx| / r)</code> glow and two annulus-segment arcs, all scaled by <code>u_level</code>. Others: 1 px in their colour with the steady halo, and a flag (rounded rect + initial glyph).</td></tr>
+        <tr><td>Pointer</td><td>One glyph in the label texture, tinted per instance, keyline baked in. No polygon in the shader.</td></tr>
+        <tr><td>Numbers</td><td>Clip names and member names are label-texture entries (stable). Upload percent is whole numbers from an 11-glyph digit strip in the texture. A gain readout during a drag changes on every pointer move, so it is one HTML element over the canvas, not a texture entry.</td></tr>
+        <tr><td>Join ripple</td><td>One uniform band: linear gradient across x, swept over <code>--motion-ripple</code>.</td></tr>
+        <tr><td>Upload</td><td>Per-instance progress: waveform columns past it are a dotted centre line, plus a 2 px bar along the bottom in the sender's colour with the halo.</td></tr>
+      </table>
+    </div>
+    <div class="card" style="grid-column: 1 / -1">
+      <h3>Risks and open questions</h3>
+      <ul class="risks">
+        <li><b>Glow cost in WKWebView.</b> ADR-0021 found the Mac spends half of its 6-11 ms page work per pixel. Halos are now on at rest, but only around presence marks: a few clips, one line per other member, a pointer and a flag. Glows are evaluated only inside the quad plus <code>--size-glow</code> and only for clips that are lifted or under the playhead. #171 must measure the halo and playhead glow on the Intel Mac before it ships.</li>
+        <li><b>Neon on cheap panels.</b> Full-chroma cyan and pink can bloom on low-quality laptop screens. Presence colours are only lines, halos and 16 px tags, never large fills.</li>
+        <li><b>Presence colour choice.</b> The palette offers four defaults. If a member picks their own colour, the app must reject one under 8:1 on lanes, or closer than ΔE2000 12 (normal) or 6 (protan, deutan) to selection, playhead, another member present or any track's waveform core. Tag text picks ink or light per colour.</li>
+        <li><b>Surfaces on laptop panels.</b> The ink ramp now steps 1.07-1.19 in contrast from lanes up (the outer background sits 1.03 below lanes), odd lanes are 1.05 against even, and the selected header now carries a filled number badge, but raised blacks on IPS panels in a bright room still need a look on the maintainers' own screens.</li>
+        <li><b>Track colours are quieter than people's colours by design.</b> A "vivid tracks" skin could raise chroma, at the cost of presence standing out less.</li>
+        <li><b>Light theme.</b> Not drawn. The tokens are ready for it: swap the ink and fog primitives, point <code>--color-wave-lift</code> and <code>--color-shade</code> at ink, and darken the neon presence colours to about OKLCH L 0.55; tag text then flips to light by itself.</li>
+        <li><b>Not verified on a real display.</b> This page was checked in headless Chromium only, not in WKWebView on macOS 12 or WebView2, and the motion was judged from screenshots, not watched.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<script>
+(function () {
+  'use strict';
+  const root = document.documentElement;
+  const css = () => getComputedStyle(root);
+  const tok = (name) => css().getPropertyValue(name).trim();
+  const reduceQuery = matchMedia('(prefers-reduced-motion: reduce)');
+  const reduced = () => root.dataset.motion === 'reduce' || (reduceQuery.matches && root.dataset.motion !== 'full');
+
+  // ---------- colour helpers (the page reads hex tokens; no -rgb twins exist) ----------
+  function rgbOf(c) {
+    c = String(c).trim();
+    if (c[0] === '#') { let h = c.slice(1); if (h.length === 3) h = h.split('').map((x) => x + x).join(''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+    const m = c.match(/\d+(\.\d+)?/g); return m ? m.slice(0, 3).map(Number) : [255, 0, 255];
+  }
+  const rgbStr = (a) => `rgb(${a.map((v) => Math.round(v)).join(',')})`;
+  const hexStr = (a) => '#' + a.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+  const rgba = (c, a) => { const [r, g, b] = rgbOf(c); return `rgba(${r},${g},${b},${a})`; };
+  const mixArr = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  const mix = (c, to, t) => rgbStr(mixArr(rgbOf(c), rgbOf(to), t));
+  const overArr = (fg, a, bg) => fg.map((v, i) => v * a + bg[i] * (1 - a));
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const gam = (v) => { v = Math.min(1, Math.max(0, v)); return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055); };
+  const lumA = (a) => 0.2126 * lin(a[0]) + 0.7152 * lin(a[1]) + 0.0722 * lin(a[2]);
+  const ratio = (a, b) => { const x = lumA(a), y = lumA(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  // Text on a member's colour: ink or light, whichever reads better (>= 4.5:1 for any colour the app accepts)
+  const onColour = (c) => { const a = rgbOf(c), ink = rgbOf(tok('--color-on-presence')), light = rgbOf(tok('--color-text')); return ratio(a, ink) >= ratio(a, light) ? hexStr(ink) : hexStr(light); };
+
+  // CIEDE2000 after Machado 2009 simulation (severity 1.0), used by the colour-vision table in the notes
+  const CVDM = {
+    protan: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+    deutan: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
+    tritan: [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.303900]],
+  };
+  const sim = (a, k) => { const m = CVDM[k]; if (!m) return a; const l = a.map(lin); return m.map((r) => gam(r[0] * l[0] + r[1] * l[1] + r[2] * l[2])); };
+  const lab = (a) => { const [r, g, b] = a.map(lin); let X = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, Y = 0.2126 * r + 0.7152 * g + 0.0722 * b, Z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883; const f = (v) => v > 216 / 24389 ? Math.cbrt(v) : (24389 / 27 * v + 16) / 116; X = f(X); Y = f(Y); Z = f(Z); return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)]; };
+  function de2000(a, b) { const [L1, a1, b1] = a, [L2, a2, b2] = b; const rad = Math.PI / 180; const C1 = Math.hypot(a1, b1), C2 = Math.hypot(a2, b2), Cb = (C1 + C2) / 2; const G = 0.5 * (1 - Math.sqrt(Cb ** 7 / (Cb ** 7 + 25 ** 7))); const a1p = a1 * (1 + G), a2p = a2 * (1 + G); const C1p = Math.hypot(a1p, b1), C2p = Math.hypot(a2p, b2); const h = (x, y) => { if (x === 0 && y === 0) return 0; const v = Math.atan2(y, x) / rad; return v < 0 ? v + 360 : v; }; const h1p = h(a1p, b1), h2p = h(a2p, b2); const dL = L2 - L1, dC = C2p - C1p; let dh = 0; if (C1p * C2p) { dh = h2p - h1p; if (dh > 180) dh -= 360; else if (dh < -180) dh += 360; } const dH = 2 * Math.sqrt(C1p * C2p) * Math.sin(dh / 2 * rad); const Lb = (L1 + L2) / 2, Cbp = (C1p + C2p) / 2; let hb = h1p + h2p; if (C1p * C2p) { if (Math.abs(h1p - h2p) > 180) hb += (h1p + h2p < 360) ? 360 : -360; hb /= 2; } const T = 1 - 0.17 * Math.cos((hb - 30) * rad) + 0.24 * Math.cos(2 * hb * rad) + 0.32 * Math.cos((3 * hb + 6) * rad) - 0.2 * Math.cos((4 * hb - 63) * rad); const dth = 30 * Math.exp(-(((hb - 275) / 25) ** 2)); const Rc = 2 * Math.sqrt(Cbp ** 7 / (Cbp ** 7 + 25 ** 7)); const Sl = 1 + 0.015 * (Lb - 50) ** 2 / Math.sqrt(20 + (Lb - 50) ** 2), Sc = 1 + 0.045 * Cbp, Sh = 1 + 0.015 * Cbp * T; const Rt = -Math.sin(2 * dth * rad) * Rc; return Math.sqrt((dL / Sl) ** 2 + (dC / Sc) ** 2 + (dH / Sh) ** 2 + Rt * (dC / Sc) * (dH / Sh)); }
+  const dE = (a, b, k) => de2000(lab(sim(a, k)), lab(sim(b, k)));
+
+  // ---------- theme snapshot, read from tokens ----------
+  let T = null;
+  function readTheme() {
+    const n = (k) => parseFloat(tok(k));
+    T = {
+      lane: [tok('--color-lane-even'), tok('--color-lane-odd')],
+      surface1: tok('--color-surface-1'), surface0: tok('--color-surface-0'), surface3: tok('--color-surface-3'),
+      lineFaint: tok('--color-line-faint'), line: tok('--color-line'), lineStrong: tok('--color-line-strong'),
+      text: tok('--color-text'), text2: tok('--color-text-2'), text3: tok('--color-text-3'), textDisabled: tok('--color-text-disabled'),
+      shade: tok('--color-shade'), onSelection: tok('--color-on-selection'), focus: tok('--color-focus'), focusGap: tok('--color-focus-gap'),
+      selection: tok('--color-selection'), playhead: tok('--color-playhead'), loop: tok('--color-loop'), missing: tok('--color-missing'), danger: tok('--color-danger'),
+      waveLift: tok('--color-wave-lift'),
+      track: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => tok('--color-track-' + i)),
+      aBody: n('--alpha-clip-body'), aStrip: n('--alpha-clip-strip'), aEdge: n('--alpha-clip-edge'), aWaveEdge: n('--alpha-wave-edge'), aWaveLift: n('--alpha-wave-lift'),
+      aMuted: n('--alpha-muted'), aMutedWave: n('--alpha-muted-wave'), aHatch: n('--alpha-hatch'),
+      aLoopBand: n('--alpha-loop-band'), aLoopLane: n('--alpha-loop-lane'), aLoopLine: n('--alpha-loop-line'),
+      aFade: n('--alpha-fade-shade'), aFadeCurve: n('--alpha-fade-curve'), aGainLine: n('--alpha-gain-line'),
+      aGlow: n('--alpha-glow'), aHalo: n('--alpha-halo'), aPlayheadGlow: n('--alpha-playhead-glow'), aOther: n('--alpha-other-playhead'),
+      aLaneSel: n('--alpha-lane-selected'), aNow: n('--alpha-now-band'), aGhost: n('--alpha-ghost'), aGhostEdge: n('--alpha-ghost-edge'),
+      aDrag: n('--alpha-drag'), aStripe: n('--alpha-stripe'), aDots: n('--alpha-progress-dots'),
+      fontUi: tok('--font-ui'), fontMono: tok('--font-mono'),
+      wBold: tok('--weight-bold'), wHeavy: tok('--weight-heavy'), wMed: tok('--weight-medium'), wReg: tok('--weight-regular'),
+      t2xs: n('--text-2xs'), txs: n('--text-xs'),
+      track_h: n('--size-track'), ruler_h: n('--size-ruler'), strip: n('--size-clip-strip'), inset: n('--size-clip-inset'),
+      handle: n('--size-handle'), handleHover: n('--size-handle-hover'), handleGap: n('--size-handle-gap'), trim: n('--size-trim'),
+      hitHandle: n('--size-hit-handle'), hitTrimIn: n('--size-hit-trim-in'), hitTrimOut: n('--size-hit-trim-out'), hitCurve: n('--size-hit-curve'),
+      playheadW: n('--size-playhead'), cap: n('--size-playhead-cap'), flag: n('--size-flag'), tagH: n('--size-tag'), pointer: n('--size-pointer'),
+      glow: n('--size-glow'), halo: n('--size-halo'), stripe: n('--size-stripe'), dash: n('--size-dash'), dashGap: n('--size-dash-gap'),
+      line: n('--size-line'), lineBold: n('--size-line-bold'), ring: n('--size-ring'),
+      focusW: n('--size-focus'), focusGapW: n('--size-focus-gap'), keyline: n('--size-keyline'),
+      rClip: n('--radius-clip'), rXs: n('--radius-xs'),
+    };
+  }
+  // Members: each person's colour is a value the app hands in (here read from their avatar), never a palette index
+  const MEMBERS = {};
+  function readMembers() {
+    document.querySelectorAll('#app [data-member]').forEach((el) => {
+      const colour = getComputedStyle(el).getPropertyValue('--presence').trim();
+      MEMBERS[el.dataset.member] = { name: el.dataset.name, colour, on: onColour(colour) };
+    });
+  }
+  // Every element that is handed a --presence gets --on-presence computed for that colour
+  function applyOnPresence(scope) {
+    (scope || document).querySelectorAll('[style*="--presence"]').forEach((el) => {
+      const c = getComputedStyle(el).getPropertyValue('--presence').trim();
+      if (c) el.style.setProperty('--on-presence', onColour(c));
+    });
+  }
+
+  // ---------- deterministic noise ----------
+  const hash = (x) => { const s = Math.sin(x * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+  // Amplitude 0..1 of a made-up sound at beat b into the clip (abs = absolute beat).
+  function amp(kind, b, abs, len, seed) {
+    const n = 0.8 + 0.2 * hash(Math.floor(b * 24) + seed);
+    switch (kind) {
+      case 'drums': {
+        const k = abs % 1, h = (abs * 2) % 1;
+        const kick = 0.95 * Math.exp(-k * 8);
+        const snare = Math.floor(abs) % 2 === 1 ? 0.78 * Math.exp(-k * 5) : 0;
+        const hat = 0.3 * Math.exp(-h * 12);
+        return Math.max(kick, snare, hat, 0.05) * n;
+      }
+      case 'fill': { const s = (abs * 4) % 1; return Math.max(0.05, (0.45 + 0.5 * (b / len)) * Math.exp(-s * 5)) * n; }
+      case 'bass': { const e = (abs * 2) % 1; return (0.38 + 0.3 * Math.exp(-e * 3.5)) * (0.9 + 0.1 * n); }
+      case 'keys': { const c = abs % 4; let a = 0.16 + 0.58 * Math.exp(-c * 0.6); if (c >= 2) a += 0.28 * Math.exp(-(c - 2) * 1.1); return Math.min(1, a) * n; }
+      case 'vox': { const seg = Math.floor(abs * 2); const on = hash(seg + seed * 3) > 0.3; const l = (abs * 2) % 1; return on ? Math.max(0.04, 0.88 * Math.pow(Math.sin(Math.PI * Math.min(1, l * 1.25)), 0.6)) * n : 0.035; }
+      case 'pad': return (0.36 + 0.14 * Math.sin(abs * 0.45 + seed) + 0.08 * Math.sin(abs * 1.7)) * (0.92 + 0.08 * n);
+      case 'riser': { const r = b / len; return (0.06 + 0.88 * Math.pow(r, 2.1)) * n; }
+      case 'down': { const r = b / len; return Math.max(0.04, 0.92 * Math.exp(-r * 3.2)) * n; }
+      case 'impact': return Math.max(0.04, 0.96 * Math.exp(-b * 1.1)) * n;
+      default: return 0.4 * n;
+    }
+  }
+
+  // ---------- canvas setup ----------
+  function setupCanvas(canvas, w, h) {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return ctx;
+  }
+  function rr(ctx, x, y, w, h, r) {
+    r = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.arcTo(x + w, y, x + w, y + r, r);
+    ctx.lineTo(x + w, y + h - r); ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+    ctx.lineTo(x + r, y + h); ctx.arcTo(x, y + h, x, y + h - r, r);
+    ctx.lineTo(x, y + r); ctx.arcTo(x, y, x + r, y, r); ctx.closePath();
+  }
+  const font = (w, size, fam) => `${w} ${size}px ${fam}`;
+  // The shader's exp(-d / r) glow outside an SDF; the sketch imitates it with a shadow
+  function glowStroke(ctx, colour, alpha, radius, path) {
+    if (alpha <= 0) return;
+    ctx.save(); ctx.shadowColor = rgba(colour, alpha); ctx.shadowBlur = radius * 2; ctx.strokeStyle = rgba(colour, alpha); ctx.lineWidth = 1; path(); ctx.stroke(); ctx.restore();
+  }
+
+  // Fade gain at local x for a clip with fade lengths in px (curve: equal-power-ish).
+  function fadeGain(lx, w, fin, fout) {
+    let g = 1;
+    if (fin > 0 && lx < fin) g *= Math.sin((lx / fin) * Math.PI / 2);
+    if (fout > 0 && lx > w - fout) g *= Math.sin(((w - lx) / fout) * Math.PI / 2);
+    return Math.max(0, g);
+  }
+
+  // ---------- the clip "shader" ----------
+  // c: { x, y, w, h, colour, name, kind, startBeat, pxPerBeat, seed, muted, selected, focused, hover, missing,
+  //      fadeIn, fadeOut (px), gain (linear), gainActive, hot: { fadeIn|fadeOut|gain: 'hover'|'active' }, curveHover,
+  //      showHit, drag: member (someone else moving it), ownDrag, ghostX, progress, member (sender), flash, nowX, level }
+  // Draw order in the app: lanes and grid -> clips -> lifted clips (selected, dragged; quad grown by --size-glow)
+  // -> tags and pointers -> ruler -> playheads and flags. Everything stays inside its own lane except glows.
+  function fadeHandleX(c, side) { const f = side === 'in' ? (c.fadeIn || 0) : (c.fadeOut || 0); const off = Math.max(f, T.handleGap); return side === 'in' ? c.x + off : c.x + c.w - off; }
+  function drawClip(ctx, c) {
+    const { x, y, w, h } = c;
+    const r = T.rClip;
+    const base = c.muted ? T.text3 : c.colour;
+    const aMul = c.muted ? T.aMuted : 1;
+    const person = c.drag;                         // another member is moving this clip
+
+    if (c.ghostX !== undefined) {
+      const gc = person ? person.colour : T.text3;
+      ctx.save();
+      rr(ctx, c.ghostX + 0.5, y + 0.5, w - 1, h - 1, r);
+      ctx.fillStyle = rgba(gc, T.aGhost); ctx.fill();
+      ctx.setLineDash([T.dash, T.dashGap]); ctx.strokeStyle = rgba(gc, T.aGhostEdge); ctx.lineWidth = T.line; ctx.stroke();
+      ctx.restore();
+    }
+
+    // presence: steady halo at rest, stronger while they drag (exp falloff outside the SDF)
+    if (person) {
+      const p = () => rr(ctx, x - 2.25, y - 2.25, w + 4.5, h + 4.5, r + 2);
+      glowStroke(ctx, person.colour, T.aHalo, T.halo, p);
+      if (person.dragging) glowStroke(ctx, person.colour, T.aGlow, T.glow, p);
+    }
+
+    ctx.save();
+    rr(ctx, x, y, w, h, r); ctx.clip();
+    const hasStrip = w >= 10 && h >= 40;
+    if (c.missing) {
+      ctx.fillStyle = T.surface1; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = rgba(T.text3, T.aStripe); ctx.lineWidth = T.lineBold;
+      ctx.beginPath();
+      for (let s = -h; s < w + h; s += T.stripe) { ctx.moveTo(x + s, y + h); ctx.lineTo(x + s + h, y); }
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = T.surface1; ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = rgba(base, T.aBody * aMul + (person || c.ownDrag ? T.aDrag : 0)); ctx.fillRect(x, y, w, h);
+      if (hasStrip) {
+        ctx.fillStyle = rgba(base, T.aStrip * aMul); ctx.fillRect(x, y, w, T.strip);
+        if (c.muted) { // muted: a hatch on the strip, so it is not told by grey alone
+          ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, T.strip); ctx.clip();
+          ctx.strokeStyle = rgba(T.text3, T.aHatch); ctx.lineWidth = T.line; ctx.beginPath();
+          for (let s = -T.strip; s < w + T.strip; s += T.stripe / 1.75) { ctx.moveTo(x + s, y + T.strip); ctx.lineTo(x + s + T.strip, y); }
+          ctx.stroke(); ctx.restore();
+        }
+      }
+
+      // waveform: one filled shape; colour is a vertical gradient from the edge (track) to the lifted core
+      const top = y + (hasStrip ? T.strip + 2 : 3), bot = y + h - 3;
+      const mid = (top + bot) / 2, half = (bot - top) / 2;
+      const upto = c.progress === undefined ? w : Math.floor(w * c.progress);
+      const hi = [], lo = [];
+      for (let px = 0; px <= upto; px++) {
+        const b = px / c.pxPerBeat;
+        const a = amp(c.kind, b, c.startBeat + b, w / c.pxPerBeat, c.seed) * (c.gain || 1) * fadeGain(px, w, c.fadeIn || 0, c.fadeOut || 0);
+        const j = hash(px * 1.7 + c.seed);
+        hi.push(mid - Math.min(1, a * (0.92 + 0.08 * j)) * half);
+        lo.push(mid + Math.min(1, a * (0.86 + 0.14 * hash(px * 2.3 + c.seed + 9))) * half);
+      }
+      if (upto > 0) {
+        let fill;
+        if (c.muted) fill = rgba(T.text3, T.aMutedWave);
+        else {
+          fill = ctx.createLinearGradient(0, top, 0, bot);
+          const edge = rgba(base, T.aWaveEdge), core = mix(base, T.waveLift, T.aWaveLift);
+          fill.addColorStop(0, edge); fill.addColorStop(0.5, core); fill.addColorStop(1, edge);
+        }
+        ctx.beginPath(); ctx.moveTo(x, hi[0]);
+        for (let i = 1; i < hi.length; i++) ctx.lineTo(x + i, hi[i]);
+        for (let i = lo.length - 1; i >= 0; i--) ctx.lineTo(x + i, lo[i]);
+        ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+        // "now" band: waveform lifted under the playhead, scaled by the level
+        if (c.nowX !== undefined && c.level > 0 && !c.muted) {
+          const nx = c.nowX - x;
+          if (nx > -10 && nx < w + 10) {
+            const bg = ctx.createLinearGradient(x + nx - 10, 0, x + nx + 2, 0);
+            bg.addColorStop(0, rgba(T.playhead, 0)); bg.addColorStop(1, rgba(T.playhead, T.aNow * c.level));
+            ctx.fillStyle = bg; ctx.fill();
+          }
+        }
+      }
+      if (c.progress !== undefined && upto < w) {
+        ctx.fillStyle = rgba(base, T.aDots);
+        for (let px = upto + 3; px < w; px += T.dash) ctx.fillRect(x + px, mid - 0.5, 2, 1);
+      }
+
+      // fade shading and curve
+      const curve = (len, inward) => { for (let px = 0; px <= len; px++) { const yy = bot - (bot - top) * Math.sin((px / len) * Math.PI / 2); const xx = inward ? x + px : x + w - px; px ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy); } };
+      const shade = (len, inward) => {
+        ctx.beginPath();
+        if (inward) { ctx.moveTo(x, y); curve(len, true); ctx.lineTo(x + len, y); }
+        else { ctx.moveTo(x + w, y); curve(len, false); ctx.lineTo(x + w - len, y); }
+        ctx.closePath(); ctx.fillStyle = rgba(T.shade, T.aFade); ctx.fill();
+        const hot = c.curveHover === (inward ? 'in' : 'out');
+        if (hot && c.showHit) { ctx.save(); ctx.beginPath(); curve(len, inward); ctx.strokeStyle = rgba(T.text, 0.12); ctx.lineWidth = T.hitCurve * 2; ctx.stroke(); ctx.restore(); }
+        ctx.beginPath(); curve(len, inward);
+        ctx.strokeStyle = hot ? T.text : rgba(T.text, T.aFadeCurve); ctx.lineWidth = hot ? T.ring : T.line; ctx.stroke();
+        if (hot) { // bend point: drag to bend, double-click to reset (#198)
+          const t = 0.5, bx = inward ? x + len * t : x + w - len * t, by = bot - (bot - top) * Math.sin(t * Math.PI / 2);
+          ctx.beginPath(); ctx.arc(bx, by, T.handle / 2, 0, Math.PI * 2); ctx.fillStyle = T.text; ctx.fill();
+          ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.stroke();
+        }
+      };
+      if (c.fadeIn) shade(c.fadeIn, true);
+      if (c.fadeOut) shade(c.fadeOut, false);
+
+      // gain line on the selected clip
+      if (c.selected && w > 60) {
+        const gy = top + (bot - top) * 0.5 * (1 - (c.gain || 1)) + 1;
+        ctx.strokeStyle = rgba(T.selection, T.aGainLine); ctx.setLineDash([T.dashGap, T.dashGap]); ctx.lineWidth = T.line;
+        ctx.beginPath(); ctx.moveTo(x + (c.fadeIn || 0), gy); ctx.lineTo(x + w - (c.fadeOut || 0), gy); ctx.stroke(); ctx.setLineDash([]);
+      }
+
+      // strip contents: someone's name tag (inside the clip, keylined), then the clip name, then a quantised number
+      let nameX = x + 6;
+      if (hasStrip && person && w >= 60) nameX = tag(ctx, x + 3, y + (T.strip - T.tagH + 2) / 2, person.name, person.colour, person.on, { inset: true }) + x + 3 + 5;
+      if (c.selected && w >= 24) nameX = Math.max(nameX, fadeHandleX(c, 'in') + (c.hot && c.hot.fadeIn ? T.handleHover : T.handle) / 2 + 4); // never under the fade handle
+      let rightLimit = x + w - 6;
+      if (hasStrip && c.progress !== undefined && c.progress < 1 && w > 70) {
+        // whole percent from a digit strip in the label texture (11 glyphs), tabular mono
+        ctx.font = font(T.wMed, T.t2xs, T.fontMono); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+        ctx.fillStyle = T.text; ctx.fillText(Math.round(c.progress * 100) + '%', x + w - 6, y + T.strip / 2 + 0.5); ctx.textAlign = 'left';
+        rightLimit -= ctx.measureText('100%').width + 6;
+      }
+      if (c.selected && w >= 64) rightLimit = Math.min(rightLimit, x + w / 2 - T.handle);
+      if (hasStrip && w >= 28 && c.name) {
+        ctx.font = font(T.wBold, T.txs, T.fontUi);
+        const avail = rightLimit - nameX;
+        const tw = ctx.measureText(c.name).width;
+        const col = c.muted ? T.text2 : T.text;
+        if (tw > avail) {
+          const tg = ctx.createLinearGradient(nameX + avail - 14, 0, nameX + avail, 0);
+          tg.addColorStop(0, col); tg.addColorStop(1, rgba(col, 0)); ctx.fillStyle = tg;
+        } else ctx.fillStyle = col;
+        ctx.textBaseline = 'middle';
+        if (avail > 8) ctx.fillText(c.name, nameX, y + T.strip / 2 + 0.5);
+      }
+    }
+
+    // missing label
+    if (c.missing) {
+      ctx.fillStyle = T.text2; ctx.font = font(T.wBold, T.txs, T.fontUi); ctx.textBaseline = 'middle';
+      if (w >= 60) {
+        drawWarn(ctx, x + 7, y + 6, T.text2);
+        ctx.fillText(c.name, x + 24, y + 13);
+        ctx.font = font(T.wMed, T.t2xs, T.fontUi); ctx.fillStyle = T.text2;
+        ctx.fillText('Not on this machine', x + 8, y + h - 12);
+      } else drawWarn(ctx, x + w / 2 - 6, y + h / 2 - 6, T.text2);
+    }
+    ctx.restore();
+
+    // edge: full track colour (>= 3:1 on lanes), line-strong when muted, dashed when missing
+    ctx.save();
+    rr(ctx, x + 0.5, y + 0.5, w - 1, h - 1, r);
+    if (c.missing) { ctx.setLineDash([T.dash, T.dashGap]); ctx.strokeStyle = T.missing; }
+    else if (c.muted) ctx.strokeStyle = T.lineStrong;
+    else if (c.hover) ctx.strokeStyle = mix(base, T.text, 0.45);
+    else ctx.strokeStyle = rgba(base, T.aEdge);
+    ctx.lineWidth = c.hover ? T.lineBold : T.line; ctx.stroke(); ctx.restore();
+
+    // upload progress along the bottom, in the sender's colour
+    if (c.progress !== undefined && c.member) {
+      ctx.save();
+      ctx.shadowColor = rgba(c.member.colour, T.aHalo); ctx.shadowBlur = T.halo * 2;
+      ctx.fillStyle = c.member.colour; ctx.fillRect(x + 2, y + h - 3, Math.max(0, (w - 4) * c.progress), 2);
+      ctx.restore();
+      if (c.flash) {
+        ctx.save(); rr(ctx, x - 0.5, y - 0.5, w + 1, h + 1, r + 1);
+        ctx.strokeStyle = rgba(c.member.colour, c.flash); ctx.lineWidth = T.ring; ctx.shadowColor = rgba(c.member.colour, c.flash * T.aGlow); ctx.shadowBlur = T.glow; ctx.stroke(); ctx.restore();
+      }
+    }
+
+    // someone else's outline: ink keyline, then their colour
+    if (person) {
+      ctx.save();
+      rr(ctx, x - 1, y - 1, w + 2, h + 2, r + 1); ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.stroke();
+      rr(ctx, x - 2.25, y - 2.25, w + 4.5, h + 4.5, r + 2); ctx.strokeStyle = person.colour; ctx.lineWidth = T.lineBold; ctx.stroke();
+      ctx.restore();
+    }
+
+    // hover: hollow hints where the handles will be
+    if (c.hover && !c.selected && w >= 64) {
+      ctx.save(); ctx.strokeStyle = rgba(T.text, T.aFadeCurve); ctx.lineWidth = T.line;
+      const s = T.handle;
+      [fadeHandleX(c, 'in'), fadeHandleX(c, 'out')].forEach((hx) => ctx.strokeRect(hx - s / 2 + 0.5, y - s / 2 + 1.5, s - 1, s - 1));
+      ctx.restore();
+    }
+
+    // selection: flush 1.5 px outline, trim bars, handles
+    if (c.selected) {
+      ctx.save();
+      rr(ctx, x - 1, y - 1, w + 2, h + 2, r + 1);
+      ctx.strokeStyle = T.selection; ctx.lineWidth = T.lineBold; ctx.stroke();
+      if (w >= 24) {
+        ctx.fillStyle = T.selection;
+        rr(ctx, x, y + 4, T.trim, h - 8, 1.5); ctx.fill();
+        rr(ctx, x + w - T.trim, y + 4, T.trim, h - 8, 1.5); ctx.fill();
+        const hot = c.hot || {};
+        const sq = (hx, state) => {
+          const s = state ? T.handleHover : T.handle;
+          if (state === 'active') glowStroke(ctx, T.selection, T.aGlow, T.halo, () => { ctx.beginPath(); ctx.rect(hx - s / 2, y - s / 2 + 1, s, s); });
+          ctx.fillStyle = T.selection; ctx.fillRect(hx - s / 2, y - s / 2 + 1, s, s);
+          ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.strokeRect(hx - s / 2 + 0.5, y - s / 2 + 1.5, s - 1, s - 1);
+        };
+        sq(fadeHandleX(c, 'in'), hot.fadeIn); sq(fadeHandleX(c, 'out'), hot.fadeOut);
+        if (w >= 64) {
+          const s = hot.gain ? T.handleHover : T.handle;
+          if (hot.gain === 'active') glowStroke(ctx, T.selection, T.aGlow, T.halo, () => { ctx.beginPath(); ctx.arc(x + w / 2, y + 1, s / 2 + 0.5, 0, Math.PI * 2); });
+          ctx.beginPath(); ctx.arc(x + w / 2, y + 1, s / 2 + 0.5, 0, Math.PI * 2);
+          ctx.fillStyle = T.selection; ctx.fill(); ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.stroke();
+        }
+        if (c.showHit) { // hit areas: documentation overlay only, never drawn in the app, so its values are not tokens
+          ctx.setLineDash([2, 2]); ctx.strokeStyle = rgba(T.text, 0.55); ctx.lineWidth = T.line;
+          const hh = T.hitHandle;
+          [fadeHandleX(c, 'in'), fadeHandleX(c, 'out'), w >= 64 ? x + w / 2 : null].forEach((hx) => { if (hx !== null) ctx.strokeRect(hx - hh / 2 + 0.5, y + 1 - hh / 2 + 0.5, hh - 1, hh - 1); });
+          ctx.strokeRect(x - T.hitTrimOut + 0.5, y + hh / 2 + 2.5, T.hitTrimOut + T.hitTrimIn - 1, h - hh / 2 - 5);
+          ctx.strokeRect(x + w - T.hitTrimIn + 0.5, y + hh / 2 + 2.5, T.hitTrimOut + T.hitTrimIn - 1, h - hh / 2 - 5);
+          ctx.setLineDash([]);
+        }
+      }
+      ctx.restore();
+    }
+
+    // keyboard focus: a light ring outside the clip with an ink gap; a shape, so it reads apart from yellow selection
+    if (c.focused) {
+      const o = (c.selected ? 2.5 : 1) + T.focusGapW;
+      ctx.save();
+      rr(ctx, x - o + T.focusGapW / 2, y - o + T.focusGapW / 2, w + 2 * o - T.focusGapW, h + 2 * o - T.focusGapW, r + o);
+      ctx.strokeStyle = T.focusGap; ctx.lineWidth = T.focusGapW; ctx.stroke();
+      const o2 = o + T.focusW / 2;
+      rr(ctx, x - o2, y - o2, w + 2 * o2, h + 2 * o2, r + o2);
+      ctx.strokeStyle = T.focus; ctx.lineWidth = T.focusW; ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawWarn(ctx, x, y, col) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(0.8, 0.8);
+    ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(8, 2.75); ctx.lineTo(14, 13); ctx.lineTo(2, 13); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(8, 6.5); ctx.lineTo(8, 9.5); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(8, 11.4, 0.9, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // A name tag: a pill from the label texture, tinted per instance, with an ink keyline. Returns its width.
+  function tag(ctx, x, y, text, colour, on, opt) {
+    opt = opt || {};
+    ctx.save();
+    ctx.font = font(T.wHeavy, T.t2xs, T.fontUi);
+    const tw = ctx.measureText(text).width;
+    const h = opt.inset ? T.tagH - 2 : T.tagH, w = tw + 10;
+    rr(ctx, x, y, w, h, h / 2);
+    ctx.fillStyle = colour; ctx.fill();
+    ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.stroke();
+    ctx.fillStyle = on; ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + 5, y + h / 2 + 0.5);
+    ctx.restore();
+    return w;
+  }
+
+  // A pointer: one glyph in the label texture, tinted per instance, with its ink keyline baked in.
+  function drawPointer(ctx, x, y, colour) {
+    ctx.save();
+    ctx.translate(x, y); const k = T.pointer / 16; ctx.scale(k, k);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 14); ctx.lineTo(3.8, 10.6); ctx.lineTo(6.6, 16.2); ctx.lineTo(8.8, 15.2); ctx.lineTo(6.1, 9.8); ctx.lineTo(11, 9.6); ctx.closePath();
+    ctx.shadowColor = rgba(colour, T.aHalo * 1.5); ctx.shadowBlur = T.halo * 2;
+    ctx.fillStyle = colour; ctx.fill(); ctx.shadowBlur = 0; ctx.strokeStyle = T.shade; ctx.lineWidth = T.lineBold; ctx.stroke();
+    ctx.restore();
+  }
+
+  // ---------- ruler / lanes ----------
+  function drawGrid(ctx, o) {
+    // o: { w, h, top, rows, pxPerBeat, firstBar, loop: [a,b] bars, loopOn, selectedRow }
+    const ppb = o.pxPerBeat, barPx = ppb * 4;
+    for (let r = 0; r < o.rows; r++) {
+      ctx.fillStyle = T.lane[r % 2]; ctx.fillRect(0, o.top + r * T.track_h, o.w, T.track_h);
+      if (r === o.selectedRow) { ctx.fillStyle = rgba(T.text, T.aLaneSel); ctx.fillRect(0, o.top + r * T.track_h, o.w, T.track_h); }
+      ctx.fillStyle = T.lineFaint; ctx.fillRect(0, o.top + (r + 1) * T.track_h - 1, o.w, 1);
+    }
+    const lanesBottom = o.top + o.rows * T.track_h;
+    if (o.h > lanesBottom) { ctx.fillStyle = T.surface0; ctx.fillRect(0, lanesBottom, o.w, o.h - lanesBottom); }
+    for (let beat = 0; beat * ppb <= o.w; beat++) {
+      const x = Math.round(beat * ppb);
+      ctx.fillStyle = beat % 4 === 0 ? T.line : T.lineFaint;
+      ctx.fillRect(x, o.top, 1, lanesBottom - o.top);
+    }
+    if (o.loop) {
+      const lx = (o.loop[0] - o.firstBar) * barPx, lw = (o.loop[1] - o.loop[0]) * barPx;
+      ctx.fillStyle = rgba(T.loop, o.loopOn ? T.aLoopLane : T.aLoopLane * 0.4);
+      ctx.fillRect(lx, o.top, lw, lanesBottom - o.top);
+      if (o.loopOn) { ctx.fillStyle = rgba(T.loop, T.aLoopLine); ctx.fillRect(lx, o.top, 1, lanesBottom - o.top); ctx.fillRect(lx + lw - 1, o.top, 1, lanesBottom - o.top); }
+    }
+  }
+  function drawRuler(ctx, o) {
+    const ppb = o.pxPerBeat, barPx = ppb * 4, H = T.ruler_h;
+    ctx.fillStyle = T.surface1; ctx.fillRect(0, 0, o.w, H);
+    ctx.fillStyle = T.line; ctx.fillRect(0, H - 1, o.w, 1);
+    if (o.loop) {
+      const lx = (o.loop[0] - o.firstBar) * barPx, lw = (o.loop[1] - o.loop[0]) * barPx;
+      ctx.fillStyle = rgba(T.loop, o.loopOn ? T.aLoopBand : T.aLoopBand * 0.5);
+      ctx.fillRect(lx, H - 9, lw, 8);
+      ctx.fillStyle = o.loopOn ? T.loop : T.text3;
+      ctx.fillRect(lx, H - 9, 2, 8); ctx.fillRect(lx + lw - 2, H - 9, 2, 8);
+      ctx.fillRect(lx, H - 9, 6, 2); ctx.fillRect(lx + lw - 6, H - 9, 6, 2);
+    }
+    ctx.font = font(T.wMed, T.t2xs, T.fontMono); ctx.textBaseline = 'top';
+    for (let beat = 0; beat * ppb <= o.w; beat++) {
+      const x = Math.round(beat * ppb);
+      if (beat % 4 === 0) {
+        ctx.fillStyle = T.lineStrong; ctx.fillRect(x, 4, 1, H - 14);
+        ctx.fillStyle = T.text2; ctx.fillText(String(o.firstBar + beat / 4), x + 4, 4);
+      } else { ctx.fillStyle = T.line; ctx.fillRect(x, H - 14, 1, 4); }
+    }
+  }
+  // Own playhead: a light beam. 2 px line, a circle-SDF cap on the ruler, and, only while sound plays,
+  // an exp() glow and two pairs of "broadcast" arcs (annulus SDF segments, as in the logo) scaled by u_level.
+  function drawPlayhead(ctx, x, top, bottom, level, playing) {
+    const col = T.playhead;
+    const g = !playing ? 0 : reduced() ? 0.3 : Math.min(1, level);
+    if (g > 0) {
+      const rad = T.glow * (0.6 + 1.2 * g);
+      const grd = ctx.createLinearGradient(x - rad, 0, x + rad, 0);
+      grd.addColorStop(0, rgba(col, 0)); grd.addColorStop(0.5, rgba(col, T.aPlayheadGlow * g)); grd.addColorStop(1, rgba(col, 0));
+      ctx.fillStyle = grd; ctx.fillRect(x - rad, top, rad * 2, bottom - top);
+    }
+    ctx.fillStyle = col; ctx.fillRect(x - T.playheadW / 2, top, T.playheadW, bottom - top);
+    const cy = T.cap / 2 + 3;
+    ctx.beginPath(); ctx.arc(x, cy, T.cap / 2, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+    ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.stroke();
+    if (g > 0) {
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = T.lineBold;
+      [[T.cap * 0.95, 0.9], [T.cap * 1.45, 0.5]].forEach(([rad, a]) => {
+        ctx.strokeStyle = rgba(col, a * g);
+        ctx.beginPath(); ctx.arc(x, cy, rad, -0.6, 0.6); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, cy, rad, Math.PI - 0.6, Math.PI + 0.6); ctx.stroke();
+      });
+      ctx.restore();
+    }
+  }
+  // Someone else's playhead: 1 px in their colour with the steady presence halo, and a flag on the ruler
+  function drawOtherPlayhead(ctx, x, top, bottom, m) {
+    const X = Math.round(x) + 0.5;
+    const grd = ctx.createLinearGradient(X - T.halo * 2, 0, X + T.halo * 2, 0);
+    grd.addColorStop(0, rgba(m.colour, 0)); grd.addColorStop(0.5, rgba(m.colour, T.aHalo * 0.6)); grd.addColorStop(1, rgba(m.colour, 0));
+    ctx.fillStyle = grd; ctx.fillRect(X - T.halo * 2, top, T.halo * 4, bottom - top);
+    ctx.fillStyle = rgba(m.colour, T.aOther); ctx.fillRect(X - 0.5, top, 1, bottom - top);
+  }
+  function drawFlag(ctx, x, m) {
+    ctx.save();
+    const s = T.flag, X = Math.round(x);
+    ctx.fillStyle = m.colour; ctx.fillRect(X, 3, 1, T.ruler_h - 3);
+    rr(ctx, X, 3, s, s - 1, T.rXs); ctx.fillStyle = m.colour; ctx.fill();
+    ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.stroke();
+    ctx.fillStyle = m.on; ctx.font = font(T.wHeavy, T.t2xs, T.fontUi); ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    ctx.fillText(m.name[0], X + s / 2, 3 + (s - 1) / 2 + 0.5); ctx.textAlign = 'left';
+    ctx.restore();
+  }
+
+  // ---------- transport + header templates ----------
+  const ic = (id, cls) => `<svg class="icon ${cls || ''}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+  const pres = (i) => `--presence:var(--color-presence-${i})`;
+  function transportHTML(state, opts) {
+    opts = opts || {};
+    const playing = state === 'playing' || state === 'looping';
+    const bbt = opts.bbt || (playing ? '7.2.240' : '5.1.000');
+    const clock = opts.clock || (playing ? '0:12.218' : '0:07.742');
+    const [b1, b2, b3] = bbt.split('.');
+    return `<div class="transport" data-state="${state}">
+      <div class="tp-group" style="gap:var(--space-3)">
+        <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
+        <div class="project"><span class="project-name">Night Drive</span><span class="unsaved" title="Edited since last save">edited</span></div>
+      </div>
+      <div class="tp-sep"></div>
+      <div class="tp-group">
+        <button class="btn btn--icon" aria-label="Undo" title="Undo (Ctrl+Z)">${ic('undo')}</button>
+        <button class="btn btn--icon" aria-label="Redo" title="Redo (Ctrl+Shift+Z)">${ic('redo')}</button>
+      </div>
+      <div class="tp-grow"></div>
+      <div class="tp-group" style="gap:var(--space-2)">
+        <button class="btn btn--icon" aria-label="Stop" title="Stop">${ic('stop')}</button>
+        <button class="btn btn--play" aria-label="Play" aria-pressed="${playing}" title="Play (Space)">${ic('play')}</button>
+        <button class="btn btn--icon btn--rec" aria-label="Record" disabled title="Recording comes after v1">${ic('record')}</button>
+        <span style="width:var(--space-1)"></span>
+        <button class="btn btn--toggle" aria-label="Loop" aria-pressed="${state === 'looping'}" title="Loop (L)">${ic('loop')}</button>
+        <button class="btn btn--toggle" aria-label="Metronome" aria-pressed="${!!opts.metro}" title="Metronome (K)">${ic('metro')}</button>
+      </div>
+      <div class="readout" role="group" aria-label="Position">
+        <span class="live" aria-hidden="true"></span>
+        <span class="bbt" data-bbt>${b1}<i>.</i>${b2}<i>.</i>${b3}</span>
+        <span class="clock" data-clock>${clock}</span>
+        <span class="loop-chip">5.1 → 9.1</span>
+      </div>
+      <div class="tp-group" style="gap:var(--space-2)">
+        <span class="field" title="Tempo">124.00<span class="unit">BPM</span></span>
+        <span class="field" title="Time signature">4/4</span>
+      </div>
+      <div class="tp-grow"></div>
+      <span class="conn" role="status">${ic('warn', 'icon--sm')}Relay lost <span class="num">3 s</span></span>
+      <div class="members" aria-label="Members">
+        <span class="avatar is-you" data-member="ana" data-name="Ana" style="${pres(1)}" title="Ana (you)">A</span>
+        <span class="avatar" data-member="theo" data-name="Theo" style="${pres(2)}" title="Theo, moving a clip">T<span class="pip"></span></span>
+        <span class="avatar is-away" data-member="kai" data-name="Kai" style="${pres(4)}" title="Kai, not here">K</span>
+      </div>
+      <div class="tp-sep"></div>
+      <div class="tp-group" style="gap:var(--space-2)">
+        <button class="btn">${ic('import')}Import audio</button>
+        <button class="btn">${ic('plus')}Add track</button>
+        <button class="btn btn--icon" aria-label="Audio settings" title="Audio settings">${ic('settings')}</button>
+      </div>
+    </div>`;
+  }
+  function headerHTML(t) {
+    const attrs = [t.selected ? 'data-selected' : '', t.muted ? 'data-muted' : '', t.presence ? 'data-presence' : '', t.implied ? 'data-implied' : ''].join(' ');
+    const cls = ['th', t.hover ? 'is-hover' : '', t.focus ? 'is-focus' : ''].join(' ');
+    const style = `--track:var(--color-track-${t.colour});${t.presence ? pres(t.presence) : ''}`;
+    const tail = t.implied ? `<span class="th-note">Silent: solo on Bass</span>` : `<span class="meter" aria-hidden="true"><i style="--lvl:${t.l ?? 0};--pk:${t.pk ?? 0}"></i><i style="--lvl:${t.r ?? 0};--pk:${t.pk ?? 0}"></i></span>`;
+    return `<div class="${cls}" ${attrs} style="${style}" data-row="${t.row ?? ''}" tabindex="-1">
+      <span class="th-bar"></span>
+      <div class="th-top"><span class="th-num">${String(t.n).padStart(2, '0')}</span><span class="th-name">${t.name}</span>${t.presence ? `<span class="th-who">${t.who}</span>` : ''}</div>
+      <div class="th-bottom">
+        <button class="ms${t.focusM ? ' is-focus' : ''}${t.implied ? ' is-implied' : ''}" aria-label="Mute${t.implied ? ' (silenced by a solo on another track)' : ''}" aria-pressed="${!!t.muted}">M</button>
+        <button class="ms" aria-label="Solo" aria-pressed="${!!t.soloed}">S</button>
+        ${t.showArm ? `<button class="ms" aria-label="Arm for recording" disabled title="Recording comes after v1">R</button>` : ''}
+        ${tail}
+      </div>
+    </div>`;
+  }
+
+  // ---------- hero scene ----------
+  const PPB = 17; // px per beat -> 68 px per bar
+  const BPM = 124;
+  const TRACKS = [
+    { name: 'Drums', colour: 1, kind: 'drums', clips: [[1, 4, 'Drums loop A'], [5, 4, 'Drums loop A'], [9, 1, 'Fill', 'fill'], [10, 4, 'Drums loop B'], [14, 2, 'Rimshot fill', null, { missing: true }]] },
+    { name: 'Bass', colour: 2, kind: 'bass', clips: [[1, 8, 'Sub bass'], [9, 4, 'Sub bass'], [13, 0.25, 'Slide'], [13.5, 3.5, 'Sub bass']] },
+    { name: 'Keys', colour: 3, kind: 'keys', selected: true, clips: [[3, 6, 'Rhodes chords', null, { selected: true, fadeIn: 0.75, fadeOut: 1, gain: 0.84, gainDb: '−1.5 dB', hot: { gain: 'active' } }], [11, 4, 'Rhodes chords']] },
+    { name: 'Vox chop', colour: 4, kind: 'vox', presence: 2, who: 'Theo', clips: [[5, 2, 'Vox chop 01'], [10.5, 2, 'Vox chop 02', null, { drag: true, ghost: 9 }], [13.5, 1.5, 'Vox chop 03']] },
+    { name: 'Pad', colour: 5, kind: 'pad', muted: true, clips: [[1, 8, 'Warm pad', null, { fadeIn: 2 }], [9, 8, 'Warm pad']] },
+    { name: 'FX riser', colour: 6, kind: 'riser', clips: [[1, 2, 'Downlifter', 'down'], [9, 4, 'Riser 8 bar'], [13, 1.5, 'Impact', 'impact', { progress: 0.62 }]] },
+  ];
+  const LOOP = [5, 9];
+  const heroState = { beat: 25.25, last: 0 };
+
+  function buildHero() {
+    document.getElementById('hero-transport').outerHTML = transportHTML('looping');
+    const hh = document.getElementById('hero-headers');
+    let html = `<div class="corner"><span>6 tracks</span><button class="snap" title="Snap to grid">Snap 1/16</button></div>`;
+    TRACKS.forEach((t, i) => { html += headerHTML({ ...t, n: i + 1, row: i, showArm: false }); });
+    html += `<div class="add-row"><button class="btn btn--ghost" style="width:100%;justify-content:flex-start">${ic('plus')}Add track</button></div>`;
+    hh.innerHTML = html;
+  }
+
+  function levelAt(track, beat) {
+    for (const c of track.clips) {
+      const s = (c[0] - 1) * 4, len = c[1] * 4, opt = c[4] || {};
+      if (beat >= s && beat < s + len && !opt.missing) {
+        if (opt.progress !== undefined) return 0;
+        const b = beat - s;
+        let g = opt.gain || 1;
+        if (opt.fadeIn && b < opt.fadeIn * 4) g *= Math.sin((b / (opt.fadeIn * 4)) * Math.PI / 2);
+        if (opt.fadeOut && b > len - opt.fadeOut * 4) g *= Math.sin(((len - b) / (opt.fadeOut * 4)) * Math.PI / 2);
+        return amp(c[3] || track.kind, b, beat, len, (c[0] * 13) | 0) * g;
+      }
+    }
+    return 0;
+  }
+
+  const heroCanvas = document.getElementById('hero-canvas');
+  let heroCtx = null, heroW = 0, heroH = 0;
+  const peakHold = TRACKS.map(() => ({ v: 0, t: 0 }));
+  // Live numbers are HTML over the canvas (one element), so the label texture never churns
+  function placeLiveTag(host, id, text, left, top) {
+    let el = document.getElementById(id);
+    if (!el) { el = document.createElement('span'); el.className = 'live-tag'; el.id = id; el.setAttribute('aria-live', 'polite'); host.appendChild(el); }
+    el.textContent = text; el.style.left = left + 'px'; el.style.top = top + 'px';
+  }
+  function drawHero(now) {
+    const ctx = heroCtx;
+    const o = { w: heroW, h: heroH, top: T.ruler_h, rows: TRACKS.length, pxPerBeat: PPB, firstBar: 1, loop: LOOP, loopOn: true, selectedRow: 2 };
+    ctx.clearRect(0, 0, heroW, heroH);
+    drawGrid(ctx, o);
+    const lanesBottom = T.ruler_h + TRACKS.length * T.track_h;
+    if (heroH - lanesBottom > 40) {
+      ctx.fillStyle = T.text3; ctx.font = font(T.wMed, T.txs, T.fontUi); ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+      ctx.fillText('Drop audio files here to add a track', heroW / 2, lanesBottom + (heroH - lanesBottom) / 2);
+      ctx.textAlign = 'left';
+    }
+
+    const phX = heroState.beat * PPB;
+    let master = 0;
+    const levels = TRACKS.map((t) => levelAt(t, heroState.beat));
+    TRACKS.forEach((t, i) => { if (!t.muted) master = Math.max(master, levels[i]); });
+
+    const theo = { ...MEMBERS.theo, dragging: true };
+    const later = [];
+    let gainTag = null;
+    TRACKS.forEach((t, row) => {
+      t.clips.forEach((c) => {
+        const opt = c[4] || {};
+        const startBeat = (c[0] - 1) * 4;
+        const clip = {
+          x: Math.round(startBeat * PPB) + 1, y: T.ruler_h + row * T.track_h + T.inset,
+          w: Math.round(c[1] * 4 * PPB) - 2, h: T.track_h - T.inset * 2 - 1,
+          colour: T.track[t.colour - 1], name: c[2], kind: c[3] || t.kind, startBeat, pxPerBeat: PPB, seed: (c[0] * 13) | 0,
+          muted: !!t.muted, selected: !!opt.selected, missing: !!opt.missing, hot: opt.hot,
+          fadeIn: opt.fadeIn ? opt.fadeIn * 4 * PPB : 0, fadeOut: opt.fadeOut ? opt.fadeOut * 4 * PPB : 0,
+          gain: opt.gain, nowX: phX, level: levels[row],
+        };
+        if (opt.drag) { clip.drag = theo; clip.ghostX = Math.round((opt.ghost - 1) * 4 * PPB) + 1; clip.x += 4; }
+        if (opt.progress !== undefined) { clip.progress = opt.progress; clip.member = MEMBERS.theo; }
+        if (opt.gainDb) gainTag = { text: opt.gainDb, x: clip.x + clip.w / 2 + T.handleHover / 2 + 4, y: clip.y + (T.strip - T.tagH) / 2 + 1 };
+        if (clip.selected || clip.drag) later.push(clip); else drawClip(ctx, clip);
+      });
+    });
+    later.forEach((c) => drawClip(ctx, c));
+    // Theo's pointer on the clip he is dragging (stays inside the Vox lane)
+    const dragClipX = Math.round((10.5 - 1) * 4 * PPB) + 5;
+    drawPointer(ctx, dragClipX + 64, T.ruler_h + 3 * T.track_h + 34, theo.colour);
+
+    drawRuler(ctx, o);
+    const theoX = (11 * 4 + 1.2) * PPB;
+    drawOtherPlayhead(ctx, theoX, T.ruler_h, lanesBottom, theo);
+    drawFlag(ctx, theoX, theo);
+    drawPlayhead(ctx, phX, 0, lanesBottom, master, true);
+    if (gainTag) placeLiveTag(document.querySelector('#app .arrange'), 'hero-gain-tag', gainTag.text, parseFloat(tok('--size-header')) + gainTag.x, gainTag.y);
+
+    // meters in the HTML headers
+    const ths = document.querySelectorAll('#hero-headers .th');
+    TRACKS.forEach((t, i) => {
+      const l = t.muted ? 0 : levels[i];
+      const ph = peakHold[i];
+      if (l >= ph.v || now - ph.t > 1000) { ph.v = l; ph.t = now; }
+      const m = ths[i] && ths[i].querySelectorAll('.meter i');
+      if (m && m.length) {
+        m[0].style.setProperty('--lvl', l.toFixed(3)); m[1].style.setProperty('--lvl', (l * 0.93).toFixed(3));
+        m[0].style.setProperty('--pk', ph.v.toFixed(3)); m[1].style.setProperty('--pk', (ph.v * 0.93).toFixed(3));
+      }
+    });
+    const b = heroState.beat;
+    const bar = Math.floor(b / 4) + 1, bt = Math.floor(b % 4) + 1, tick = Math.floor((b % 1) * 960);
+    const sec = b * 60 / BPM;
+    const bbt = document.querySelector('#app [data-bbt]'), clk = document.querySelector('#app [data-clock]');
+    if (bbt) bbt.innerHTML = `${bar}<i>.</i>${bt}<i>.</i>${String(tick).padStart(3, '0')}`;
+    if (clk) clk.textContent = `${Math.floor(sec / 60)}:${(sec % 60).toFixed(3).padStart(6, '0')}`;
+  }
+  function sizeHero() {
+    const arr = document.querySelector('#app .arrange');
+    heroW = arr.clientWidth - parseFloat(tok('--size-header'));
+    heroH = arr.clientHeight;
+    heroCtx = setupCanvas(heroCanvas, heroW, heroH);
+  }
+
+  // ---------- component specimens ----------
+  function buildButtons() {
+    const states = ['Default', 'Hover', 'Focus-visible', 'Pressed', 'Disabled'];
+    const cls = ['', 'is-hover', 'is-focus', 'is-active', ''];
+    const rows = [
+      ['Primary', (s, i) => `<button class="btn btn--primary ${s}" ${i === 4 ? 'disabled' : ''}>Save</button>`],
+      ['Secondary', (s, i) => `<button class="btn ${s}" ${i === 4 ? 'disabled' : ''}>${ic('import')}Import audio</button>`],
+      ['Ghost', (s, i) => `<button class="btn btn--ghost ${s}" ${i === 4 ? 'disabled' : ''}>Cancel</button>`],
+      ['Danger', (s, i) => `<button class="btn btn--danger ${s}" ${i === 4 ? 'disabled' : ''}>Don't save</button>`],
+      ['Icon', (s, i) => `<button class="btn btn--icon ${s}" aria-label="Undo" ${i === 4 ? 'disabled' : ''}>${ic('undo')}</button>`],
+      ['Toggle off', (s, i) => `<button class="btn btn--toggle ${s}" aria-pressed="false" aria-label="Metronome" ${i === 4 ? 'disabled' : ''}>${ic('metro')}</button>`],
+      ['Toggle on', (s, i) => `<button class="btn btn--toggle ${s}" aria-pressed="true" aria-label="Loop" ${i === 4 ? 'disabled' : ''}>${ic('loop')}</button>`],
+      ['Play (pressed = playing)', (s, i) => `<button class="btn btn--play ${s}" aria-pressed="${i === 3}" aria-label="Play" ${i === 4 ? 'disabled' : ''}>${ic('play')}</button>`],
+      ['Mute / solo', (s, i) => `<span style="display:inline-flex;gap:var(--space-1)"><button class="ms ${i === 2 ? 'is-focus' : ''}" aria-pressed="${i === 3}" ${i === 4 ? 'disabled' : ''}>M</button><button class="ms" aria-pressed="${i === 3}" ${i === 4 ? 'disabled' : ''}>S</button></span>`],
+    ];
+    let html = '<span></span>' + states.map((s) => `<span class="h">${s}</span>`).join('');
+    rows.forEach(([label, f]) => { html += `<span class="rl">${label}</span>` + cls.map((c, i) => `<span>${f(c, i)}</span>`).join(''); });
+    document.getElementById('btn-matrix').innerHTML = html;
+  }
+  function buildHeaders() {
+    const specs = [
+      ['Normal', 'Pad', { colour: 5, l: 0.42, r: 0.39, pk: 0.5 }],
+      ['Hover', 'Pad', { colour: 5, hover: true, l: 0.42, r: 0.39, pk: 0.5 }],
+      ['Focus-visible (keyboard)', 'Pad', { colour: 5, focus: true, l: 0.42, r: 0.39, pk: 0.5 }],
+      ['Selected: wider bar, filled number', 'Keys', { colour: 3, selected: true, l: 0.62, r: 0.58, pk: 0.7 }],
+      ['Muted', 'Drums', { colour: 1, muted: true }],
+      ['Soloed', 'Bass', { colour: 2, soloed: true, l: 0.7, r: 0.66, pk: 0.78 }],
+      ['Silenced by a solo elsewhere: dashed M, dimmed', 'FX riser', { colour: 6, implied: true }],
+      ['Record arm, disabled in v1', 'FX riser', { colour: 6, showArm: true, l: 0.2, r: 0.18, pk: 0.3 }],
+      ['With presence (Theo editing)', 'Vox chop', { colour: 4, presence: 2, who: 'Theo', l: 0.8, r: 0.74, pk: 0.92 }],
+    ];
+    document.getElementById('th-specimens').innerHTML = specs.map(([label, name, t], i) =>
+      `<div class="th-frame">${headerHTML({ ...t, name, n: i + 1 })}<span class="label"><b>${label}</b></span></div>`).join('');
+  }
+  function clipSpecimen(canvas, cfg) {
+    const W = 290, H = 110;
+    const ctx = setupCanvas(canvas, W, H);
+    const top = 24;
+    ctx.fillStyle = T.surface0; ctx.fillRect(0, 0, W, H);
+    drawGrid(ctx, { w: W, h: H, top, rows: 1, pxPerBeat: 18, firstBar: 1 });
+    ctx.fillStyle = T.surface0; ctx.fillRect(0, top + T.track_h, W, H);
+    const clip = Object.assign({
+      x: 18, y: top + T.inset, w: 236, h: T.track_h - T.inset * 2 - 1, colour: T.track[cfg.c || 0], kind: cfg.kind || 'keys',
+      name: cfg.name || 'Rhodes chords', startBeat: 0, pxPerBeat: 18, seed: cfg.seed || 7,
+    }, cfg.clip || {});
+    if (cfg.drag) { clip.drag = { ...MEMBERS.theo, dragging: true }; clip.ghostX = clip.x - 14; clip.x += 10; clip.w -= 24; }
+    if (cfg.ownDrag) { clip.ownDrag = true; clip.selected = true; clip.ghostX = clip.x - 14; clip.x += 10; clip.w -= 24; }
+    if (cfg.member) clip.member = MEMBERS.theo;
+    drawClip(ctx, clip);
+    if (cfg.after) cfg.after(ctx, clip, canvas);
+  }
+  function buildClips() {
+    const sel = { selected: true, gain: 0.84, x: 22, w: 230 };
+    const specs = [
+      ['Normal', { c: 1, kind: 'bass', name: 'Sub bass' }],
+      ['Hover: edge lightens, handle hints appear', { c: 1, kind: 'bass', name: 'Sub bass', clip: { hover: true } }],
+      ['Selected: trim edges, fade and gain handles', { c: 2, kind: 'keys', clip: { ...sel } }],
+      ['Keyboard focus on a selected clip', { c: 2, kind: 'keys', clip: { ...sel, focused: true } }],
+      ['Handles: fade-in hover, hit areas dashed', { c: 2, kind: 'keys', clip: { ...sel, fadeIn: 30, hot: { fadeIn: 'hover' }, showHit: true } }],
+      ['Gain drag: handle active, number is HTML', { c: 2, kind: 'keys', clip: { ...sel, hot: { gain: 'active' } }, after: (ctx, c, cv) => {
+        const fr = cv.parentElement; placeLiveTag(fr, 'spec-gain-' + fr.dataset.i, '−1.5 dB', c.x + c.w / 2 + T.handleHover / 2 + 4 + 1, c.y + (T.strip - T.tagH) / 2 + 2); } }],
+      ['Fade curve hover: band, bend point', { c: 4, kind: 'pad', name: 'Warm pad', clip: { fadeIn: 90, fadeOut: 40, curveHover: 'in', showHit: true } }],
+      ['Fade in and fade out drawn', { c: 4, kind: 'pad', name: 'Warm pad', clip: { fadeIn: 70, fadeOut: 50 } }],
+      ['Dragging your own clip', { c: 3, kind: 'vox', name: 'Vox chop 02', ownDrag: true }],
+      ['Moved by Theo: tag inside, keyline, halo', { c: 3, kind: 'vox', name: 'Vox chop 02', drag: true, after: (ctx, c) => drawPointer(ctx, c.x + 130, c.y + 28, MEMBERS.theo.colour) }],
+      ['Arriving from Theo (peaks streaming)', { c: 5, kind: 'impact', name: 'Impact', member: true, clip: { progress: 0.45 } }],
+      ['Missing: file not on this machine', { c: 0, name: 'Rimshot fill', clip: { missing: true } }],
+      ['On a muted track: hatch, grey, line edge', { c: 0, kind: 'drums', name: 'Drums loop A', clip: { muted: true } }],
+      ['Too short for a name', { c: 3, kind: 'vox', clip: { w: 22, x: 40 }, after: (ctx) => { const c2 = { x: 70, y: 24 + T.inset, w: 9, h: T.track_h - T.inset * 2 - 1, colour: T.track[3], kind: 'vox', startBeat: 2, pxPerBeat: 18, seed: 3 }; drawClip(ctx, c2); drawClip(ctx, { ...c2, x: 86, w: 40, name: 'Vox chop 04', seed: 5 }); } }],
+    ];
+    const host = document.getElementById('clip-specimens');
+    host.innerHTML = specs.map(([label], i) => `<div class="clip-frame" data-i="${i}"><canvas></canvas><span class="label"><b>${label}</b></span></div>`).join('');
+    host.querySelectorAll('canvas').forEach((cv, i) => clipSpecimen(cv, specs[i][1]));
+  }
+  function buildTransports() {
+    const host = document.getElementById('tp-specimens');
+    host.innerHTML = [
+      ['stopped', 'Stopped: play is an outline ring; the readout dims to secondary text; the live dot is hollow.'],
+      ['playing', 'Playing: play gains a fill step and a ring in the playhead colour; the live dot fills. Metronome on: fill step and bottom bar.'],
+      ['looping', 'Looping: loop toggle on, the readout shows the loop range in a chip.'],
+      ['offline', 'Relay lost: a danger pill with the warning glyph and a countdown; other members dim to away; the status dot becomes a hollow ring. Editing and playback carry on locally.'],
+    ].map(([s, label]) => `<div class="tp-specimen">${transportHTML(s, { metro: s === 'playing' })}${s === 'offline' ? `<footer class="status" style="height:var(--size-status)"><span class="conn-dot is-lost">Relay lost · reconnecting (attempt 2)</span><span>48 kHz · 256 smp · 5.3 ms</span><span class="grow"></span><span>CPU 12%</span></footer>` : ''}<div class="label">${label}</div></div>`).join('');
+  }
+
+  // ---------- token documentation: hex values and ratios are computed from the loaded theme ----------
+  const C = (name) => rgbOf(tok(name));
+  const clipParts = (i) => {
+    const t = C('--color-track-' + i), s1 = C('--color-surface-1');
+    const body = overArr(t, T.aBody, s1), strip = overArr(t, T.aStrip, body), core = mixArr(t, C('--color-wave-lift'), T.aWaveLift);
+    return { t, body, strip, core };
+  };
+  const fmt = (v) => v.toFixed(2);
+  // [token, role, checks: [label, fg (rgb), bg (rgb), minimum or 0 for info]]
+  function swatchGroups() {
+    const s = (n) => C(n);
+    const text = (n) => [['lanes', s(n), s('--color-surface-0'), 4.5], ['surface-2', s(n), s('--color-surface-2'), 4.5], ['surface-4', s(n), s('--color-surface-4'), 4.5]];
+    return [
+      ['Primitives: ink, line and fog', [
+        ['--ink-0', 'app background', []], ['--ink-1', 'surface-0 · lanes', [['vs ink-0', s('--ink-1'), s('--ink-0'), 0]]], ['--ink-2', 'surface-1 · headers, ruler', [['vs ink-1', s('--ink-2'), s('--ink-1'), 0]]],
+        ['--ink-3', 'surface-2 · transport, panels', [['vs ink-2', s('--ink-3'), s('--ink-2'), 0]]], ['--ink-4', 'surface-3 · raised, selected', [['vs ink-3', s('--ink-4'), s('--ink-3'), 0]]], ['--ink-5', 'surface-4 · hover, toggles on', [['vs ink-4', s('--ink-5'), s('--ink-4'), 0]]],
+        ['--ink-lane-odd', 'odd lanes', [['vs even lane', s('--ink-lane-odd'), s('--ink-1'), 0]]],
+        ['--line-1', 'line-faint · decorative', [['beats on lanes', s('--line-1'), s('--ink-1'), 0]]], ['--line-2', 'line · decorative', [['bars on lanes', s('--line-2'), s('--ink-1'), 0]]],
+        ['--line-3', 'line-strong · control edge', [['lanes', s('--line-3'), s('--ink-1'), 3], ['surface-3', s('--line-3'), s('--ink-4'), 3], ['surface-4', s('--line-3'), s('--ink-5'), 3]]],
+        ['--fog-1', 'text', text('--fog-1')], ['--fog-2', 'text-2', text('--fog-2')], ['--fog-3', 'text-3', text('--fog-3')],
+        ['--fog-4', 'text-disabled (exempt)', [['surface-2', s('--fog-4'), s('--ink-3'), 0]]],
+      ]],
+      ['Semantic: roles', [
+        ['--color-accent', 'primary fill', [['ink text on it', s('--color-on-accent'), s('--color-accent'), 4.5]]],
+        ['--color-toggle-on', 'toggle on fill', [['icon on it', s('--color-text'), s('--color-toggle-on'), 4.5], ['bar on it', s('--color-toggle-bar'), s('--color-toggle-on'), 3]]],
+        ['--color-focus', 'focus ring (with ink gap)', [['ring on gap', s('--color-focus'), s('--color-focus-gap'), 3], ['surface-4', s('--color-focus'), s('--color-surface-4'), 3]]],
+        ['--color-selection', 'your selection', [['lanes', s('--color-selection'), s('--color-surface-0'), 3], ['ink on it', s('--color-on-selection'), s('--color-selection'), 4.5]]],
+        ['--color-playhead', 'your playhead', [['lanes', s('--color-playhead'), s('--color-surface-0'), 3]]],
+        ['--color-loop', 'loop band ends', [['ruler', s('--color-loop'), s('--color-surface-1'), 3]]],
+        ['--color-danger', 'errors, relay lost', [['surface-2', s('--color-danger'), s('--color-surface-2'), 4.5], ['surface-3', s('--color-danger'), s('--color-surface-3'), 4.5]]],
+        ['--color-ok', 'status only', [['surface-1', s('--color-ok'), s('--color-surface-1'), 3]]],
+      ]],
+      ['Semantic: tracks 1-8 (content hues, mid chroma). Checked as drawn: edge on lanes, waveform edge on clip body, clip name on strip', [1, 2, 3, 4, 5, 6, 7, 8].map((i) => {
+        const p = clipParts(i);
+        return ['--color-track-' + i, ['sky', 'ochre', 'orchid', 'leaf', 'raspberry', 'teal', 'terracotta', 'cobalt'][i - 1],
+          [['edge', p.t, s('--color-surface-0'), 3], ['wave', p.t, p.body, 3], ['name', s('--color-text'), p.strip, 4.5]]];
+      })],
+      ['Semantic: presence 1-4 (people, full chroma; defaults, a member\'s own colour is passed in)', [1, 2, 3, 4].map((i) => {
+        const p = s('--color-presence-' + i);
+        return ['--color-presence-' + i, ['cyan', 'pink', 'mint', 'orange'][i - 1], [['lanes', p, s('--color-surface-0'), 8], ['tag text', rgbOf(onColour(tok('--color-presence-' + i))), p, 4.5]]];
+      })],
+    ];
+  }
+  function buildSwatches() {
+    const host = document.getElementById('token-swatches');
+    host.innerHTML = swatchGroups().map(([title, items]) => `<div class="tok-group"><h3>${title}</h3><div class="swatches">${items.map(([name, role, checks]) => {
+      const hex = hexStr(C(name));
+      const light = lumA(C(name)) > 0.25;
+      const r = checks.map(([label, fg, bg, min]) => { const v = ratio(fg, bg); return `<span class="ratio ${min ? (v >= min ? 'pass' : 'fail') : 'na'}">${fmt(v)} ${label}</span>`; }).join('<br>');
+      return `<div class="sw"><div class="chip" style="background:var(${name});color:${light ? 'var(--color-on-accent)' : 'var(--color-text)'}">${hex}</div><div class="meta"><b>${role}</b>${name}${r ? '<br>' + r : ''}</div></div>`;
+    }).join('')}</div></div>`).join('');
+    const legend = document.getElementById('hue-legend');
+    legend.innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `<span style="--c:var(--color-track-${i})"><i></i>track ${i}</span>`).join('') +
+      [1, 2, 3, 4].map((i) => `<span style="--c:var(--color-presence-${i})"><i></i>presence ${i}</span>`).join('') +
+      `<span style="--c:var(--color-playhead)"><i></i>playhead</span><span style="--c:var(--color-selection)"><i></i>selection</span>`;
+  }
+  // Smallest CIEDE2000 distance per group, after simulation, on the colours as drawn
+  function buildCvdTable() {
+    const tracks = [1, 2, 3, 4, 5, 6, 7, 8].map(clipParts);
+    const people = [1, 2, 3, 4].map((i) => ['presence-' + i, C('--color-presence-' + i)]).concat([['selection', C('--color-selection')], ['playhead', C('--color-playhead')]]);
+    const groups = [
+      ['Track vs track, name strip', 10, 6, (k) => pairs(tracks.map((t, i) => ['track-' + (i + 1), t.strip]), k)],
+      ['Track vs track, waveform core', 10, 6, (k) => pairs(tracks.map((t, i) => ['track-' + (i + 1), t.core]), k)],
+      ['Track vs track, edge (raw)', 10, 6, (k) => pairs(tracks.map((t, i) => ['track-' + (i + 1), t.t]), k)],
+      ['Track (core or edge) vs presence, selection, playhead', 12, 6, (k) => cross(tracks.flatMap((t, i) => [['track-' + (i + 1) + ' core', t.core], ['track-' + (i + 1), t.t]]), people, k)],
+      ['Presence vs presence, selection, playhead', 12, 6, (k) => pairs(people, k)],
+    ];
+    function pairs(list, k) { let m = [1e9]; for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const d = dE(list[i][1], list[j][1], k); if (d < m[0]) m = [d, list[i][0], list[j][0]]; } return m; }
+    function cross(a, b, k) { let m = [1e9]; for (const x of a) for (const y of b) { const d = dE(x[1], y[1], k); if (d < m[0]) m = [d, x[0], y[0]]; } return m; }
+    const kinds = ['normal', 'protan', 'deutan', 'tritan'];
+    let html = `<tr><th>Group (floor normal / protan, deutan)</th>${kinds.map((k) => `<th>${k}</th>`).join('')}</tr>`;
+    groups.forEach(([label, fN, fC, f]) => {
+      html += `<tr><td>${label} <span class="muted">(${fN} / ${fC})</span></td>` + kinds.map((k) => {
+        const [d, a, b] = f(k); const floor = k === 'normal' ? fN : k === 'tritan' ? 0 : fC;
+        return `<td title="${a} and ${b}"><span class="ratio ${floor ? (d >= floor ? 'pass' : 'fail') : 'na'}">${d.toFixed(1)}</span><br><span class="muted">${a.replace('track-', 't').replace('presence-', 'p')} / ${b.replace('track-', 't').replace('presence-', 'p')}</span></td>`;
+      }).join('') + '</tr>';
+    });
+    document.getElementById('cvd-table').innerHTML = html;
+  }
+  function buildType() {
+    const rows = [
+      ['--text-display', '56 / 800 · Manrope', 'Signal', 'var(--weight-heavy)', 'var(--font-ui)'],
+      ['--text-2xl', '28 / 800 · Manrope', 'Two producers, one session', 'var(--weight-heavy)', 'var(--font-ui)'],
+      ['--text-xl', '20 / 600 · Manrope', 'Save changes before opening?', 'var(--weight-medium)', 'var(--font-ui)'],
+      ['--text-readout', '17 / 500 · JetBrains Mono, tnum', '7.2.240   0:12.218   124.00', 'var(--weight-medium)', 'var(--font-mono)'],
+      ['--text-lg', '15 / 700 · Manrope', 'Dialog title, panel heading', 'var(--weight-bold)', 'var(--font-ui)'],
+      ['--text-md', '13 / 700 · Manrope', 'Track name: Vox chop', 'var(--weight-bold)', 'var(--font-ui)'],
+      ['--text-sm', '12 / 600 · Manrope', 'Button label · Import audio', 'var(--weight-medium)', 'var(--font-ui)'],
+      ['--text-xs', '11 / 700 · Manrope', 'Clip name · Rhodes chords', 'var(--weight-bold)', 'var(--font-ui)'],
+      ['--text-2xs', '11 / 700 caps · Manrope, 0.06em', 'SECTION LABEL · IN THE ROOM', 'var(--weight-bold)', 'var(--font-ui)'],
+      ['--text-2xs mono', '11 / 600 · JetBrains Mono, tnum', '1  2  3  4  5  6  7  8  9  10  11  12   M  S', 'var(--weight-medium)', 'var(--font-mono)'],
+    ];
+    document.getElementById('type-scale').innerHTML = rows.map(([t, spec, sample, w, f]) => {
+      return `<div class="type-row"><div class="spec"><b>${t}</b><br>${spec}</div><div style="font-family:${f};font-weight:${w};font-size:var(${t.split(' ')[0]});line-height:1.2;font-variant-numeric:tabular-nums;${t === '--text-2xs' ? 'letter-spacing:var(--tracking-caps)' : ''}">${sample}</div></div>`;
+    }).join('');
+  }
+  function buildScales() {
+    const sp = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+    document.getElementById('space-scale').innerHTML = sp.map((i) => `<div class="scale-row"><span>--space-${i}</span><span>${tok('--space-' + i)}</span><span class="bar" style="width:var(--space-${i})"></span></div>`).join('');
+    document.getElementById('radius-scale').innerHTML = ['xs', 'sm', 'md', 'lg', 'pill'].map((r) => `<div style="display:grid;gap:var(--space-2);font:var(--weight-regular) var(--text-2xs)/1.3 var(--font-mono);color:var(--color-text-2)"><div class="radius-box" style="border-radius:var(--radius-${r})"></div>--radius-${r}<br>${tok('--radius-' + r)}</div>`).join('');
+    const sizes = ['transport', 'ruler', 'track', 'header', 'status', 'dock', 'dock-collapsed', 'control', 'control-xs', 'control-sm', 'play', 'readout', 'clip-strip', 'tag', 'handle', 'handle-hover', 'hit-handle', 'hit-trim-in', 'hit-trim-out', 'hit-curve', 'handle-gap', 'playhead', 'playhead-cap', 'halo', 'glow'];
+    document.getElementById('size-scale').innerHTML = sizes.map((s) => `<div class="scale-row"><span>--size-${s}</span><span>${tok('--size-' + s)}</span><span class="bar" style="width:min(var(--size-${s}), 100%);opacity:.6"></span></div>`).join('');
+    const motion = [
+      ['--motion-instant', '--ease-out', 'press feedback'], ['--motion-fast', '--ease-out', 'hover, toggle'], ['--motion-base', '--ease-out', 'toast, panel, dock'],
+      ['--motion-slow', '--ease-snap', 'avatar joins'], ['--motion-ripple', '--ease-in-out', 'join sweep'], ['--motion-pulse', '--ease-in-out', 'ring, transfer pip'],
+    ];
+    document.getElementById('motion-scale').innerHTML = motion.map(([d, e, use]) => `<div class="motion-row"><span>${d}<br><span style="color:var(--color-text-3)">${tok(d)}</span></span><span>${e}<br><span style="color:var(--color-text-3)">${use}</span></span><div class="motion-track"><span class="motion-dot" style="transition:transform var(${d}) var(${e})"></span></div></div>`).join('');
+  }
+  function playMotion() {
+    const tracks = document.querySelectorAll('.motion-track');
+    const w = tracks[0].clientWidth - 18;
+    tracks.forEach((t) => { t.style.setProperty('--dist', w + 'px'); t.classList.toggle('go'); });
+    document.getElementById('motion-state').textContent = reduced() ? 'Reduced motion: dots jump to their end state with no travel.' : '';
+  }
+
+  // ---------- lobby demos ----------
+  const demos = {};
+  function demoCanvas(id, stageId, topH) {
+    const stage = document.getElementById(stageId);
+    const w = stage.clientWidth, h = stage.clientHeight - (topH || 0);
+    const canvas = document.getElementById(id);
+    return { ctx: setupCanvas(canvas, w, h), w, h };
+  }
+  function drawJoin(p) {
+    const d = demos.join; const ctx = d.ctx;
+    const o = { w: d.w, h: d.h, top: T.ruler_h, rows: 2, pxPerBeat: 14, firstBar: 1 };
+    drawGrid(ctx, o);
+    drawClip(ctx, { x: 8, y: T.ruler_h + T.inset, w: 210, h: T.track_h - 7, colour: T.track[0], kind: 'drums', name: 'Drums loop A', startBeat: 0, pxPerBeat: 14, seed: 2 });
+    drawClip(ctx, { x: 120, y: T.ruler_h + T.track_h + T.inset, w: 260, h: T.track_h - 7, colour: T.track[3], kind: 'vox', name: 'Vox chop 01', startBeat: 0, pxPerBeat: 14, seed: 5 });
+    drawRuler(ctx, o);
+    if (p !== undefined && p > 0 && p < 1) {
+      const x = -160 + (d.w + 320) * p, col = tok('--color-presence-3');
+      const fade = Math.sin(p * Math.PI);
+      const g = ctx.createLinearGradient(x - 160, 0, x, 0);
+      g.addColorStop(0, rgba(col, 0)); g.addColorStop(1, rgba(col, T.aPlayheadGlow * fade));
+      ctx.fillStyle = g; ctx.fillRect(x - 160, 0, 160, d.h);
+      ctx.fillStyle = rgba(col, T.aOther * fade); ctx.fillRect(x, 0, 2, T.ruler_h);
+    }
+  }
+  function runJoin() {
+    const mem = document.getElementById('join-members');
+    mem.querySelectorAll('.joined').forEach((n) => n.remove());
+    const a = document.createElement('span');
+    a.className = 'avatar joined' + (reduced() ? '' : ' enter');
+    a.style.cssText = pres(3); a.innerHTML = 'M<span class="ring"></span>';
+    mem.appendChild(a);
+    const toast = document.getElementById('join-toast');
+    toast.classList.remove('show'); void toast.offsetWidth; toast.classList.add('show');
+    clearTimeout(runJoin.t); runJoin.t = setTimeout(() => toast.classList.remove('show'), 3200);
+    if (reduced()) { drawJoin(); return; }
+    const dur = parseFloat(tok('--motion-ripple')) || 1100, t0 = performance.now();
+    const step = (now) => { const p = Math.min(1, (now - t0) / dur); drawJoin(p); if (p < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+  function drawXfer(progress, flash) {
+    const d = demos.xfer; const ctx = d.ctx;
+    const o = { w: d.w, h: d.h, top: 18, rows: 2, pxPerBeat: 14, firstBar: 1 };
+    drawGrid(ctx, o);
+    ctx.fillStyle = T.surface0; ctx.fillRect(0, 0, d.w, 18);
+    drawClip(ctx, { x: 10, y: 18 + T.inset, w: 150, h: T.track_h - 7, colour: T.track[5], kind: 'riser', name: 'Riser 8 bar', startBeat: 0, pxPerBeat: 14, seed: 4 });
+    drawClip(ctx, { x: 166, y: 18 + T.inset, w: 200, h: T.track_h - 7, colour: T.track[5], kind: 'impact', name: 'Impact', startBeat: 0, pxPerBeat: 14, seed: 6, progress, member: MEMBERS.theo, flash });
+    drawClip(ctx, { x: 40, y: 18 + T.track_h + T.inset, w: 300, h: T.track_h - 7, colour: T.track[1], kind: 'bass', name: 'Sub bass', startBeat: 0, pxPerBeat: 14, seed: 8 });
+    document.getElementById('xfer-label').textContent = progress >= 1 ? 'Impact.wav · arrived' : `Impact.wav · ${Math.round(progress * 100)}% · 3.1 MB/s`;
+    document.getElementById('xfer-avatar').classList.toggle('sending', progress < 1);
+  }
+  function runXfer() {
+    cancelAnimationFrame(runXfer.raf);
+    const t0 = performance.now(), dur = 4200;
+    const step = (now) => {
+      const t = now - t0;
+      let p = Math.min(1, t / dur);
+      if (reduced()) p = Math.floor(p * 10) / 10;
+      const flash = !reduced() && t > dur ? Math.max(0, 1 - (t - dur) / 600) : 0;
+      drawXfer(p, flash);
+      if (t < dur + 650) runXfer.raf = requestAnimationFrame(step);
+    };
+    runXfer.raf = requestAnimationFrame(step);
+  }
+  let audioOn = true;
+  const audioPk = [{ v: 0, t: 0 }, { v: 0, t: 0 }];
+  function drawAudio(now) {
+    const d = demos.audio; const ctx = d.ctx;
+    const ppb = 16, W = d.w - 40;
+    const o = { w: W, h: d.h, top: T.ruler_h, rows: 2, pxPerBeat: ppb, firstBar: 1, loop: [1, 5], loopOn: true };
+    ctx.clearRect(0, 0, d.w, d.h);
+    ctx.fillStyle = T.surface0; ctx.fillRect(0, 0, d.w, d.h);
+    drawGrid(ctx, o);
+    const beat = audioOn ? ((now / 1000) * BPM / 60) % 16 : 6.5;
+    const phX = 4 + beat * ppb;
+    const l1 = audioOn ? amp('drums', beat, beat, 16, 2) : 0, l2 = audioOn ? amp('vox', beat, beat, 16, 5) : 0;
+    const lv = Math.max(l1, l2);
+    drawClip(ctx, { x: 4, y: T.ruler_h + T.inset, w: 16 * ppb - 2, h: T.track_h - 7, colour: T.track[0], kind: 'drums', name: 'Drums loop A', startBeat: 0, pxPerBeat: ppb, seed: 2, nowX: phX, level: reduced() ? 0 : l1 });
+    drawClip(ctx, { x: 4, y: T.ruler_h + T.track_h + T.inset, w: 16 * ppb - 2, h: T.track_h - 7, colour: T.track[3], kind: 'vox', name: 'Vox chop 01', startBeat: 0, pxPerBeat: ppb, seed: 5, nowX: phX, level: reduced() ? 0 : l2 });
+    drawRuler(ctx, o);
+    drawPlayhead(ctx, phX, 0, T.ruler_h + 2 * T.track_h, lv, audioOn);
+    const m = document.querySelectorAll('#audio-meter i');
+    [l1 * 0.9 + l2 * 0.3, l1 * 0.75 + l2 * 0.45].forEach((v, i) => {
+      v = Math.min(1, v);
+      const pk = audioPk[i]; if (v >= pk.v || now - pk.t > 1000) { pk.v = v; pk.t = now; }
+      m[i].style.setProperty('--lvl', v.toFixed(3)); m[i].style.setProperty('--pk', pk.v.toFixed(3));
+    });
+  }
+
+  // ---------- loop ----------
+  // The playhead, clock and meters are data: they always advance. Reduced motion removes only decoration
+  // (glow modulation, now-band, broadcast arcs pulsing, ripples, rings, snap easing, the arrival flash).
+  function frame(now) {
+    const dt = heroState.last ? Math.min(0.05, (now - heroState.last) / 1000) : 0;
+    heroState.last = now;
+    if (!frame.frozen) {
+      heroState.beat += dt * BPM / 60;
+      if (heroState.beat >= (LOOP[1] - 1) * 4) heroState.beat = (LOOP[0] - 1) * 4 + (heroState.beat - (LOOP[1] - 1) * 4);
+    }
+    drawHero(now);
+    drawAudio(now);
+    requestAnimationFrame(frame);
+  }
+
+  function init() {
+    readTheme();
+    buildHero();
+    applyOnPresence();
+    readMembers();
+    sizeHero();
+    buildButtons(); buildHeaders(); buildClips(); buildTransports();
+    applyOnPresence();
+    buildSwatches(); buildCvdTable(); buildType(); buildScales();
+    demos.join = demoCanvas('join-canvas', 'join-stage', 40); drawJoin();
+    demos.xfer = demoCanvas('xfer-canvas', 'xfer-stage', 40); drawXfer(0.62, 0);
+    demos.audio = demoCanvas('audio-canvas', 'audio-stage', 0);
+    document.getElementById('join-replay').addEventListener('click', runJoin);
+    document.getElementById('xfer-replay').addEventListener('click', runXfer);
+    document.getElementById('motion-play').addEventListener('click', playMotion);
+    const at = document.getElementById('audio-toggle');
+    at.addEventListener('click', () => { audioOn = !audioOn; at.setAttribute('aria-pressed', String(audioOn)); at.lastChild.textContent = audioOn ? '\u00a0Playing' : '\u00a0Stopped'; });
+    const rt = document.getElementById('reduce-toggle');
+    rt.checked = reduced();
+    rt.addEventListener('change', () => { root.dataset.motion = rt.checked ? 'reduce' : 'full'; });
+    const dt = document.getElementById('dock-toggle'), room = document.getElementById('hero-room');
+    dt.addEventListener('click', () => {
+      const collapsed = room.classList.toggle('is-collapsed');
+      dt.setAttribute('aria-expanded', String(!collapsed)); dt.setAttribute('aria-label', collapsed ? 'Open the room' : 'Collapse the room');
+      sizeHero();
+    });
+    // Screenshot hooks: ?dock=collapsed, ?freeze=1
+    const q = new URLSearchParams(location.search);
+    if (q.get('dock') === 'collapsed') dt.click();
+    if (q.get('freeze')) frame.frozen = true;
+    requestAnimationFrame(frame);
+  }
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(init);
+})();
+</script>
+</body>
+</html>
