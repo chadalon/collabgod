@@ -2,9 +2,10 @@
 //
 // A key pressed in the page's own question, such as the one about unsaved changes, is the
 // question's (#197). That question is a modal <dialog> (`prompts.ts`) whose buttons are not
-// fields, so without this a clip key, undo or redo pressed there reached the shell's key
-// listener and edited the project behind it, once the question was answered. Through the
-// shell's own keydown listener, against a fake app with no display.
+// fields, so without this a key pressed there reached the shell's key listener: a clip key,
+// undo or redo edited the project behind it once the question was answered, Ctrl+N asked
+// the question again, and L and Home moved the transport. Through the shell's own keydown
+// listener, against a fake app with no display.
 
 import { FakeHost, functions } from '@collabgod/bridge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,7 +33,7 @@ describe("keys in the page's own question", () => {
     vi.restoreAllMocks();
   });
 
-  it('leaves the project alone when a clip key, undo or redo is pressed in the question', async () => {
+  it('runs nothing behind the question when a key is pressed in it', async () => {
     const asked: string[] = [];
     let answer: (value: UnsavedAnswer) => void = () => undefined;
     const host = new FakeHost({
@@ -77,15 +78,15 @@ describe("keys in the page's own question", () => {
 
     const keydown = listeners.get('keydown');
     if (keydown === undefined) throw new Error('the shell listens for no keys');
-    /** Presses a key, with Ctrl if `ctrl`, on `target`: the page, or a button in an open dialog. */
-    const press = (key: string, target: unknown = null, ctrl = false): boolean => {
+    /** Presses a key, with Ctrl if `ctrl` and Shift if `shift`, on `target`: the page, or a button in an open dialog. */
+    const press = (key: string, target: unknown = null, ctrl = false, shift = false): boolean => {
       let prevented = false;
       keydown({
         key,
         ctrlKey: ctrl,
         metaKey: false,
         altKey: false,
-        shiftKey: false,
+        shiftKey: shift,
         target,
         preventDefault: () => (prevented = true),
       });
@@ -97,25 +98,47 @@ describe("keys in the page's own question", () => {
     shell.command('new');
     await vi.waitFor(() => expect(asked).toEqual(['new Untitled']));
 
+    // From here on, record the commands and transport keys that reach the shell.
+    const commands = vi.spyOn(shell, 'command');
+    const transport = vi.spyOn(shell, 'transportCommand');
+    const home = vi.spyOn(shell, 'home');
+
     // The question is a modal <dialog>, and its Save button has the keyboard.
     const button = { closest: (selector: string) => (selector === 'dialog[open]' ? {} : null) };
     const steps = shell.project.history.undo.length;
-    // A clip key is left to the question: S, Delete and Backspace may mean something there.
+    // A bare key is left to the question: S, Delete, Backspace and Escape may mean something there.
     expect(press('s', button)).toBe(false);
     expect(press('Delete', button)).toBe(false);
     expect(press('Backspace', button)).toBe(false);
-    expect(press('d', button, true)).toBe(false);
-    // Undo and redo are taken from the web view, which would otherwise undo in the page.
+    expect(press('Escape', button)).toBe(false);
+    expect(press('l', button)).toBe(false);
+    expect(press('Home', button)).toBe(false);
+    // The shortcuts the shell owns are taken from the web view, which would otherwise act on them.
+    expect(press('d', button, true)).toBe(true);
+    expect(press('t', button, true)).toBe(true);
     expect(press('z', button, true)).toBe(true);
     expect(press('y', button, true)).toBe(true);
+    expect(press('z', button, true, true)).toBe(true);
+    expect(press('n', button, true)).toBe(true);
+    expect(press('o', button, true)).toBe(true);
+    expect(press('s', button, true)).toBe(true);
+    expect(press('s', button, true, true)).toBe(true);
+
+    // None of them ran a command, moved the transport or changed the selection.
+    expect(commands).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
+    expect(home).not.toHaveBeenCalled();
+    expect(shell.editor.selected?.id).toBe('a');
 
     // The person keeps the project. An edit made now is made after anything those keys
-    // queued: once it is, they have had their effect.
+    // queued: once it is, they have had their effect, and the question was asked once.
     answer('cancel');
     expect(await shell.project.edit({ type: 'tempo.set', tempo: 140 })).toBe(true);
+    expect(asked).toEqual(['new Untitled']);
     expect(clips()).toEqual(['a', 'b']);
     expect(shell.project.view.clips.get('a')?.start).toBe(1000);
     expect(shell.project.history.undo).toHaveLength(steps + 1);
+    expect(shell.project.history.redo).toHaveLength(0);
 
     // The same key on the page edits the clip, as before.
     expect(press('Delete')).toBe(true);

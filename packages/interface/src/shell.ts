@@ -757,18 +757,21 @@ export class Shell {
 
   private key(e: KeyboardEvent): void {
     if (this.modifierKey(e)) return;
+    const commandKey = (e.ctrlKey || e.metaKey) && !e.altKey;
+    const project = commandKey ? projectKey(e.key.toLowerCase(), e.shiftKey) : undefined;
+    // A key pressed in the page's own question, such as the one about unsaved changes, is the
+    // question's (#197). The question is modal, so nothing behind it answers a key: no project
+    // command, clip edit, undo or transport key, then or once it is answered. The shortcuts the
+    // shell owns are still taken from the web view, which would otherwise act on them itself.
+    if (inOpenDialog(e.target)) {
+      if (project !== undefined || (commandKey && clipKeyOf(e) !== undefined)) e.preventDefault();
+      return;
+    }
     // Keys without a modifier belong to a control that has focus, such as a device list
     // the person is typing into.
     const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target);
-    const commandKey = (e.ctrlKey || e.metaKey) && !e.altKey;
-    const project = commandKey ? projectKey(e.key.toLowerCase(), e.shiftKey) : undefined;
     const history = project === 'undo' || project === 'redo';
-    // A key pressed in the page's own question, such as the one about unsaved changes, is the
-    // question's: it never edits the project the question is about, behind it (#197).
-    const inDialog = inOpenDialog(e.target);
-    if (history && inDialog) {
-      e.preventDefault();
-    } else if (history && this.editor.busy) {
+    if (history && this.editor.busy) {
       // An undo or redo during a drag would change what the drag is changing.
       e.preventDefault();
     } else if (project !== undefined && !(typing(e.target) && history)) {
@@ -806,7 +809,7 @@ export class Shell {
       if (this.benchmarkOnScreen) {
         if (this.benchmark === undefined) this.endBenchmarkSession();
       } else this.editor.select(undefined);
-    } else if (!this.benchmarkOnScreen && !typing(e.target) && !inDialog) {
+    } else if (!this.benchmarkOnScreen && !typing(e.target)) {
       if (this.editor.busy ? isClipKey(e) : this.clipKey(e)) e.preventDefault();
     }
   }
