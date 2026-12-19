@@ -10,6 +10,10 @@
 // Working alone there is no relay, so the controller orders its own operations with a
 // `Sequencer` and confirms each one at once. A lobby (Phase 2) replaces that with the relay.
 //
+// Its work on the project runs one piece at a time (`serial`). Nothing in it waits for the
+// person (#197): the commands that ask something wait for the answer outside it, so an edit
+// made while a dialog is open is made at once.
+//
 // Audio files a person adds (#32) are hashed by the app before their clips are made; each
 // clip names its sample by those hashes and the file's name, and the path goes only into
 // this install's sample location table (ADR-0008).
@@ -210,6 +214,23 @@ export interface Placement {
   readonly start: number;
 }
 
+/**
+ * What a person's answer about unsaved changes allows: replacing the project that was open,
+ * with nothing unsaved beyond its first `edits` edits.
+ */
+interface Consent {
+  readonly generation: number;
+  readonly edits: number;
+}
+
+/** A project file read and loaded, not yet the open project. */
+interface ReadProject {
+  readonly project: Project;
+  readonly path: string;
+  readonly migratedFrom: number | undefined;
+  readonly fromBackup: boolean;
+}
+
 export interface ProjectState {
   /** The file it was opened from or last saved to; null for a new project not saved yet. */
   readonly path: string | null;
@@ -239,7 +260,12 @@ export class ProjectController {
   private generation = 0;
   /** Opened from its backup: unsaved until saved to the project's own path. */
   private fromBackup = false;
+  /** The work on the project, one piece at a time (`serial`). */
   private queue: Promise<unknown> = Promise.resolve();
+  /** What the work under way in `queue` is, when it is more than an edit. */
+  private doing: string | undefined;
+  /** The commands that ask the person something, one at a time (`command`). */
+  private commands: Promise<unknown> = Promise.resolve();
   private samples = new Map<string, Resolution>();
   /** How long a file is in seconds, by path, for the files this install has read. */
   private readonly lengths = new Map<string, number>();
@@ -283,6 +309,15 @@ export class ProjectController {
   /** Goes up on every Open and New, never on an edit or a save: tells another project from a change to this one. */
   get projectsOpened(): number {
     return this.generation;
+  }
+
+  /**
+   * What the project is busy with, such as `Saving "Song"`, while it is something other than an
+   * edit: an edit made now waits for it. Undefined otherwise. Never a dialog or a question: the
+   * project never waits for the person (#197).
+   */
+  get busyWith(): string | undefined {
+    return this.doing;
   }
 
   get state(): ProjectState {
@@ -362,36 +397,46 @@ export class ProjectController {
 
   /** A new, empty project with a new id. Asks first if the open one has unsaved changes. */
   newProject(): Promise<boolean> {
-    return this.serial(async () => {
-      if (!(await this.mayReplace('new'))) return false;
-      await this.startNew();
-      return true;
-    });
+    return this.command(() =>
+      this.whenAllowed('new', 'Starting a new project', async () => {
+        await this.startNew();
+        return true;
+      }),
+    );
   }
 
   /** Shows the open dialog, then opens what was picked. */
   open(): Promise<boolean> {
-    return this.serial(async () => {
-      if (!(await this.mayReplace('open'))) return false;
+    return this.command(async () => {
+      // Asked before the dialog, so that a cancel shows none; asked again before it opens if
+      // anything was edited meanwhile.
+      const allowed = await this.askToReplace('open');
+      if (allowed === undefined) return false;
       const path = await this.app.chooseFile('open', 'Open a project', '');
       if (path === null) return false;
-      return this.openFile(path);
+      const read = await this.readProject(path);
+      if (read === undefined) return false;
+      return this.whenAllowed('open', `Opening "${projectName(path)}"`, () => this.opened(read), allowed);
     });
   }
 
   /** Opens the project at `path`, as Open does once a file is picked. Does not ask about unsaved changes. */
   openPath(path: string): Promise<boolean> {
-    return this.serial(() => this.openFile(path));
+    return this.command(async () => {
+      const read = await this.readProject(path);
+      if (read === undefined) return false;
+      return this.serial(() => this.opened(read), `Opening "${projectName(path)}"`);
+    });
   }
 
   /** Saves to the file it came from, or asks where for a new project. */
   save(): Promise<boolean> {
-    return this.serial(() => this.saveNow());
+    return this.command(() => this.saveNow());
   }
 
   /** Another copy of the same project, at a new place. It keeps the project's id. */
   saveAs(): Promise<boolean> {
-    return this.serial(() => this.saveTo('Save As'));
+    return this.command(() => this.saveTo('Save As'));
   }
 
   /**
@@ -399,22 +444,29 @@ export class ProjectController {
    * duplicate that starts another song, or a template. The open project becomes the copy.
    */
   saveAsNewProject(): Promise<boolean> {
-    return this.serial(async () => {
+    return this.command(async () => {
       const path = await this.app.chooseFile('save', 'Save as a new project', `${this.name} copy${PROJECT_EXTENSION}`);
       if (path === null) return false;
-      if (this.ownProject) await this.join();
+      return this.toldIfFailed(
+        await this.serial(
+          async () => {
+            if (this.ownProject) await this.join();
+            const before = this.view.projectId;
+            const projectId = await this.app.newProjectId();
+            const project = asNewProject(this.currentProject(), projectId);
+            // Before the file exists, so this install is never a stranger to it.
+            await this.app.shareMembership(before, projectId);
+            const failed = await this.write(path, project, 0, false);
+            if (failed !== undefined) return failed;
 
-      const before = this.view.projectId;
-      const projectId = await this.app.newProjectId();
-      const project = asNewProject(this.currentProject(), projectId);
-      // Before the file exists, so this install is never a stranger to it.
-      await this.app.shareMembership(before, projectId);
-      if (!(await this.write(path, project, 0, false))) return false;
-
-      this.adopt(project, path, this.member ?? VIEWER);
-      this.report('info', `Saved as a new project, ${projectId}, from ${before}`);
-      await this.changed();
-      return true;
+            this.adopt(project, path, this.member ?? VIEWER);
+            this.report('info', `Saved as a new project, ${projectId}, from ${before}`);
+            await this.changed();
+            return undefined;
+          },
+          `Saving "${projectName(path)}"`,
+        ),
+      );
     });
   }
 
@@ -522,12 +574,12 @@ export class ProjectController {
 
   /** Whether the app may close: true if nothing is unsaved, or the person saved or chose to discard. */
   confirmClose(): Promise<boolean> {
-    return this.serial(() => this.mayReplace('close'));
+    return this.command(() => this.whenAllowed('close', undefined, () => Promise.resolve(true)));
   }
 
   /** Starts with a new project, as the app does when it opens. */
   start(): Promise<void> {
-    return this.serial(() => this.startNew());
+    return this.command(() => this.serial(() => this.startNew()));
   }
 
   // ------------------------------------------------------------------ the work
@@ -669,10 +721,33 @@ export class ProjectController {
     }
   }
 
-  /** Runs one command at a time, in order, so a save never overlaps an open or an edit. */
-  private serial<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(work, work);
+  /**
+   * Runs one piece of work on the project at a time, in order, so a save never overlaps an open
+   * or an edit. Nothing in it waits for the person (#197): an edit made while a dialog or a
+   * question is open is made at once. `doing` says what it is, for an edit waiting behind it.
+   */
+  private serial<T>(work: () => Promise<T>, doing?: string): Promise<T> {
+    const run = async (): Promise<T> => {
+      this.doing = doing;
+      try {
+        return await work();
+      } finally {
+        this.doing = undefined;
+      }
+    };
+    const next = this.queue.then(run, run);
     this.queue = next.catch(() => undefined);
+    return next;
+  }
+
+  /**
+   * Runs a command that asks the person something (New, Open, the saves and closing), after the
+   * ones before it: one dialog or question at a time. It waits for the person outside `serial`,
+   * and does its work on the project in it.
+   */
+  private command<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.commands.then(work, work);
+    this.commands = next.catch(() => undefined);
     return next;
   }
 
@@ -686,18 +761,66 @@ export class ProjectController {
     await this.changed();
   }
 
-  private async mayReplace(doing: 'new' | 'open' | 'close'): Promise<boolean> {
-    if (!this.unsaved) return true;
+  /**
+   * Asks about unsaved changes before `doing`, outside the queue, so the person can go on editing
+   * while the question is open. Undefined if the person cancelled or a save failed; otherwise
+   * what the answer allows, which `stillAllowed` checks when the work's turn comes.
+   */
+  private async askToReplace(doing: 'new' | 'open' | 'close'): Promise<Consent | undefined> {
+    const asked: Consent = { generation: this.generation, edits: this.edits };
+    if (!this.unsaved) return asked;
     const answer = await this.prompts.unsavedChanges(this.name, doing);
-    if (answer === 'cancel') return false;
-    if (answer === 'discard') return true;
-    return this.saveNow();
+    if (answer === 'cancel') return undefined;
+    // Do not save: the changes as they were when the question was asked, not any made since.
+    if (answer === 'discard') return asked;
+    if (!(await this.saveNow())) return undefined;
+    return { generation: this.generation, edits: this.savedAt };
   }
 
+  /** Whether nothing would be lost that the person did not agree to lose. Only in the queue. */
+  private stillAllowed(allowed: Consent): boolean {
+    if (allowed.generation !== this.generation) return false;
+    return !this.unsaved || this.edits === allowed.edits;
+  }
+
+  /**
+   * Runs `work` in the queue once the person has agreed to lose what is unsaved, asking again if
+   * anything was edited after they answered (#197): an edit made while the question or a dialog
+   * was open is never thrown away without asking. False if the person cancelled.
+   */
+  private async whenAllowed<T>(
+    doing: 'new' | 'open' | 'close',
+    label: string | undefined,
+    work: () => Promise<T>,
+    first?: Consent,
+  ): Promise<T | false> {
+    let allowed = first ?? (await this.askToReplace(doing));
+    while (allowed !== undefined) {
+      const answer = allowed;
+      const done = await this.serial(
+        async () => (this.stillAllowed(answer) ? { value: await work() } : undefined),
+        label,
+      );
+      if (done !== undefined) return done.value;
+      this.report('info', `Edited while asked about unsaved changes before ${doing}: asking again`);
+      allowed = await this.askToReplace(doing);
+    }
+    return false;
+  }
+
+  /** Saves where it was opened from or last saved, or asks where. Outside the queue: it may ask. */
   private async saveNow(): Promise<boolean> {
-    if (this.path === null) return this.saveTo('Save');
-    if (this.ownProject) await this.join();
-    return this.write(this.path, this.currentProject(), ...this.overSamePath());
+    const path = this.path;
+    if (path === null) return this.saveTo('Save');
+    return this.toldIfFailed(
+      await this.serial(
+        async () => {
+          if (this.ownProject) await this.join();
+          return this.write(path, this.currentProject(), ...this.overSamePath());
+        },
+        `Saving "${projectName(path)}"`,
+      ),
+    );
   }
 
   /** What a save over the file this project was opened from keeps beside it. */
@@ -709,30 +832,47 @@ export class ProjectController {
     return [this.migratedFrom ?? 0, false];
   }
 
+  /**
+   * Asks where, then saves there what the project is when the person has chosen, edits made
+   * while the dialog was open included. Outside the queue.
+   */
   private async saveTo(title: string): Promise<boolean> {
     const path = await this.app.chooseFile('save', title, `${this.name}${PROJECT_EXTENSION}`);
     if (path === null) return false;
-    if (this.ownProject) await this.join();
-    // A different file: the migrated original and the backup, if any, stay where they were, untouched.
-    const [keep, restores] = path === this.path ? this.overSamePath() : [0, false];
-    if (!(await this.write(path, this.currentProject(), keep, restores))) return false;
-    this.path = path;
-    this.name = projectName(path);
-    await this.changed();
-    return true;
+    return this.toldIfFailed(
+      await this.serial(
+        async () => {
+          if (this.ownProject) await this.join();
+          // A different file: the migrated original and the backup, if any, stay where they were, untouched.
+          const [keep, restores] = path === this.path ? this.overSamePath() : [0, false];
+          return this.write(path, this.currentProject(), keep, restores);
+        },
+        `Saving "${projectName(path)}"`,
+      ),
+    );
+  }
+
+  /** Tells the person why a save failed, outside the queue. True if there was no failure. */
+  private async toldIfFailed(failure: string | undefined): Promise<boolean> {
+    if (failure === undefined) return true;
+    await this.prompts.tell(failure);
+    return false;
   }
 
   private currentProject(): Project {
     return projectOf(this.replica);
   }
 
-  /** Writes `project` to `path`. On success the project counts as saved as of when it was taken. */
+  /**
+   * Writes `project` to `path`. On success the project counts as saved as of when it was taken.
+   * Resolves with what to tell the person if it failed, which the caller does outside the queue.
+   */
   private async write(
     path: string,
     project: Project,
     keepOriginalOfVersion: number,
     restoresBackup: boolean,
-  ): Promise<boolean> {
+  ): Promise<string | undefined> {
     const editsSaved = this.edits;
     const text = saveProject(project);
     try {
@@ -742,8 +882,7 @@ export class ProjectController {
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
       this.report('error', `Saving ${path} failed: ${reason}`);
-      await this.prompts.tell(`"${projectName(path)}" could not be saved. ${reason}`);
-      return false;
+      return `"${projectName(path)}" could not be saved. ${reason}`;
     }
     this.savedAt = editsSaved;
     this.fromBackup = false;
@@ -751,10 +890,15 @@ export class ProjectController {
     this.path = path;
     this.name = projectName(path);
     await this.changed();
-    return true;
+    return undefined;
   }
 
-  private async openFile(path: string): Promise<boolean> {
+  /**
+   * Reads and loads the project at `path`, offering the backup beside it if it is damaged.
+   * Outside the queue: it asks the person, and changes nothing until `opened` makes it the open
+   * project. Undefined if it did not open; the person has been told why.
+   */
+  private async readProject(path: string): Promise<ReadProject | undefined> {
     const name = projectName(path);
     let read: { text: string; backupPath: string };
     try {
@@ -763,14 +907,11 @@ export class ProjectController {
       const reason = e instanceof Error ? e.message : String(e);
       this.report('warning', `Opening ${path} failed: ${reason}`);
       await this.prompts.cannotOpen(`"${name}" could not be opened. ${reason}`, false);
-      return false;
+      return undefined;
     }
 
     const loaded = this.load(read.text);
-    if (loaded.ok) {
-      await this.opened(loaded.project, path, loaded.migratedFrom, false);
-      return true;
-    }
+    if (loaded.ok) return { project: loaded.project, path, migratedFrom: loaded.migratedFrom, fromBackup: false };
 
     this.report('warning', `Opening ${path} failed: ${loaded.error.kind}: ${loaded.error.detail}`);
     const backupHelps =
@@ -778,36 +919,30 @@ export class ProjectController {
     const message = describeLoadError(name, loaded.error);
     if (!backupHelps) {
       await this.prompts.cannotOpen(message, false);
-      return false;
+      return undefined;
     }
 
     // Only when the person says so: never one file for the other without asking.
-    if (!(await this.prompts.cannotOpen(`${message} A backup of its last save is beside it.`, true))) return false;
+    if (!(await this.prompts.cannotOpen(`${message} A backup of its last save is beside it.`, true))) return undefined;
     let backup: { text: string };
     try {
       backup = await this.app.read(read.backupPath);
     } catch (e) {
       await this.prompts.tell(`The backup could not be opened either. ${e instanceof Error ? e.message : String(e)}`);
-      return false;
+      return undefined;
     }
     const fromBackup = this.load(backup.text);
     if (!fromBackup.ok) {
       this.report('warning', `The backup ${read.backupPath} failed too: ${fromBackup.error.detail}`);
       await this.prompts.tell(`The backup could not be opened either. ${describeLoadError(name, fromBackup.error)}`);
-      return false;
+      return undefined;
     }
     // It is shown as the project, unsaved, so saving puts it back in the project's place.
-    await this.opened(fromBackup.project, path, fromBackup.migratedFrom, true);
-    this.report('info', `Opened ${path} from its backup`);
-    return true;
+    return { project: fromBackup.project, path, migratedFrom: fromBackup.migratedFrom, fromBackup: true };
   }
 
-  private async opened(
-    project: Project,
-    path: string,
-    migratedFrom: number | undefined,
-    fromBackup: boolean,
-  ): Promise<void> {
+  /** Makes a project just read the open one. In the queue. */
+  private async opened({ project, path, migratedFrom, fromBackup }: ReadProject): Promise<true> {
     this.generation += 1;
     const session = project.session;
     const member = await this.app.findMembership(
@@ -819,8 +954,10 @@ export class ProjectController {
     this.fromBackup = fromBackup;
     if (member === null)
       this.report('info', `Opened ${path}; this install is not one of its members, and joins it on its first edit`);
+    if (fromBackup) this.report('info', `Opened ${path} from its backup`);
     await this.findSamples();
     await this.changed();
+    return true;
   }
 
   /** Makes `project` the open one, with `author` as this install's member (or VIEWER). */

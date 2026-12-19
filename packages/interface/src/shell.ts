@@ -196,6 +196,7 @@ export class Shell {
       newClipId: () => newId('clip'),
       newTrackId: () => newId('track'),
       submit: (change) => project.edit(change),
+      waitingFor: () => project.busyWith,
       showPreview: () => this.showProject(false),
       notice: (text) => this.notice(text),
       // The timeline draws every frame.
@@ -511,7 +512,7 @@ export class Shell {
       this.benchmark = undefined;
       benchmark.done(this.benchmarkReport(benchmark.run));
     }
-    this.timeline?.setStatus(this.status());
+    this.timeline?.setStatus(this.statusLine);
     this.surface.draw();
 
     if (!this.panel.hidden && timestamp >= this.nextPanelUpdate) {
@@ -610,7 +611,8 @@ export class Shell {
     bar.denominator.addEventListener('change', signature);
   }
 
-  private status(): string {
+  /** What the status line under the timeline says. */
+  get statusLine(): string {
     if (this.benchmark !== undefined) return `Benchmark: ${this.benchmark.run.phaseName}`;
     if (this.benchmarkOnScreen) return 'Benchmark session · Esc goes back';
     const editing = this.editor.status;
@@ -766,6 +768,7 @@ export class Shell {
     if (history && this.editor.busy) {
       // An undo or redo during a drag would change what the drag is changing.
       e.preventDefault();
+      this.editor.explainWait();
     } else if (project !== undefined && !(typing(e.target) && history)) {
       e.preventDefault();
       this.command(project);
@@ -802,7 +805,12 @@ export class Shell {
         if (this.benchmark === undefined) this.endBenchmarkSession();
       } else this.editor.select(undefined);
     } else if (!this.benchmarkOnScreen && !typing(e.target)) {
-      if (this.editor.busy ? isClipKey(e) : this.clipKey(e)) e.preventDefault();
+      if (!this.editor.busy) {
+        if (this.clipKey(e)) e.preventDefault();
+      } else if (isClipKey(e)) {
+        e.preventDefault();
+        this.editor.explainWait();
+      }
     }
   }
 

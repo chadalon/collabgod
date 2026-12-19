@@ -606,6 +606,8 @@ describe('the clip editor', () => {
     const { editor, submitted, clip, session } = setup();
     let finish: (ok: boolean) => void = () => undefined;
     const shown: (SessionView | undefined)[] = [];
+    const notices: string[] = [];
+    let waitingFor: string | undefined = undefined;
     const slow = new ClipEditor({
       view: session,
       camera: () => camera,
@@ -620,7 +622,8 @@ describe('the clip editor', () => {
         return new Promise((resolve) => (finish = resolve));
       },
       showPreview: (view) => void shown.push(view),
-      notice: () => undefined,
+      waitingFor: () => waitingFor,
+      notice: (text) => void notices.push(text),
       redraw: () => undefined,
     });
     slow.down(1200, 36, none);
@@ -629,17 +632,29 @@ describe('the clip editor', () => {
     // The clip is drawn where it was dragged, but is still where it was in the session.
     expect(slow.preview?.clips.get('a')?.start).toBe(13_440);
     expect(clip('a')?.start).toBe(9600);
-    // A press where the clip used to be grabs nothing, and the timeline does nothing either.
+    // Nothing to say on the status line while the edit waits only for the edits before it.
+    expect(slow.status).toBeUndefined();
+    // A press where the clip used to be grabs nothing, and the timeline does nothing either;
+    // the person is told why (#197).
     expect(slow.down(1200, 36, none)).toBe(true);
     slow.move(1700, 36, none);
     slow.up(1700, 36, none);
     expect(slow.cursorAt(1200, 36)).toBe('default');
     expect(submitted).toHaveLength(1);
+    expect(notices).toEqual(['Your last edit is still being made: try again in a moment.']);
+    // Waiting for a save, the status line and the notice say so.
+    waitingFor = 'Saving "Song"';
+    expect(slow.status).toBe('Saving "Song": your last edit is made when it is done.');
+    expect(slow.explainWait()).toBe(true);
+    expect(notices.at(-1)).toBe('Saving "Song": your last edit is made when it is done.');
     finish(true);
     await settle();
     expect(slow.preview).toBeUndefined();
     expect(shown.at(-1)).toBeUndefined();
     expect(editor.dragging).toBe(false);
+    // Made: nothing waits, so there is nothing to explain.
+    expect(slow.status).toBeUndefined();
+    expect(slow.explainWait()).toBe(false);
   });
 
   it('tells the person when a key edit could not be made at all', async () => {

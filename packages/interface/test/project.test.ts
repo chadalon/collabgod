@@ -936,6 +936,188 @@ describe('adding audio (#32)', () => {
   });
 });
 
+/** A promise and the function that settles it, for an answer the test gives later. */
+function later<T>(): { promise: Promise<T>; answer: (value: T) => void } {
+  let answer: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((resolve) => (answer = resolve));
+  return { promise, answer };
+}
+
+/** Lets every promise that can settle now settle. */
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('nothing in the queue waits for the person (#197)', () => {
+  it('makes edits, undo and redo while a save dialog is open, and saves them when it is answered', async () => {
+    for (const which of ['save', 'saveAs', 'saveAsNewProject'] as const) {
+      const { app, project } = setup();
+      await project.start();
+      await project.edit({ type: 'tempo.set', tempo: 99 });
+      const dialog = later<string | null>();
+      app.chooseFile = () => dialog.promise;
+      const saving = project[which]();
+      await settle();
+
+      expect(await project.edit({ type: 'tempo.set', tempo: 130 })).toBe(true);
+      expect(await project.undo()).toBe(true);
+      expect(await project.redo()).toBe(true);
+      expect(await project.addTrack('Bass')).toBeDefined();
+      expect(project.busyWith).toBeUndefined();
+      expect(app.writes, which).toEqual([]);
+
+      dialog.answer('/songs/Song.collabgod');
+      expect(await saving, which).toBe(true);
+      const saved = loadProject(app.files.get('/songs/Song.collabgod') ?? '');
+      if (!saved.ok) throw new Error(`${which}: the save did not load`);
+      expect(saved.project.session.timeline.tempo, which).toBe(130);
+      expect(
+        saved.project.session.tracks.map((t) => t.name),
+        which,
+      ).toEqual(['Bass']);
+      expect(project.unsaved, which).toBe(false);
+    }
+  });
+
+  it('makes edits while the unsaved-changes question is open, and asks again if Do not save would lose them', async () => {
+    for (const doing of ['new', 'open', 'close'] as const) {
+      const { app, person, project } = setup();
+      await project.start();
+      await project.edit({ type: 'tempo.set', tempo: 99 });
+      app.files.set('/in/Theirs.collabgod', othersFile());
+      app.pick = ['/in/Theirs.collabgod'];
+      const answers = [later<UnsavedAnswer>(), later<UnsavedAnswer>()];
+      person.unsavedChanges = (name, asked) => {
+        person.asked.push(`${asked} ${name}`);
+        return answers[person.asked.length - 1]?.promise ?? Promise.resolve('cancel');
+      };
+      const replacing =
+        doing === 'new' ? project.newProject() : doing === 'open' ? project.open() : project.confirmClose();
+      await settle();
+      expect(person.asked, doing).toEqual([`${doing} Untitled`]);
+
+      // An edit made while the question is open is made at once.
+      expect(await project.edit({ type: 'tempo.set', tempo: 130 })).toBe(true);
+      expect(project.view.timeline.tempo).toBe(130);
+
+      // Do not save was about the changes when it was asked: the one since is asked about again.
+      answers[0]?.answer('discard');
+      await settle();
+      expect(person.asked, doing).toEqual([`${doing} Untitled`, `${doing} Untitled`]);
+      expect(project.view.timeline.tempo).toBe(130);
+
+      // Asked again, with nothing edited meanwhile, Do not save goes ahead.
+      answers[1]?.answer('discard');
+      expect(await replacing, doing).toBe(true);
+      if (doing === 'new') expect(project.view.timeline.tempo).not.toBe(130);
+      if (doing === 'open') expect(project.view.projectId).toBe('p-theirs');
+    }
+  });
+
+  it('asks again before Open replaces the project, if it was edited while the open dialog was open', async () => {
+    const { app, person, project } = setup();
+    await project.start();
+    await project.edit({ type: 'tempo.set', tempo: 99 });
+    app.files.set('/in/Theirs.collabgod', othersFile());
+    // Save first, as the person says: a new project, so the save dialog asks where.
+    person.unsaved = ['save', 'cancel'];
+    const dialog = later<string | null>();
+    // The first dialog is the save's, the second the open's.
+    let dialogs = 0;
+    app.chooseFile = () => (++dialogs === 1 ? Promise.resolve('/songs/Kept.collabgod') : dialog.promise);
+    const opening = project.open();
+    await settle();
+    expect(app.files.has('/songs/Kept.collabgod')).toBe(true);
+    expect(project.unsaved).toBe(false);
+
+    // The open dialog is open: an edit is made, and is not saved yet.
+    expect(await project.edit({ type: 'tempo.set', tempo: 130 })).toBe(true);
+    dialog.answer('/in/Theirs.collabgod');
+
+    // So the question comes again, and Cancel keeps the project, edit and all.
+    expect(await opening).toBe(false);
+    expect(person.asked).toEqual(['open Untitled', 'open Kept']);
+    expect(project.view.timeline.tempo).toBe(130);
+    expect(project.state.path).toBe('/songs/Kept.collabgod');
+  });
+
+  it('makes edits while a file that would not open is explained, and a failed save too', async () => {
+    const { app, person, project } = setup();
+    await project.start();
+    const explained = later<boolean>();
+    person.cannotOpen = (message, offerBackup) => {
+      person.cannot.push({ message, offerBackup });
+      return explained.promise;
+    };
+    const opening = project.openPath('/nowhere.collabgod');
+    await settle();
+    expect(person.cannot).toHaveLength(1);
+    expect(await project.edit({ type: 'tempo.set', tempo: 130 })).toBe(true);
+    explained.answer(false);
+    expect(await opening).toBe(false);
+
+    const told = later<undefined>();
+    person.tell = (message) => {
+      person.told.push(message);
+      return told.promise;
+    };
+    app.failWrites = true;
+    app.pick = ['/songs/X.collabgod'];
+    const saving = project.save();
+    await settle();
+    expect(person.told).toEqual(['"X" could not be saved. /songs/X.collabgod is read-only']);
+    expect(await project.edit({ type: 'tempo.set', tempo: 131 })).toBe(true);
+    told.answer(undefined);
+    expect(await saving).toBe(false);
+    expect(project.unsaved).toBe(true);
+  });
+
+  it("asks one thing at a time: a second command waits for the first one's dialog", async () => {
+    const { app, project } = setup();
+    await project.start();
+    const dialogs: ReturnType<typeof later<string | null>>[] = [];
+    app.chooseFile = () => {
+      const dialog = later<string | null>();
+      dialogs.push(dialog);
+      return dialog.promise;
+    };
+    const first = project.saveAs();
+    const second = project.saveAs();
+    await settle();
+    expect(dialogs).toHaveLength(1);
+    dialogs[0]?.answer(null);
+    expect(await first).toBe(false);
+    await settle();
+    expect(dialogs).toHaveLength(2);
+    dialogs[1]?.answer(null);
+    expect(await second).toBe(false);
+  });
+
+  it('says what an edit waits for while a save is written, and makes it once the save is done', async () => {
+    const { app, project } = setup();
+    await project.start();
+    const written = later<undefined>();
+    const write = app.write.bind(app);
+    app.write = async (...args) => {
+      await written.promise;
+      return write(...args);
+    };
+    app.pick = ['/songs/Song.collabgod'];
+    const saving = project.save();
+    await settle();
+    expect(project.busyWith).toBe('Saving "Song"');
+    let made = false;
+    const editing = project.edit({ type: 'tempo.set', tempo: 130 }).then((ok) => (made = ok));
+    await settle();
+    expect(made).toBe(false);
+    written.answer(undefined);
+    expect(await saving).toBe(true);
+    await editing;
+    expect(made).toBe(true);
+    expect(project.busyWith).toBeUndefined();
+    // Saved before the edit was made.
+    expect(project.unsaved).toBe(true);
+  });
+});
+
 describe('helpers', () => {
   it('names a project after its file', () => {
     expect(projectName('/a/b/Song.collabgod')).toBe('Song');

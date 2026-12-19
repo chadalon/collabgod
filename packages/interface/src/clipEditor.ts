@@ -67,6 +67,11 @@ export interface ClipEditorHost {
   readonly submit: (change: Change) => Promise<boolean>;
   /** Shows a preview in place of the session, or the session again with undefined. */
   readonly showPreview: (view: SessionView | undefined) => void;
+  /**
+   * What the project is busy with, such as `Saving "Song"`, when an edit made now would wait for
+   * it (#197). Undefined when it would be made at once.
+   */
+  readonly waitingFor?: () => string | undefined;
   /** Something to tell the person, briefly. */
   readonly notice: (text: string) => void;
   /** Selection or what is drawn over the clips changed. */
@@ -138,9 +143,15 @@ export class ClipEditor {
     return this.selectedId === undefined ? undefined : this.host.view.clips.get(this.selectedId);
   }
 
-  /** What a drag under way is doing, for the status line. */
+  /**
+   * What a drag under way is doing, for the status line; or, while the last drag's edit waits
+   * for the project to finish something, what it waits for (#197).
+   */
   get status(): string | undefined {
-    return this.statusText;
+    if (this.drag !== undefined) return this.statusText;
+    if (this.committing === undefined) return undefined;
+    const behind = this.host.waitingFor?.();
+    return behind === undefined ? undefined : waitingText(behind);
   }
 
   /** Whether a drag is under way: the timeline must not pan or move the playhead meanwhile. */
@@ -186,7 +197,10 @@ export class ClipEditor {
     const hit = busy ? undefined : hitClip(view, camera, x, y, this.selectedId);
     const curve = hit?.part === 'fadeInCurve' || hit?.part === 'fadeOutCurve' ? `${hit.clipId} ${hit.part}` : undefined;
     this.pressedCurves = [this.pressedCurves[1], curve];
-    if (busy) return true;
+    if (busy) {
+      this.explainWait();
+      return true;
+    }
     if (hit === undefined) {
       this.select(undefined);
       return false;
@@ -309,6 +323,20 @@ export class ClipEditor {
     if (clip === undefined) return false;
     const change = straightenFade(clip, hit.part === 'fadeInCurve' ? 'fadeIn' : 'fadeOut');
     if (change !== undefined) void this.submit(change);
+    return true;
+  }
+
+  /**
+   * Tells the person why a press or a key did nothing, if it was because the last drag's edit is
+   * still being made: the arrangement never ignores them without saying why (#197). True if it
+   * told them. During a drag it says nothing: the person is still holding the button.
+   */
+  explainWait(): boolean {
+    if (this.drag !== undefined || this.committing === undefined) return false;
+    const behind = this.host.waitingFor?.();
+    this.host.notice(
+      behind === undefined ? 'Your last edit is still being made: try again in a moment.' : waitingText(behind),
+    );
     return true;
   }
 
@@ -480,6 +508,11 @@ export class ClipEditor {
       return false;
     });
   }
+}
+
+/** What the status line and a notice say while the last drag's edit waits for `behind`. */
+export function waitingText(behind: string): string {
+  return `${behind}: your last edit is made when it is done.`;
 }
 
 function outline(box: ClipBox): Mark[] {
