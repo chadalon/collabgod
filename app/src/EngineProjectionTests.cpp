@@ -1160,13 +1160,99 @@ namespace collabgod
         }
 
         /**
-            A clip whose end changes while it plays stops exactly at its new end, or plays on past
-            its old one. Tracktion keeps the clip's reader when only its end changes, and the
-            clip's node, not the reader, clears what comes after the end
-            (cmake/TracktionPatches.cmake, patch 3); before, the reader cleared it and a new one
-            was made. The clip is a ramp whose sign flips every 64 frames: its level says roughly
-            where in the file it stopped, whatever the gain, and the last flip before says exactly.
+            A resampled clip read afresh starts at its level at once. The sinc reader
+            (libsamplerate) empties its filter on a jump, so its first frames came in from silence;
+            cmake/TracktionPatches.cmake, patch 1, reads the frames before the jump through it
+            first. An edit that only changes a clip's end no longer makes the reader start afresh
+            (patch 3 keeps it), which is all testResampledClips' edits do; one that adds a clip, moves
+            its start or offset or changes its file still does, and so does a seek, which is what
+            this measures: a clip of a steady level is sought to another place in it while it plays. The
+            level is the same everywhere, so whatever strays is the reader starting. At the
+            device's rate as well, where nothing is resampled.
         */
+        void testResampledSeeks (Results& r)
+        {
+            say ("A resampled clip of a steady level stays steady through a seek");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            const auto steady =
+                fileJson (writeWav (temp.folder.getChildFile ("steady.wav"), 4.0, [] (int) { return 0.25f; }));
+            const auto hash = juce::String::repeatedString ("e", 64);
+            constexpr int buffer = 512; // the device's block here, not `block`
+            constexpr double from = 0.5;
+            constexpr double to = 2.0;
+            const auto toRate = [&] (double rate)
+            {
+                const auto st = f.host->status();
+                f.host->choose ({ st.type, st.device, rate, buffer, 0 });
+                return pumpUntil (
+                    [&] { return f.host->isSettled() && std::abs (f.host->status().sampleRate - rate) < 0.5; }, 8000);
+            };
+
+            struct Heard
+            {
+                float stray = -1.0f; // the furthest the level strays, as a part of the level
+                double position = 0.0; // where the playhead is at the end, in seconds
+            };
+
+            /** A seek while the clip plays, or nothing if the transport stopped (#101). */
+            const auto seekWhilePlaying = [&]() -> std::optional<Heard>
+            {
+                f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}},
+                    {"type":"trackAdd","args":{"id":"t1","after":""}},
+                    {"type":"clipAdd","args":{"id":"c","trackId":"t1","start":0,"length":3,"offset":0,"gainDb":0,"fadeIn":0,"fadeOut":0,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
+                                   + hash + R"(","file":)" + steady + R"(}}])"));
+                f.projection->finishFades();
+                // Once through where the seek lands first: a read that misses the file cache plays
+                // silence rather than wait (engine-projection finding 4), which would be the level
+                // straying by all of itself.
+                if (f.start (to))
+                    f.play (50);
+                f.stop();
+                if (! f.start (from))
+                    return {};
+                f.play (50); // and past the first reads here, as in testResampledClips
+                auto* d = f.device();
+                auto& transport = f.host->getEdit().getTransport();
+                d->startRecording (40 * buffer);
+                f.render (8);
+                transport.setPosition (te::TimePosition::fromSeconds (to));
+                f.play (32);
+                const auto heard = d->getRecording();
+                const auto position = playhead (f);
+                const auto stopped = f.stoppedSinceStart || ! transport.isPlaying();
+                f.stop();
+                if (stopped)
+                    return {};
+                // Against the level it settles at: the projection leaves headroom below the file's.
+                const auto settled = heard.getSample (0, heard.getNumSamples() - 1);
+                float most = 0.0f;
+                for (int i = 0; i < heard.getNumSamples(); ++i)
+                    most = std::max (most, std::abs (heard.getSample (0, i) - settled));
+                return Heard { settled > 0.0f ? most / settled : 1.0f, position };
+            };
+
+            for (const double rate : { 48000.0, 44100.0 })
+            {
+                const auto name =
+                    rate == sampleRate ? juce::String ("at the device's rate") : juce::String ("resampled");
+                r.expect (toRate (rate), "the device runs at " + juce::String (rate) + " Hz");
+                // Unprimed, the sinc reader strays by 0.3 % of the level; primed, by 0.0003 %.
+                if (const auto heard = seekWhilePlaying())
+                {
+                    // Without the jump it would be near 1.5 s by now, and nothing would have been
+                    // measured: a steady level stays steady where nothing seeks.
+                    r.expect (heard->position > to && heard->position < to + 0.6,
+                              name + ", the seek was made while it played: the playhead is at "
+                                  + juce::String (heard->position, 3) + " s");
+                    r.expect (heard->stray < 5.0e-4f,
+                              name + ", the level strays by " + juce::String (heard->stray * 100.0f, 5) + " % of it");
+                }
+            }
+        }
+
         /** A resampled clip starts with its first frame wherever in a block it begins (#187).
             Tracktion reads a clip that starts partway through a block from before its file's
             start; the first version of the resampler patch moved that read to the file's start,
@@ -1258,6 +1344,14 @@ namespace collabgod
                           + ", peaks at " + juce::String (quietest, 2) + " against " + juce::String (loudest, 2));
         }
 
+        /**
+            A clip whose end changes while it plays stops exactly at its new end, or plays on past
+            its old one. Tracktion keeps the clip's reader when only its end changes, and the
+            clip's node, not the reader, clears what comes after the end
+            (cmake/TracktionPatches.cmake, patch 3); before, the reader cleared it and a new one
+            was made. The clip is a ramp whose sign flips every 64 frames: its level says roughly
+            where in the file it stopped, whatever the gain, and the last flip before says exactly.
+        */
         void testEndChangesWhilePlaying (Results& r)
         {
             say ("A clip whose end changes while it plays stops at its new end, to the sample");
@@ -2777,6 +2871,7 @@ namespace collabgod
         testEditsJustAhead (r);
         testEditsEndingSoon (r);
         testResampledClips (r);
+        testResampledSeeks (r);
         testResampledClipStarts (r);
         testEndChangesWhilePlaying (r);
         testEditsInLongFades (r);
