@@ -757,11 +757,19 @@ export class Shell {
 
   private key(e: KeyboardEvent): void {
     if (this.modifierKey(e)) return;
+    const commandKey = (e.ctrlKey || e.metaKey) && !e.altKey;
+    const project = commandKey ? projectKey(e.key.toLowerCase(), e.shiftKey) : undefined;
+    // A key pressed in the page's own question, such as the one about unsaved changes, is the
+    // question's (#197). The question is modal, so nothing behind it answers a key: no project
+    // command, clip edit, undo or transport key, then or once it is answered. The shortcuts the
+    // shell owns are still taken from the web view, which would otherwise act on them itself.
+    if (inOpenDialog(e.target)) {
+      if (project !== undefined || (commandKey && clipKeyOf(e) !== undefined)) e.preventDefault();
+      return;
+    }
     // Keys without a modifier belong to a control that has focus, such as a device list
     // the person is typing into.
     const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target);
-    const commandKey = (e.ctrlKey || e.metaKey) && !e.altKey;
-    const project = commandKey ? projectKey(e.key.toLowerCase(), e.shiftKey) : undefined;
     const history = project === 'undo' || project === 'redo';
     if (history && this.editor.busy) {
       // An undo or redo during a drag would change what the drag is changing.
@@ -890,6 +898,14 @@ export function keepsSpace(element: {
   if (element.isContentEditable || element.tagName === 'TEXTAREA') return true;
   if (element.tagName !== 'INPUT') return false;
   return ['text', 'search', 'email', 'url', 'password', 'tel', ''].includes((element.type ?? 'text').toLowerCase());
+}
+
+/** Whether a key goes to an open dialog, such as the page's own questions (`prompts.ts`). */
+export function inOpenDialog(target: EventTarget | null): boolean {
+  const element = target as { closest?: (selector: string) => unknown } | null;
+  if (typeof element?.closest !== 'function') return false;
+  const dialog = element.closest('dialog[open]');
+  return dialog !== null && dialog !== undefined;
 }
 
 /** Whether a key goes to a control that takes text or choices: a field, a list, or editable text. */

@@ -162,7 +162,7 @@ The examples in `app/test/projection` are shared with the app. `07-random-edits.
 
 `test/shell-keys.test.ts` presses each of these keys, with Ctrl and with Cmd, through the shell's own key handler, and keys beside them that must do nothing (#202).
 
-New, Open and closing the window ask first when there are unsaved changes: save, do not save, or cancel. The app sends `closeRequested` when the window is closed with unsaved changes, and quits only when the page calls `quit`.
+New, Open and closing the window ask first when there are unsaved changes: save, do not save, or cancel. The app sends `closeRequested` when the window is closed with unsaved changes, and quits only when the page calls `quit`. A key pressed in the page's own question (a modal `<dialog>`) is the question's: no project command, clip edit, undo, redo or transport key runs behind it, then or once the question is answered (#197).
 
 **Membership** ([ADR-0022](../../docs/adr/0022-project-file-opens-for-anyone.md)). On open the controller asks the app which of the project's members this install is (`findMembership`). A file whose members do not include it opens like any other and is not marked as changed by looking. Its first edit, and the first edit or save of a new project, first makes this install a member: a new member id and secret from the app (`newMember`), then `member.add` with the secret's verifier, a name from the system's user name and a colour no other member has. Joining is never an undo step.
 
