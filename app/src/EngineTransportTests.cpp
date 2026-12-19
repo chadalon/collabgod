@@ -1110,6 +1110,42 @@ namespace collabgod
                           + juce::String (timerSaw, 3));
             f.play (10);
 
+            // The same, with a seek, a stop and play just before, and no poll at all while it plays
+            // (#223): the step above failed now and then, on a runner busy enough that no poll ran
+            // between its play and Tracktion's stop. The seek was then still taken as on its way to
+            // the audio, long after the audio had played it, and the position Tracktion posts when
+            // play comes back was taken for it: play was reported at the old seek, 9.000.
+            struct AfterSeek
+            {
+                double heard, resumed;
+                bool playedAgain;
+            };
+            const auto [heardAfterSeek, resumedAfterSeek, playedAgainAfterSeek] = f.unstopped (
+                [&]
+                {
+                    f.transport->seek (9.0);
+                    f.transport->stop();
+                    f.transport->play(); // settled: it plays at once, with no message loop run
+                    if (auto* d = f.device())
+                    {
+                        std::thread audio ([d] { d->render (50); });
+                        audio.join();
+                    }
+                    const auto at = f.transport->state().position;
+                    f.host->getEdit().getTransport().stop (false, false);
+                    const auto again = pumpUntil ([&] { return f.transport->state().playing; }, 3000);
+                    return AfterSeek { at, f.transport->state().position, again };
+                },
+                1);
+            r.expect (playedAgainAfterSeek, "stopped by Tracktion just after a seek, a stop and play, it plays again");
+            r.expect (heardAfterSeek > 9.3 && std::abs (resumedAfterSeek - heardAfterSeek) < 0.1,
+                      "from where the audio stopped, not the seek before it: " + juce::String (resumedAfterSeek, 3)
+                          + " against " + juce::String (heardAfterSeek, 3));
+            f.render (2);
+            r.expect (f.transport->state().position > heardAfterSeek - 0.05,
+                      "and it plays on from there: " + juce::String (f.transport->state().position, 3));
+            f.play (10);
+
             // The output changes while playing: play comes back once the new one has settled.
             const auto* const other =
                 f.host->getDeviceManager().getCurrentAudioDevice()->getName() == "Simulated Output 1"

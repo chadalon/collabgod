@@ -427,6 +427,14 @@ namespace collabgod
         if (clip == nullptr)
             refuse ("Tracktion did not make clip " + v.id);
 
+        // The file as it is, never stretched to the tempo or shifted to a key (#227). Tracktion turns
+        // auto tempo on for a file it takes for a loop and auto pitch for one whose key it finds: from
+        // ACID tags, or, for a file with no tempo of its own, from its name ("... G#m 124BPM.wav"), as
+        // loops from sample packs often have. Its time-stretcher allocates on the audio thread and starts again on each
+        // edit's new copy, and even at the file's own tempo it does not play a loop's wrap as the file.
+        clip->setAutoTempo (false);
+        clip->setAutoPitch (false);
+        clip->setTimeStretchMode (te::TimeStretcher::disabled);
         // WaveNodeRealTime, which never waits on the file cache (engine-projection finding 4).
         clip->setUsesProxy (false);
         // Sinc where the file is resampled, Lagrange where it is not (resamplingFor).
