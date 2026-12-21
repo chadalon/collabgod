@@ -290,7 +290,10 @@ export interface GestureContext {
   readonly view: SessionView;
   /** A tick on the grid on screen, or a whole tick when `free`. */
   readonly snap: (tick: number, free: boolean) => number;
-  /** How long the clip's file is in seconds, if known: a right edge stops at the end of the audio. */
+  /**
+   * How long the clip's file is in seconds, if known: a right edge stops at the end of the audio.
+   * Unknown, it stops where the clip ends now (#195).
+   */
   readonly fileSeconds?: number;
 }
 
@@ -358,9 +361,12 @@ export function gestureChange(gesture: Gesture, at: PointerAt, context: GestureC
       return { type: 'clip.trim', clipId: clip.id, from: Math.max(0, fileTimeAt(clip, edge, tempo)) };
     }
     case 'right': {
+      // Not past the end of the audio. Until its length is known, or when its file is not on this
+      // machine, not past where the clip ends now either: what the session knows is in the audio,
+      // and what is past it would play as silence (#195).
       const audioEnd =
         context.fileSeconds === undefined
-          ? Number.POSITIVE_INFINITY
+          ? end
           : clip.start + Math.floor(secondsToTicks(context.fileSeconds - clip.offset, tempo) + 1e-9);
       const edge = clamp(snap(at.tick), clip.start + 1, Math.max(clip.start + 1, audioEnd));
       if (edge === end) return undefined;

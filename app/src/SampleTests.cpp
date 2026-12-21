@@ -64,10 +64,13 @@ namespace collabgod
                                     + entry["audioHash"].toString());
 
                 const auto reading = analyseSample (file, formats);
+                const auto length = readSampleLength (file, formats);
                 if (name.endsWith (".txt"))
                 {
                     results.expect (reading.error.contains ("not audio"),
                                     name + ": refused as not audio, with the reason: " + reading.error);
+                    results.expect (length.error.contains ("not audio"),
+                                    name + ": its length is refused too: " + length.error);
                     continue;
                 }
                 // Hashed as the spike does, but JUCE's reader, and so the engine, finds no audio in it.
@@ -75,8 +78,16 @@ namespace collabgod
                 {
                     results.expect (reading.error.contains ("holds no audio"),
                                     name + ": refused, since it cannot be played: " + reading.error);
+                    results.expect (length.error.contains ("holds no audio"),
+                                    name + ": and has no length: " + length.error);
                     continue;
                 }
+                // Read from the format alone, the length is the one the whole read finds (#195).
+                results.expect (length.error.isEmpty() && length.length.frames == reading.info.frames
+                                    && juce::exactlyEqual (length.length.sampleRate, reading.info.sampleRate),
+                                name + ": readSampleLength gives " + juce::String (length.length.frames) + " frames at "
+                                    + juce::String (length.length.sampleRate)
+                                    + ", as analyseSample does: " + length.error);
                 results.expect (reading.error.isEmpty(), name + ": analysed: " + reading.error);
                 results.expect (reading.info.fileHash == entry["fileHash"].toString()
                                     && reading.info.audioHash == entry["audioHash"].toString(),
@@ -267,6 +278,24 @@ namespace collabgod
             const auto aifcPeaks = call (host, "samplePeaks", "{\"path\":" + quoted (aifc) + ",\"framesPerPeak\":256}");
             results.expect (static_cast<bool> (aifcPeaks["ok"]) && (int) aifcPeaks["result"]["frames"] == 100,
                             "and its peaks");
+
+            const auto length = call (host, "sampleLength", "{\"path\":" + quoted (tone) + "}");
+            results.expect (static_cast<bool> (length["ok"]) && (int) length["result"]["frames"] == 100
+                                && juce::exactlyEqual ((double) length["result"]["sampleRate"], 44100.0),
+                            "sampleLength answers through the bridge: " + juce::JSON::toString (length, true));
+            const auto lengthOfAifc = call (host, "sampleLength", "{\"path\":" + quoted (aifc) + "}");
+            results.expect (static_cast<bool> (lengthOfAifc["ok"]) && (int) lengthOfAifc["result"]["frames"] == 100,
+                            "and for a .aifc file: " + juce::JSON::toString (lengthOfAifc, true));
+            const auto lengthOfRelative = call (host, "sampleLength", R"({"path":"tone-16.wav"})");
+            results.expect (! static_cast<bool> (lengthOfRelative["ok"])
+                                && lengthOfRelative["error"].toString().contains ("full path"),
+                            "sampleLength refuses a path that is not a full one");
+            const auto lengthOfMissing =
+                call (host, "sampleLength",
+                      "{\"path\":" + quoted (examples.getChildFile ("gone.wav").getFullPathName()) + "}");
+            results.expect (! static_cast<bool> (lengthOfMissing["ok"])
+                                && lengthOfMissing["error"].toString().contains ("not there"),
+                            "and a file that is not there: " + lengthOfMissing["error"].toString());
 
             const auto peaks = call (host, "samplePeaks", "{\"path\":" + quoted (tone) + ",\"framesPerPeak\":256}");
             results.expect (static_cast<bool> (peaks["ok"]) && (int) peaks["result"]["frames"] == 100

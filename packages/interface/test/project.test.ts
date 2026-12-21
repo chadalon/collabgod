@@ -105,6 +105,13 @@ class MemoryApp implements ProjectApp {
       ? Promise.reject(new Error(`"${path}" is not audio that CollabGod can play`))
       : Promise.resolve(found);
   }
+  sampleLength(path: string): Promise<{ sampleRate: number; frames: number }> {
+    this.calls.push(`sampleLength ${path}`);
+    const found = this.audio.get(path);
+    return found === undefined
+      ? Promise.reject(new Error(`"${path}" is not audio that CollabGod can play`))
+      : Promise.resolve({ sampleRate: found.sampleRate, frames: found.frames });
+  }
   chooseAudioFiles(): Promise<readonly string[]> {
     this.calls.push('chooseAudioFiles');
     return Promise.resolve(this.audioPicks);
@@ -604,6 +611,38 @@ describe('samples', () => {
     expect(await project.openPath('/in/Theirs.collabgod')).toBe(true);
     expect(project.sampleResolutions.get(hex(1))).toEqual({ kind: 'missing' });
     expect(project.view.clips.size).toBe(1);
+  });
+
+  it("reads how long a sample's file is when nothing here has read it yet, asking once at a time (#195)", async () => {
+    const { app, project, log } = setup();
+    app.files.set('/in/Theirs.collabgod', othersFile());
+    const table = SampleLocations.empty();
+    table.record({ path: '/s/kick.wav', size: 10, modifiedMs: 5, fileHash: hex(1) });
+    app.locations = table.encode();
+    app.stats.set('/s/kick.wav', { exists: true, size: 10, modifiedMs: 5 });
+    expect(await project.openPath('/in/Theirs.collabgod')).toBe(true);
+    const clip = [...project.view.clips.values()][0];
+    if (clip === undefined) throw new Error('no clip');
+    const asked = (): string[] => app.calls.filter((c) => c.startsWith('sampleLength'));
+
+    // Just opened: its waveform has not been read, so its length is not known.
+    expect(project.sampleSeconds(clip.sample)).toBeUndefined();
+    // A file the app cannot read has none, and the log says why.
+    expect(await project.readSampleLength(clip.sample)).toBeUndefined();
+    expect(log.at(-1)).toContain('How long /s/kick.wav is could not be read');
+
+    app.audio.set('/s/kick.wav', audioFile('/s/kick.wav', 1, 3));
+    const both = await Promise.all([project.readSampleLength(clip.sample), project.readSampleLength(clip.sample)]);
+    expect(both).toEqual([3, 3]);
+    expect(project.sampleSeconds(clip.sample)).toBe(3);
+    expect(await project.readSampleLength(clip.sample)).toBe(3);
+    expect(asked()).toEqual(['sampleLength /s/kick.wav', 'sampleLength /s/kick.wav']);
+
+    // A file that is not on this machine is not asked about.
+    app.stats.delete('/s/kick.wav');
+    expect(await project.openPath('/in/Theirs.collabgod')).toBe(true);
+    expect(await project.readSampleLength(clip.sample)).toBeUndefined();
+    expect(asked()).toHaveLength(2);
   });
 
   it('opens with every sample missing when the table is unreadable', async () => {

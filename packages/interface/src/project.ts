@@ -102,6 +102,8 @@ export interface ProjectApp {
   setState(title: string, unsaved: boolean): Promise<void>;
   /** Reads and hashes an audio file. Rejects, with the reason, if it is not audio CollabGod can play. */
   analyseSample(path: string): Promise<AnalysedSample>;
+  /** Reads only an audio file's format, for its length. Rejects, with the reason, as `analyseSample` does. */
+  sampleLength(path: string): Promise<{ readonly sampleRate: number; readonly frames: number }>;
   /** The system dialog for picking audio files; none if the person cancelled. */
   chooseAudioFiles(title: string): Promise<readonly string[]>;
 }
@@ -116,6 +118,11 @@ export interface ProjectPrompts {
   cannotOpen(message: string, offerBackup: boolean): Promise<boolean>;
   /** Something went wrong that the person should know about, such as a failed save. */
   tell(message: string): Promise<void>;
+  /**
+   * Whether a question is on screen now. While one is, the shell runs no key behind it,
+   * wherever the focus is (#197). Prompts that are never on screen leave it out.
+   */
+  readonly open?: boolean;
 }
 
 /** What the controller reports, for the log. */
@@ -241,6 +248,8 @@ export class ProjectController {
   private samples = new Map<string, Resolution>();
   /** How long a file is in seconds, by path, for the files this install has read. */
   private readonly lengths = new Map<string, number>();
+  /** Lengths being read, by path, so that a file is asked about once at a time. */
+  private readonly lengthReads = new Map<string, Promise<number | undefined>>();
 
   /** Called whenever the session or the project's state changes. */
   onChange: () => void = () => undefined;
@@ -309,6 +318,39 @@ export class ProjectController {
   sampleSeconds(sample: SampleRef): number | undefined {
     const path = this.samplePath(sample);
     return path === undefined ? undefined : this.lengths.get(path);
+  }
+
+  /**
+   * How long the file behind a sample is in seconds, asking the app to read its format if this
+   * install has not read it yet (#195): a project just opened knows no lengths until its
+   * waveforms are read, and never for a waveform that failed. Undefined if the file is not on
+   * this machine or cannot be read, which is logged. Never rejects.
+   */
+  readSampleLength(sample: SampleRef): Promise<number | undefined> {
+    const path = this.samplePath(sample);
+    if (path === undefined) return Promise.resolve(undefined);
+    const known = this.lengths.get(path);
+    if (known !== undefined) return Promise.resolve(known);
+    const reading = this.lengthReads.get(path);
+    if (reading !== undefined) return reading;
+    const read = this.app
+      .sampleLength(path)
+      .then(
+        ({ sampleRate, frames }) => {
+          if (sampleRate > 0) this.noteSampleLength(path, frames / sampleRate);
+          return this.lengths.get(path);
+        },
+        (e: unknown) => {
+          this.report(
+            'warning',
+            `How long ${path} is could not be read: ${e instanceof Error ? e.message : String(e)}`,
+          );
+          return undefined;
+        },
+      )
+      .finally(() => this.lengthReads.delete(path));
+    this.lengthReads.set(path, read);
+    return read;
   }
 
   /** Notes how long a file is, as its peaks or analysis say. */
@@ -919,6 +961,7 @@ export function bridgeProjectApp(call: BridgeClient['call']): ProjectApp {
     shareMembership: (from, to) => call('shareMembership', { from, to }),
     setState: (title, unsaved) => call('setProjectState', { title, unsaved }),
     analyseSample: (path) => call('analyseSample', { path }),
+    sampleLength: (path) => call('sampleLength', { path }),
     chooseAudioFiles: async (title) => (await call('chooseAudioFiles', { title })).paths,
   };
 }

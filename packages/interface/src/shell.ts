@@ -119,6 +119,8 @@ export class Shell {
   /** Selecting and editing clips on the timeline (#32). */
   readonly editor: ClipEditor;
   private readonly noticeElement: HTMLElement | undefined;
+  /** The project's questions to the person; while one is open, no key runs behind it. */
+  private readonly prompts: ProjectPrompts;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -169,9 +171,10 @@ export class Shell {
       });
       show();
     }
+    this.prompts = options.prompts ?? declineAll;
     this.project = new ProjectController(
       bridgeProjectApp((name, ...params) => this.client.call(name, ...params)),
-      options.prompts ?? declineAll,
+      this.prompts,
       { report: (level, text) => this.report(level, text) },
     );
     this.project.onChange = () => this.showProject();
@@ -192,6 +195,7 @@ export class Shell {
       snap: (tick, free) => timeline?.snapTick(tick, timeline.snap && !free) ?? Math.round(tick),
       playhead: () => timeline?.playhead ?? 0,
       fileSeconds: (clip) => project.sampleSeconds(clip.sample),
+      readFileSeconds: (clip) => project.readSampleLength(clip.sample),
       newClipId: () => newId('clip'),
       newTrackId: () => newId('track'),
       submit: (change) => project.edit(change),
@@ -756,11 +760,21 @@ export class Shell {
 
   private key(e: KeyboardEvent): void {
     if (this.modifierKey(e)) return;
+    const commandKey = (e.ctrlKey || e.metaKey) && !e.altKey;
+    const project = commandKey ? projectKey(e.key.toLowerCase(), e.shiftKey) : undefined;
+    // While the page's own question is open, such as the one about unsaved changes, a key is
+    // the question's (#197). It is modal, so nothing behind it answers a key: no project
+    // command, clip edit, undo or transport key, then or once it is answered. This goes by
+    // whether a question is open, not only by where the key went: a click on the question's
+    // text leaves the focus on the page. The shortcuts the shell owns are still taken from
+    // the web view, which would otherwise act on them itself.
+    if (this.prompts.open === true || inOpenDialog(e.target)) {
+      if (project !== undefined || (commandKey && clipKeyOf(e) !== undefined)) e.preventDefault();
+      return;
+    }
     // Keys without a modifier belong to a control that has focus, such as a device list
     // the person is typing into.
     const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target);
-    const commandKey = (e.ctrlKey || e.metaKey) && !e.altKey;
-    const project = commandKey ? projectKey(e.key.toLowerCase(), e.shiftKey) : undefined;
     const history = project === 'undo' || project === 'redo';
     if (history && this.editor.busy) {
       // An undo or redo during a drag would change what the drag is changing.
@@ -889,6 +903,14 @@ export function keepsSpace(element: {
   if (element.isContentEditable || element.tagName === 'TEXTAREA') return true;
   if (element.tagName !== 'INPUT') return false;
   return ['text', 'search', 'email', 'url', 'password', 'tel', ''].includes((element.type ?? 'text').toLowerCase());
+}
+
+/** Whether a key goes to an open dialog, such as the page's own questions (`prompts.ts`). */
+export function inOpenDialog(target: EventTarget | null): boolean {
+  const element = target as { closest?: (selector: string) => unknown } | null;
+  if (typeof element?.closest !== 'function') return false;
+  const dialog = element.closest('dialog[open]');
+  return dialog !== null && dialog !== undefined;
 }
 
 /** Whether a key goes to a control that takes text or choices: a field, a list, or editable text. */
