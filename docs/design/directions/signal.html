@@ -10,7 +10,9 @@
 <style>
 /* ==========================================================================
    SIGNAL — tokens. Every value a component or the timeline shader uses lives
-   here. A skin replaces this block (or a [data-theme] block) and nothing else.
+   here. This :root block is the default skin, Ink. A skin is one
+   :root[data-skin="<id>"] block below it that overrides token values and
+   nothing else: no component selector ever names a skin.
    Each colour is defined once, as hex: there are no -rgb twins. HTML layers that
    need a translucent colour use a pseudo-element with an --alpha-* opacity, and
    the shader receives the hex as a vec3 uniform or per-instance attribute.
@@ -89,7 +91,10 @@
   --color-danger: var(--signal-red);
   --color-ok: var(--signal-green);
   --color-missing: var(--fog-3);
-  --color-shade: var(--ink-0);            /* fade shading, keylines around handles, tags and pointers */
+  --color-shade: var(--ink-0);            /* fade shading and the dialog scrim */
+  --color-scheme: dark;                   /* native controls (the checkbox) follow the room */
+  --color-keyline: var(--ink-0);          /* the ink casing around tags, handles, pointers, flags and presence rings */
+  --color-avatar-bg: var(--color-surface-2); /* under an avatar's tint; a light skin puts avatars on the lane colour */
   --color-wave-lift: var(--fog-1);        /* the waveform core is lifted toward this; a light theme lifts toward ink */
   --color-meter-low: var(--fog-3);
   --color-meter-mid: var(--fog-1);
@@ -113,7 +118,12 @@
   --color-presence-2: var(--neon-pink);
   --color-presence-3: var(--neon-mint);
   --color-presence-4: var(--neon-orange);
-  --color-on-presence: var(--ink-1);      /* fallback only; each member gets ink or light, whichever is >= 4.5:1 */
+  /* Text on a member's colour: the app picks whichever of these two reads better on it and passes it in
+     per member as --on-presence. They do not flip with the room: they depend on the member's colour. */
+  --color-on-presence-dark: var(--ink-1);
+  --color-on-presence-light: var(--fog-1);
+  --color-on-presence: var(--color-on-presence-dark); /* fallback only, before the app has computed one */
+  --check-presence-lanes: 8;              /* documentation floor: presence against lanes, checked below; not drawn */
 
   /* ---- Alphas: HTML layer opacities and timeline shader uniforms ---- */
   --alpha-clip-body: 0.18;
@@ -127,12 +137,25 @@
   --alpha-loop-band: 0.22;
   --alpha-loop-lane: 0.07;
   --alpha-loop-line: 0.45;
+  --alpha-loop-band-off: 0.11;            /* the loop range while looping is off */
+  --alpha-loop-lane-off: 0.03;
+  --alpha-hover-lift: 0.45;               /* a hovered clip's edge mixes toward text by this much */
+  --alpha-clip-pending: 0.06;             /* body of a clip past its arrival front (peaks not here yet) */
+  --alpha-shimmer: 0.2;                   /* the light that sweeps the not-yet-arrived part of a clip */
+  --alpha-hit-band: 0.12;                 /* documentation overlays only: hit areas, never drawn in the app */
+  --alpha-hit-line: 0.55;
   --alpha-fade-shade: 0.55;
   --alpha-fade-curve: 0.8;
   --alpha-gain-line: 0.6;
   --alpha-glow: 0.55;                     /* event glow peak: drag, arrival flash, playhead at full level */
   --alpha-halo: 0.32;                     /* the steady halo every presence mark carries at rest */
+  --alpha-halo-line: 0.2;                 /* the halo beside another member's 1 px playhead */
+  --alpha-presence-band: 0;               /* a flat tinted band outside a presence ring: the halo's stand-in where glows cannot read */
   --alpha-playhead-glow: 0.22;
+  --alpha-ripple: 0.22;                   /* the join sweep's peak, in the new member's colour */
+  --alpha-playhead-arc-1: 0.9;            /* playhead top A only: the inner and outer level arcs */
+  --alpha-playhead-arc-2: 0.5;
+  --playhead-level-still: 0.3;            /* the fixed glow level under reduced motion */
   --alpha-other-playhead: 0.9;
   --alpha-lane-selected: 0.03;
   --alpha-now-band: 0.5;
@@ -219,7 +242,8 @@
   --size-keyline: 1px;
   --size-line: 1px;                       /* hairline borders and dividers */
   --size-line-bold: 1.5px;
-  --size-ring: 2px;                       /* avatar rings, presence edges, peak marks */
+  --size-ring: 2px;                       /* peak marks, hot handles, the arrival flash */
+  --size-presence-edge: 2px;              /* avatar rings and the presence edge on a track header (HTML) */
   --size-toggle-bar: 2px;
   /* ---- Sizes: timeline (shader uniforms) ---- */
   --size-clip-strip: 16px;
@@ -232,16 +256,49 @@
   --size-hit-trim-in: 8px;                /* trim target inside the clip edge */
   --size-hit-trim-out: 4px;               /* ...and outside it */
   --size-hit-curve: 8px;                  /* band around the fade curve that grabs a bend */
+  --size-clip-pad: 6px;                   /* text and glyphs inside a clip, from its edge */
+  --size-wave-pad: 3px;                   /* waveform from the clip's bottom edge (and its top when there is no strip) */
+  --size-tag-pad: 5px;                    /* name tag padding either side of the text */
+  --size-progress: 2px;                   /* the arrival bar along a clip's bottom, in the sender's colour */
+  --size-shimmer: 22px;                   /* half-width of the light sweeping a clip's not-yet-arrived part */
+  --size-now-band: 10px;                  /* width of the waveform lift behind the playhead */
+  --size-presence-ring: 1.5px;            /* someone else's ring around a clip (canvas), outside an ink keyline */
+  --size-presence-band: 4px;              /* the tinted band outside it, where --alpha-presence-band is not 0 */
+  --size-other-playhead: 1px;
   --size-playhead: 2px;
-  --size-playhead-cap: 9px;
+  --size-playhead-cap: 9px;               /* top A: circle cap */
+  --size-playhead-arc-1: 8.5px;           /* top A: level arcs, radii and half-angle */
+  --size-playhead-arc-2: 13px;
+  --angle-playhead-arc: 34deg;
+  --size-playhead-tab: 9px;               /* top B: flat tab flush with the ruler's bottom edge, width and height */
+  --size-playhead-tab-h: 10px;
+  --size-playhead-mark: 4px;              /* top C: the bar the line widens to on the ruler's loop band */
+  --size-playhead-wedge: 11px;            /* top D: inverted wedge at the ruler's top, width and height */
+  --size-playhead-wedge-h: 7px;
+  --size-playhead-glow-min: 7px;          /* the level glow's radius at silence and at full level */
+  --size-playhead-glow-max: 22px;
   --size-flag: 14px;
   --size-tag: 16px;
   --size-pointer: 16px;
   --size-glow: 12px;
   --size-halo: 5px;
+  --size-ripple: 160px;                   /* width of the join sweep */
   --size-stripe: 7px;
   --size-dash: 4px;
   --size-dash-gap: 3px;
+  --size-loop-band: 8px;                  /* ruler: loop band height, its end bars and their caps */
+  --size-loop-end: 2px;
+  --size-loop-cap: 6px;
+  --size-tick: 4px;                       /* ruler: beat tick height */
+  /* ---- Sizes: level of detail. A clip smaller than these drops the part; they move with the track and type sizes ---- */
+  --size-lod-strip-w: 10px;               /* name strip needs at least this width... */
+  --size-lod-strip-h: 40px;               /* ...and this height */
+  --size-lod-name: 28px;                  /* clip name */
+  --size-lod-trim: 24px;                  /* trim bars and fade handles on a selected clip */
+  --size-lod-tag: 60px;                   /* someone's name tag in the strip, the missing label, the gain line */
+  --size-lod-gain: 64px;                  /* gain handle, hover hints, name kept left of the gain handle */
+  --size-lod-percent: 70px;               /* arrival percent */
+  --size-lod-hint: 40px;                  /* empty space under the lanes needed for the drop hint */
 
   /* ---- Motion ---- */
   --motion-instant: 70ms;
@@ -250,30 +307,146 @@
   --motion-slow: 480ms;
   --motion-ripple: 1100ms;
   --motion-pulse: 1600ms;
+  --motion-shimmer: 1800ms;               /* one sweep of the arrival shimmer; 0 stops it */
+  --motion-flash: 600ms;                  /* the arrival flash's fade; 0 under reduced motion */
+  --motion-toast: 4000ms;                 /* how long a toast stays (data: not shortened by reduced motion) */
+  --motion-peak-hold: 1000ms;             /* meters hold their peak this long (data) */
+  --motion-transfer-demo: 4200ms;         /* the sample-arrives demo's made-up transfer, start to end (data) */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-snap: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-linear: linear;
 }
+
+/* ==========================================================================
+   Skins. Each is one block of token values; switch with data-skin on <html>
+   (the switcher at the top, or #skin-<id> in the URL). Ink is the block above.
+   ========================================================================== */
+
+/* Velvet: an aubergine listening room. Every surface, line and text grey is tinted plum
+   (OKLCH hue 325, chroma 0.04-0.08: lanes sit about CIEDE2000 12 from Ink's), with rounder
+   corners and wider, deeper halos. The people's colours and the track hues are Ink's values;
+   the clip strip is a little denser (--alpha-clip-strip 0.5), because a tinted ground pulls
+   the track colours toward each other and the colour-vision floors need the extra hue. */
+:root[data-skin='velvet'] {
+  --ink-0: #0e0210;
+  --ink-1: #18041a;
+  --ink-2: #240a26;
+  --ink-3: #2e1130;
+  --ink-4: #391a3b;
+  --ink-5: #48244a;
+  --ink-lane-odd: #1e061f;
+  --line-1: #2c162d;
+  --line-2: #402541;
+  --line-3: #a986aa;
+  --fog-1: #f9f2f9;
+  --fog-2: #d5c1d6;
+  --fog-3: #b69cb7;
+  --fog-4: #735974;
+  --signal-yellow: #ffcf66;
+  --signal-red: #ff6874;
+  --signal-green: #5ee0a8;
+  --color-loop: #eedcea;
+  --alpha-halo: 0.4;
+  --alpha-playhead-glow: 0.26;
+  --alpha-ripple: 0.26;
+  --alpha-clip-strip: 0.5;
+  --size-halo: 7px;
+  --size-glow: 16px;
+  --size-playhead-glow-max: 28px;
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+  --radius-clip: 6px;
+}
+
+/* Daylight: a light room. Light cannot glow on paper, so every halo and the level glow
+   are off, and presence is carried by thicker rings, a flat tinted band, solid tags with
+   an ink casing and darker, deeper member colours. Track hues, member colours, selection
+   and danger were searched together for paper, scored as the notes' table scores them: every
+   colour-vision floor in the notes' table, danger included, is met. */
+:root[data-skin='daylight'] {
+  --ink-0: #e3e6eb;
+  --ink-1: #f8f9fb;
+  --ink-2: #eff1f4;
+  --ink-3: #e7eaef;
+  --ink-4: #dde1e7;
+  --ink-5: #d1d6de;
+  --ink-lane-odd: #f1f3f6;
+  --line-1: #e4e7ec;
+  --line-2: #cfd4dc;
+  --line-3: #6b7486;
+  --fog-1: #14171d;
+  --fog-2: #3d4452;
+  --fog-3: #535b6b;
+  --fog-4: #9aa1ad;
+  --signal-yellow: #ac7515;
+  --signal-red: #a71b25;
+  --signal-green: #16865a;
+  --hue-sky: #0a68f7;
+  --hue-ochre: #603700;
+  --hue-orchid: #52148f;
+  --hue-leaf: #6f8948;
+  --hue-raspberry: #81003f;
+  --hue-teal: #217e7c;
+  --hue-terracotta: #6b332e;
+  --hue-cobalt: #1b09e7;
+  --neon-cyan: #006c91;
+  --neon-pink: #b51b92;
+  --neon-mint: #007252;
+  --neon-orange: #a54b01;
+  --color-loop: #4d5566;
+  --color-scheme: light;
+  --color-shade: #14171d;
+  --color-keyline: #14171d;
+  --color-avatar-bg: var(--color-surface-0);
+  --color-on-presence-dark: #0b0d12;
+  --color-on-presence-light: #ffffff;
+  --check-presence-lanes: 4.5;
+  --alpha-clip-body: 0.12;
+  --alpha-clip-strip: 0.3;
+  --color-on-selection: #14171d;
+  --alpha-wave-lift: 0.25;
+  --alpha-loop-band: 0.16;
+  --alpha-loop-lane: 0.05;
+  --alpha-fade-shade: 0.12;
+  --alpha-scrim: 0.4;
+  --alpha-now-band: 0.35;
+  --alpha-drag: 0.06;
+  --alpha-avatar-tint: 0.1;
+  --alpha-shimmer: 0.12;
+  --alpha-glow: 0;
+  --alpha-halo: 0;
+  --alpha-halo-line: 0;
+  --alpha-playhead-glow: 0;
+  --alpha-presence-band: 0.2;
+  --alpha-ripple: 0.2;
+  --alpha-dim: 0.7;
+  --size-halo: 0px;
+  --size-presence-ring: 2.5px;
+  --size-presence-edge: 3px;
+  --size-clip-inset: 4px;
+}
+
 /* Reduced motion: durations go to 0, so state changes still happen, instantly.
    Data keeps moving (playhead, clock, meters); decoration stops (glow modulation,
    ripples, rings, snap easing, arrival flash, pulsing pip). */
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion='full']) {
     --motion-instant: 0ms; --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms;
-    --motion-ripple: 0ms; --motion-pulse: 0ms;
+    --motion-ripple: 0ms; --motion-pulse: 0ms; --motion-shimmer: 0ms; --motion-flash: 0ms;
   }
 }
 :root[data-motion='reduce'] {
   --motion-instant: 0ms; --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms;
-  --motion-ripple: 0ms; --motion-pulse: 0ms;
+  --motion-ripple: 0ms; --motion-pulse: 0ms; --motion-shimmer: 0ms; --motion-flash: 0ms;
 }
 
 /* ==========================================================================
    Page (the exploration document itself)
    ========================================================================== */
 * { box-sizing: border-box; }
-html { background: var(--color-bg); }
+html { background: var(--color-bg); color-scheme: var(--color-scheme); }
 body {
   margin: 0;
   background: var(--color-bg);
@@ -282,20 +455,26 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 .page { width: 1376px; margin: 0 auto; padding: 0 var(--space-7) var(--space-8); }
+.doc-head { position: sticky; top: 0; z-index: 20; background: var(--color-bg); border-bottom: var(--size-line) solid var(--color-line-faint); }
 .doc-nav {
-  position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; gap: var(--space-5);
   height: var(--size-transport); padding: 0 var(--space-7);
-  background: var(--color-bg);
-  border-bottom: 1px solid var(--color-line-faint);
   font-size: var(--text-sm); color: var(--color-text-2);
 }
+.skin-caption { display: flex; justify-content: flex-end; gap: var(--space-2); padding: 0 var(--space-7) var(--space-2); font-size: var(--text-xs); color: var(--color-text-2); }
+.skin-caption b { color: var(--color-text); font-weight: var(--weight-bold); }
+/* A segmented group of pressed-state buttons: the skin switcher and the playhead-top switcher */
+.seg { display: inline-flex; align-items: center; gap: var(--space-1); }
+.seg-label { font: var(--weight-bold) var(--text-2xs)/1 var(--font-ui); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-text-3); margin-right: var(--space-1); }
+.seg .btn { color: var(--color-text-2); background: transparent; }
+.hero-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); }
 .doc-nav a { color: var(--color-text-2); text-decoration: none; border-radius: var(--radius-xs); }
 .doc-nav a:hover { color: var(--color-text); }
 .doc-nav .grow { flex: 1; }
 .doc-nav label { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; }
 .doc-nav input { accent-color: var(--color-selection); }
 .section { padding-top: var(--space-8); }
+.section, #playhead { scroll-margin-top: calc(var(--size-transport) + var(--space-5)); }
 .eyebrow {
   font: var(--weight-bold) var(--text-xs)/1 var(--font-mono);
   letter-spacing: var(--tracking-caps); text-transform: uppercase;
@@ -330,7 +509,7 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 .principles li {
   counter-increment: p;
   display: grid; grid-template-columns: 28px 1fr; gap: var(--space-3);
-  padding: var(--space-3) 0; border-top: 1px solid var(--color-line);
+  padding: var(--space-3) 0; border-top: var(--size-line) solid var(--color-line);
   color: var(--color-text-2);
 }
 .principles li::before { content: '0' counter(p); font: var(--weight-medium) var(--text-xs)/1.9 var(--font-mono); color: var(--color-text-3); }
@@ -374,12 +553,12 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 .btn--icon:hover, .btn--icon.is-hover { background: var(--color-surface-3); color: var(--color-text); }
 .btn--toggle { width: var(--size-control); padding: 0; background: transparent; color: var(--color-text-2); }
 /* Pressed toggles: a fill step, a light icon and a bar along the bottom edge. Three cues, none of them hue. */
-.btn--toggle[aria-pressed='true'], .ms[aria-pressed='true'] {
+.btn--toggle[aria-pressed='true'], .ms[aria-pressed='true'], .seg .btn[aria-pressed='true'] {
   background: var(--color-toggle-on); border-color: var(--color-line-strong); color: var(--color-text);
   box-shadow: inset 0 calc(-1 * var(--size-toggle-bar)) 0 var(--color-toggle-bar);
 }
 .btn--toggle[aria-pressed='true']:hover, .btn--toggle[aria-pressed='true'].is-hover { background: var(--color-surface-3); }
-.btn--toggle[aria-pressed='true'].is-focus, .ms[aria-pressed='true'].is-focus, .btn--toggle[aria-pressed='true']:focus-visible, .ms[aria-pressed='true']:focus-visible {
+.btn--toggle[aria-pressed='true'].is-focus, .ms[aria-pressed='true'].is-focus, .btn--toggle[aria-pressed='true']:focus-visible, .ms[aria-pressed='true']:focus-visible, .seg .btn[aria-pressed='true']:focus-visible {
   box-shadow: inset 0 calc(-1 * var(--size-toggle-bar)) 0 var(--color-toggle-bar), 0 0 0 var(--size-focus-gap) var(--color-focus-gap), 0 0 0 calc(var(--size-focus-gap) + var(--size-focus)) var(--color-focus);
 }
 .btn:disabled, .btn.is-disabled {
@@ -461,7 +640,9 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 }
 .conn .num { font-family: var(--font-mono); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
 .transport[data-state='offline'] .conn { display: inline-flex; }
-.transport[data-state='offline'] .members .avatar:not(.is-you) { opacity: var(--alpha-dim); }
+.transport[data-state='offline'] .members .avatar:not(.is-you) { color: var(--color-text-3); box-shadow: inset 0 0 0 var(--size-line-bold) var(--color-line-strong); }
+.transport[data-state='offline'] .members .avatar:not(.is-you)::before { opacity: 1; background: transparent; inset: var(--size-clip-inset); border: var(--size-line) dashed var(--color-line-strong); }
+.transport[data-state='offline'] .members .avatar:not(.is-you) .pip { display: none; }
 
 /* Avatars: the member's colour comes in as --presence (and --on-presence, computed for it) */
 .members { display: flex; align-items: center; gap: var(--space-1); }
@@ -471,8 +652,8 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
   display: inline-flex; align-items: center; justify-content: center;
   font: var(--weight-heavy) var(--text-xs)/1 var(--font-ui);
   color: var(--presence);
-  background: var(--color-surface-2);
-  box-shadow: inset 0 0 0 var(--size-ring) var(--presence);
+  background: var(--color-avatar-bg);
+  box-shadow: inset 0 0 0 var(--size-presence-edge) var(--presence);
   flex: none;
 }
 .avatar::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--presence); opacity: var(--alpha-avatar-tint); z-index: -1; }
@@ -522,12 +703,19 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
   height: var(--size-tag); padding: 0 var(--space-2); border-radius: var(--radius-tag);
   font: var(--weight-bold) var(--text-2xs)/1 var(--font-ui);
   color: var(--on-presence, var(--color-on-presence)); background: var(--presence);
-  box-shadow: 0 0 0 var(--size-keyline) var(--color-shade), 0 0 var(--size-halo) var(--presence);
-  flex: none;
+  box-shadow: 0 0 0 var(--size-keyline) var(--color-keyline);
+  flex: none; position: relative; isolation: isolate;
 }
+/* Halos in HTML: the colour at full strength on a pseudo-element, its opacity the --alpha-halo token,
+   the same exp-like falloff and strength as the canvas (blur = 2 x --size-halo) */
+.th-who::before, .th[data-presence]::before {
+  content: ''; position: absolute; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 calc(2 * var(--size-halo)) var(--presence); opacity: var(--alpha-halo);
+}
+.th-who::before { inset: 0; z-index: -1; }
+.th[data-presence]::before { right: calc(-1 * var(--size-line)); top: 0; bottom: 0; width: var(--size-presence-edge); }
 .th[data-presence]::after {
-  content: ''; position: absolute; right: calc(-1 * var(--size-line)); top: 0; bottom: 0; width: var(--size-ring); background: var(--presence);
-  box-shadow: 0 0 var(--size-halo) var(--presence);
+  content: ''; position: absolute; right: calc(-1 * var(--size-line)); top: 0; bottom: 0; width: var(--size-presence-edge); background: var(--presence);
 }
 .th-bottom { display: flex; align-items: center; gap: var(--space-1); }
 .ms {
@@ -543,7 +731,8 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 .ms:disabled { color: var(--color-text-disabled); border-style: dashed; border-color: var(--color-line); cursor: not-allowed; background: transparent; }
 /* Silenced by another track's solo: M is dashed (implied, not set by you) and the header dims */
 .ms.is-implied { border-style: dashed; color: var(--color-text); }
-.th[data-implied] .th-name, .th[data-implied] .meter, .th[data-implied] .th-bar { opacity: var(--alpha-dim); }
+.th[data-implied] .th-name { color: var(--color-text-2); }
+.th[data-implied] .meter, .th[data-implied] .th-bar { opacity: var(--alpha-dim); }
 .th-note { font: var(--weight-medium) var(--text-2xs)/1 var(--font-ui); color: var(--color-text-3); white-space: nowrap; margin-left: var(--space-1); }
 .meter {
   flex: 1; margin-left: var(--space-2); display: grid; gap: var(--space-0); align-content: center; height: var(--size-control-sm);
@@ -593,7 +782,7 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
   height: var(--size-tag); padding: 0 var(--space-1); border-radius: var(--radius-xs);
   font: var(--weight-medium) var(--text-2xs)/var(--size-tag) var(--font-mono); font-variant-numeric: tabular-nums;
   background: var(--color-selection); color: var(--color-on-selection);
-  box-shadow: 0 0 0 var(--size-keyline) var(--color-shade);
+  box-shadow: 0 0 0 var(--size-keyline) var(--color-keyline);
   white-space: nowrap;
 }
 
@@ -681,28 +870,28 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
    Document sections: tokens, specimens, demos
    ========================================================================== */
 .grid { display: grid; gap: var(--space-4); }
-.card { background: var(--color-surface-1); border: 1px solid var(--color-line); border-radius: var(--radius-lg); padding: var(--space-5); }
+.card { background: var(--color-surface-1); border: var(--size-line) solid var(--color-line); border-radius: var(--radius-lg); padding: var(--space-5); }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-3); }
-.sw { border: 1px solid var(--color-line); border-radius: var(--radius-md); overflow: hidden; background: var(--color-surface-1); }
-.sw .chip { height: 52px; display: flex; align-items: flex-end; padding: var(--space-1) var(--space-2); font: var(--weight-bold) var(--text-xs)/1.2 var(--font-mono); }
+.sw { border: var(--size-line) solid var(--color-line); border-radius: var(--radius-md); overflow: hidden; background: var(--color-surface-1); }
+.sw .chip { height: 52px; display: flex; align-items: flex-end; padding: var(--space-1) var(--space-2); font: var(--weight-bold) var(--text-xs)/var(--leading-tight) var(--font-mono); }
 .sw .meta { padding: var(--space-2); font: var(--weight-regular) var(--text-2xs)/1.45 var(--font-mono); color: var(--color-text-2); }
 .sw .meta b { color: var(--color-text); font-weight: var(--weight-medium); display: block; font-family: var(--font-ui); font-size: var(--text-xs); }
-.ratio { display: inline-block; padding: 0 3px; border-radius: var(--radius-xs); background: var(--color-surface-3); color: var(--color-text); }
+.ratio { display: inline-block; padding: 0 var(--space-0); border-radius: var(--radius-xs); background: var(--color-surface-3); color: var(--color-text); }
 .ratio.pass::after { content: ' ✓'; color: var(--color-ok); }
-.ratio.fail { box-shadow: inset 0 0 0 1px var(--color-danger); }
+.ratio.fail { box-shadow: inset 0 0 0 var(--size-line) var(--color-danger); }
 .ratio.fail::after { content: ' ✗'; color: var(--color-danger); }
 .ratio.na { color: var(--color-text-3); }
 .tok-group { margin-bottom: var(--space-6); }
 .tok-group h3 small { font-weight: var(--weight-regular); color: var(--color-text-3); font-size: var(--text-xs); margin-left: var(--space-2); }
-.type-row { display: grid; grid-template-columns: 210px 1fr; gap: var(--space-5); align-items: baseline; padding: var(--space-3) 0; border-top: 1px solid var(--color-line-faint); }
+.type-row { display: grid; grid-template-columns: 210px 1fr; gap: var(--space-5); align-items: baseline; padding: var(--space-3) 0; border-top: var(--size-line) solid var(--color-line-faint); }
 .type-row .spec { font: var(--weight-regular) var(--text-2xs)/1.5 var(--font-mono); color: var(--color-text-3); }
 .type-row .spec b { color: var(--color-text-2); font-weight: var(--weight-medium); }
 .scale-row { display: grid; grid-template-columns: 150px 64px 1fr; gap: var(--space-4); align-items: center; height: 26px; font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); color: var(--color-text-2); }
-.scale-row .bar { height: 10px; background: var(--color-text-2); border-radius: 1px; }
-.radius-box { width: 88px; height: 56px; border: 1.5px solid var(--color-text-2); background: var(--color-surface-3); }
-.motion-row { display: grid; grid-template-columns: 150px 210px 1fr; gap: var(--space-4); align-items: center; height: 34px; font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); color: var(--color-text-2); border-top: 1px solid var(--color-line-faint); }
-.motion-track { position: relative; height: 18px; border-radius: var(--radius-pill); background: var(--color-surface-0); border: 1px solid var(--color-line-faint); }
-.motion-dot { position: absolute; left: 3px; top: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--color-text); transform: translateX(0); }
+.scale-row .bar { height: var(--size-pip); background: var(--color-text-3); border-radius: var(--radius-xs); }
+.radius-box { width: 88px; height: 56px; border: var(--size-line-bold) solid var(--color-text-2); background: var(--color-surface-3); }
+.motion-row { display: grid; grid-template-columns: 150px 210px 1fr; gap: var(--space-4); align-items: center; height: 34px; font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); color: var(--color-text-2); border-top: var(--size-line) solid var(--color-line-faint); }
+.motion-track { position: relative; height: calc(var(--size-icon) + 2 * var(--size-line)); border-radius: var(--radius-pill); background: var(--color-surface-0); border: var(--size-line) solid var(--color-line-faint); }
+.motion-dot { position: absolute; left: var(--space-0); top: var(--space-0); width: var(--size-icon-sm); height: var(--size-icon-sm); border-radius: 50%; background: var(--color-text); transform: translateX(0); }
 .motion-track.go .motion-dot { transform: translateX(var(--dist, 520px)); }
 
 .spec-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-4); }
@@ -711,24 +900,24 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 .btn-matrix .rl { font-size: var(--text-sm); color: var(--color-text-2); }
 .th-specimens { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
 .th-frame { display: flex; flex-direction: column; gap: var(--space-2); }
-.th-frame .th { border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+.th-frame .th { border: var(--size-line) solid var(--color-line); border-radius: var(--radius-sm); }
 .clip-specimens { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-4) var(--space-4); }
 .clip-frame { display: flex; flex-direction: column; gap: var(--space-2); position: relative; }
-.clip-frame canvas { border: 1px solid var(--color-line); border-radius: var(--radius-sm); display: block; }
+.clip-frame canvas { border: var(--size-line) solid var(--color-line); border-radius: var(--radius-sm); display: block; }
 .clip-frame .label, .th-frame .label { font-size: var(--text-xs); color: var(--color-text-2); }
 .clip-frame .label b, .th-frame .label b { color: var(--color-text); font-weight: var(--weight-bold); }
 .tp-specimens { display: grid; gap: var(--space-4); }
-.tp-specimen { border: 1px solid var(--color-line); border-radius: var(--radius-md); overflow: hidden; }
-.tp-specimen .label { padding: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--color-text-2); background: var(--color-surface-1); border-top: 1px solid var(--color-line-faint); }
+.tp-specimen { border: var(--size-line) solid var(--color-line); border-radius: var(--radius-md); overflow: hidden; }
+.tp-specimen .label { padding: var(--space-2) var(--space-4); font-size: var(--text-xs); color: var(--color-text-2); background: var(--color-surface-1); border-top: var(--size-line) solid var(--color-line-faint); }
 
 .demo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
-.demo { background: var(--color-surface-1); border: 1px solid var(--color-line); border-radius: var(--radius-lg); overflow: hidden; display: flex; flex-direction: column; }
-.demo-stage { position: relative; background: var(--color-surface-0); border-bottom: 1px solid var(--color-line); height: 236px; overflow: hidden; }
+.demo { background: var(--color-surface-1); border: var(--size-line) solid var(--color-line); border-radius: var(--radius-lg); overflow: hidden; display: flex; flex-direction: column; }
+.demo-stage { position: relative; background: var(--color-surface-0); border-bottom: var(--size-line) solid var(--color-line); height: 236px; overflow: hidden; }
 .demo-body { padding: var(--space-4) var(--space-5) var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); flex: 1; }
 .demo-body p { margin: 0; color: var(--color-text-2); font-size: var(--text-sm); }
 .demo-body .rules { margin: 0; padding-left: var(--space-5); color: var(--color-text-2); font-size: var(--text-xs); }
 .demo-body .rules li { margin-bottom: var(--space-1); }
-.demo-top { display: flex; align-items: center; gap: var(--space-2); height: 40px; padding: 0 var(--space-3); background: var(--color-surface-2); border-bottom: 1px solid var(--color-line); }
+.demo-top { display: flex; align-items: center; gap: var(--space-2); height: 40px; padding: 0 var(--space-3); background: var(--color-surface-2); border-bottom: var(--size-line) solid var(--color-line); }
 .demo-toast-slot { position: absolute; left: 50%; bottom: var(--space-4); transform: translate(-50%, 12px); opacity: 0; transition: opacity var(--motion-base) var(--ease-out), transform var(--motion-base) var(--ease-out); }
 .demo-toast-slot.show { opacity: 1; transform: translate(-50%, 0); }
 .avatar.enter { animation: avatar-in var(--motion-slow) var(--ease-snap) both; }
@@ -739,14 +928,14 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 @keyframes pip { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.55); } }
 :root[data-motion='reduce'] .avatar.sending .pip { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion='full']) .avatar.sending .pip { animation: none; } }
-.vmeter { position: absolute; right: var(--space-4); top: var(--space-4); bottom: var(--space-4); width: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
-.vmeter i { position: relative; background: var(--color-meter-bed); border-radius: 1px; overflow: hidden; }
+.vmeter { position: absolute; right: var(--space-4); top: var(--space-4); bottom: var(--space-4); width: var(--size-control-xs); display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-0); }
+.vmeter i { position: relative; background: var(--color-meter-bed); border-radius: var(--radius-xs); overflow: hidden; }
 .vmeter i::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 100%; transform-origin: 50% 100%; transform: scaleY(var(--lvl, 0)); background: linear-gradient(0deg, var(--color-meter-low), var(--color-meter-mid) 78%, var(--color-meter-hot) 92%, var(--color-meter-clip)); }
-.vmeter i::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; bottom: calc(var(--pk, 0) * 100%); background: var(--color-text); }
+.vmeter i::after { content: ''; position: absolute; left: 0; right: 0; height: var(--size-ring); bottom: calc(var(--pk, 0) * 100%); background: var(--color-text); }
 
 .notes-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
 table.spec { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-table.spec th, table.spec td { text-align: left; vertical-align: top; padding: var(--space-2) var(--space-3) var(--space-2) 0; border-top: 1px solid var(--color-line-faint); }
+table.spec th, table.spec td { text-align: left; vertical-align: top; padding: var(--space-2) var(--space-3) var(--space-2) 0; border-top: var(--size-line) solid var(--color-line-faint); }
 table.spec th { font: var(--weight-bold) var(--text-2xs)/1.4 var(--font-ui); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-text-3); }
 table.spec td { color: var(--color-text-2); }
 table.spec td:first-child { color: var(--color-text); font-weight: var(--weight-medium); white-space: nowrap; }
@@ -757,7 +946,14 @@ ul.risks li { margin-bottom: var(--space-2); }
 ul.risks b { color: var(--color-text); }
 .legend { display: flex; flex-wrap: wrap; gap: var(--space-4); font-size: var(--text-xs); color: var(--color-text-2); }
 .legend span { display: inline-flex; align-items: center; gap: var(--space-2); }
-.legend i { width: 14px; height: 4px; border-radius: 2px; background: var(--c); }
+.legend i { width: var(--size-icon-sm); height: var(--size-meter); border-radius: var(--radius-xs); background: var(--c); }
+.ph-specimens { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-4); }
+.ph-frame { display: flex; flex-direction: column; gap: var(--space-2); }
+.ph-frame canvas { border: var(--size-line) solid var(--color-line); border-radius: var(--radius-sm); display: block; }
+.ph-frame .label { font-size: var(--text-xs); color: var(--color-text-2); }
+.ph-frame .label b { color: var(--color-text); font-weight: var(--weight-bold); }
+.ph-frame.is-current canvas { box-shadow: 0 0 0 var(--size-focus-gap) var(--color-focus-gap), 0 0 0 calc(var(--size-focus-gap) + var(--size-ring)) var(--color-text-2); }
+.pick { display: inline-block; margin-left: var(--space-1); padding: 0 var(--space-1); border-radius: var(--radius-xs); border: var(--size-line) solid var(--color-line-strong); font: var(--weight-bold) var(--text-2xs)/1.4 var(--font-ui); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-text); }
 </style>
 </head>
 <body>
@@ -783,12 +979,21 @@ ul.risks b { color: var(--color-text); }
   </defs>
 </svg>
 
+<header class="doc-head">
 <nav class="doc-nav" aria-label="Sections">
   <b style="color:var(--color-text)">Signal</b>
-  <a href="#hero">App</a><a href="#tokens">Tokens</a><a href="#components">Components</a><a href="#motion">Motion</a><a href="#notes">Notes</a>
+  <a href="#hero">App</a><a href="#tokens">Tokens</a><a href="#components">Components</a><a href="#playhead">Playhead</a><a href="#motion">Motion</a><a href="#notes">Notes</a>
   <span class="grow"></span>
+  <div class="seg" role="group" aria-labelledby="skin-label" aria-describedby="skin-caption">
+    <span class="seg-label" id="skin-label">Skin</span>
+    <button class="btn btn--xs" type="button" data-skin-btn="ink" aria-pressed="true">Ink</button>
+    <button class="btn btn--xs" type="button" data-skin-btn="velvet" aria-pressed="false">Velvet</button>
+    <button class="btn btn--xs" type="button" data-skin-btn="daylight" aria-pressed="false">Daylight</button>
+  </div>
   <label><input type="checkbox" id="reduce-toggle" /> Preview reduced motion</label>
 </nav>
+<div class="skin-caption" id="skin-caption" aria-live="polite"></div>
+</header>
 
 <main class="page">
 
@@ -810,7 +1015,16 @@ ul.risks b { color: var(--color-text); }
 
 <!-- 2. Hero -->
 <section id="hero" class="section" style="padding-top:var(--space-4)">
-  <div class="eyebrow">The app, two people in the room</div>
+  <div class="hero-bar">
+    <div class="eyebrow">The app, two people in the room</div>
+    <div class="seg" role="group" aria-labelledby="ph-label-hero">
+      <span class="seg-label" id="ph-label-hero">Playhead top</span>
+      <button class="btn btn--xs" type="button" data-ph-btn="a" aria-pressed="false">A · Cap</button>
+      <button class="btn btn--xs" type="button" data-ph-btn="b" aria-pressed="true">B · Tab</button>
+      <button class="btn btn--xs" type="button" data-ph-btn="c" aria-pressed="false">C · Rail</button>
+      <button class="btn btn--xs" type="button" data-ph-btn="d" aria-pressed="false">D · Wedge</button>
+    </div>
+  </div>
   <div class="hero-wrap">
     <div class="app" id="app">
       <div id="hero-transport"></div>
@@ -865,7 +1079,7 @@ ul.risks b { color: var(--color-text); }
   <div class="hero-caption">
     <span>Header, transport and room dock: HTML + CSS</span>
     <span>Ruler and lanes: canvas sketch of what the WebGL2 shader draws, reading the same tokens</span>
-    <span>Animated: looping bars 5-9 at 124 BPM; meters and glow follow the drawn audio. The chevron collapses the room.</span>
+    <span>Animated: looping bars 5-9 at 124 BPM; meters and glow follow the drawn audio; Impact.wav is arriving from Theo. The chevron collapses the room.</span>
   </div>
 </section>
 
@@ -920,6 +1134,21 @@ ul.risks b { color: var(--color-text); }
     <div class="clip-specimens" id="clip-specimens"></div>
   </div>
 
+  <div class="card tok-group" id="playhead">
+    <h3>Playhead top <small>your own playhead where it meets the ruler, while sound plays. The same switch is above the app.</small></h3>
+    <div class="ph-specimens" id="ph-specimens"></div>
+    <div style="display:flex; align-items:center; gap:var(--space-4); margin-top:var(--space-4)">
+      <div class="seg" role="group" aria-labelledby="ph-label-card">
+        <span class="seg-label" id="ph-label-card">Show in the app</span>
+        <button class="btn btn--xs" type="button" data-ph-btn="a" aria-pressed="false">A</button>
+        <button class="btn btn--xs" type="button" data-ph-btn="b" aria-pressed="true">B</button>
+        <button class="btn btn--xs" type="button" data-ph-btn="c" aria-pressed="false">C</button>
+        <button class="btn btn--xs" type="button" data-ph-btn="d" aria-pressed="false">D</button>
+      </div>
+    </div>
+    <p class="muted small" style="margin:var(--space-4) 0 0">A was a lollipop: a light disc floating at the top of the ruler with two pairs of "broadcast" arcs beside it, so the loudest-looking thing in the room was chrome. B, the new default, is a flat tab sitting on the ruler's bottom edge, the same width as the old disc, so the line reads as a bookmark pulled from the ruler rather than an antenna. C is the least drawn: the line runs up through the ruler and only thickens to a 4 px bar across the loop band, where your eye already is when looping. D is the classic DAW wedge: three half-plane tests at the ruler's top. In B, C and D the arcs are gone; the level still shows as the glow in the lanes and the lift on the waveform under the line, which say the same thing without decoration. All four are one branch in the playhead shader on a <code>u_top</code> uniform; their sizes are tokens (<code>--size-playhead-tab</code>, <code>-mark</code>, <code>-wedge</code>, <code>-cap</code>).</p>
+  </div>
+
   <div class="card tok-group">
     <h3>Transport bar <small>stopped, playing, looping, relay lost</small></h3>
     <div class="tp-specimens" id="tp-specimens"></div>
@@ -969,7 +1198,7 @@ ul.risks b { color: var(--color-text); }
           </div>
         </div>
         <canvas id="join-canvas"></canvas>
-        <div class="demo-toast-slot" id="join-toast"><div class="toast" style="--presence:var(--color-presence-3)"><span class="avatar avatar--sm">M</span><div><b>Mira joined</b></div></div></div>
+        <div class="demo-toast-slot" id="join-toast"><div class="toast" data-member="mira" data-name="Mira" style="--presence:var(--color-presence-3)"><span class="avatar avatar--sm">M</span><div><b>Mira joined</b></div></div></div>
       </div>
       <div class="demo-body">
         <h3>A member joins</h3>
@@ -992,8 +1221,8 @@ ul.risks b { color: var(--color-text); }
       </div>
       <div class="demo-body">
         <h3>A sample arrives</h3>
-        <p>The clip exists at once with its name. Its waveform grows from the left as peaks arrive, over a progress line in the sender's colour. On arrival the edge flashes once, then rests.</p>
-        <ul class="rules"><li>Shader: <code>a_progress</code> per clip instance; columns past it draw a dotted centre line.</li><li>Reduced motion: no flash; the sender's pip stays solid.</li></ul>
+        <p>The clip exists at once with its name. Its waveform is lit from the left as peaks arrive: a front in the sender's colour, with their light trailing onto the fresh peaks. Ahead of it the clip is dark, a dotted centre line with a slow sweep of light passing over it, so a waiting clip still looks alive. A 2 px bar in the sender's colour tracks bytes. On arrival the edge flashes once, then rests.</p>
+        <ul class="rules"><li>Shader: <code>a_progress</code> per clip instance and one <code>u_time</code>; the sweep is <code>exp(-|x - s| / r)</code> with <code>s</code> moving from the front to the clip's end every <code>--motion-shimmer</code>.</li><li>Reduced motion: no sweep, no flash; the front and the bar still move, since they are data. The sender's pip stays solid.</li></ul>
         <div><button class="btn" id="xfer-replay"><svg class="icon"><use href="#i-import"/></svg>Replay transfer</button></div>
       </div>
     </div>
@@ -1004,7 +1233,7 @@ ul.risks b { color: var(--color-text); }
       </div>
       <div class="demo-body">
         <h3>The room hears the sound</h3>
-        <p>The playhead's glow follows the master level. The waveform brightens in a narrow band under it, so you see what you hear. Meters hold their peak for 1 s.</p>
+        <p>The playhead's glow follows the master level. The waveform brightens in a narrow band under it, so you see what you hear. Meters hold their peak for <code>--motion-peak-hold</code> (1 s).</p>
         <ul class="rules"><li>Shader: <code>u_level</code> scales the playhead's <code>exp(-d/r)</code> glow and the band's <code>smoothstep</code> lift.</li><li>Reduced motion: the meters still move (they are data); the glow stays at a fixed low strength.</li></ul>
         <div><button class="btn btn--toggle" aria-pressed="true" id="audio-toggle" style="width:auto;padding:0 var(--space-3)"><svg class="icon"><use href="#i-play"/></svg>&nbsp;Playing</button></div>
       </div>
@@ -1028,9 +1257,10 @@ ul.risks b { color: var(--color-text); }
       <p class="muted small">Both are loaded from Google Fonts in this mockup. The app would ship the two WOFF2 files with their OFL text in <code>THIRD_PARTY.md</code>. Canvas labels (ADR-0021 decision 4) are rasterised after <code>document.fonts.ready</code>. Nothing is smaller than 11 px. <code>-webkit-font-smoothing</code> does nothing on Windows, where weight 500 renders lighter than in these screenshots, so the 11 px caps and mono labels use 600-700 and need a look in WebView2 at 100% and 125% scale.</p>
 
       <h3 style="margin-top:var(--space-5)">Track colours under colour-vision deficiency</h3>
-      <p class="muted small" style="margin-top:0">The eight track hues were found by a search over OKLCH that scores the colours <i>as drawn</i>, not the raw tokens: the name strip composite, the lifted waveform core and the full-colour edge. It uses CIEDE2000 after Machado 2009 simulation at severity 1.0, with floors of 10 in normal vision and 6 under protan and deutan between tracks, and 12 / 6 against presence, selection and playhead. Hues now cover the wheel: sky, ochre, orchid, leaf, raspberry, teal, terracotta, cobalt, ordered so neighbours differ most. The table below is computed live from the loaded tokens (hover a cell for the pair). The earlier claim of "ΔE 13.9" was CIE76 on raw hex values and is withdrawn.</p>
+      <p class="muted small" style="margin-top:0">The eight track hues were found by a search over OKLCH that scores the colours <i>as drawn</i>, not the raw tokens: the name strip composite, the lifted waveform core and the full-colour edge. It uses CIEDE2000 after Machado 2009 simulation at severity 1.0, with floors of 10 in normal vision and 6 under protan and deutan between tracks, and 12 / 6 against presence, selection and playhead. Hues now cover the wheel: sky, ochre, orchid, leaf, raspberry, teal, terracotta, cobalt, ordered so neighbours differ most. The table below is computed live from the loaded tokens (hover a cell for the pair), and the line under it lists every pair below its floor in the skin shown, not only the closest one. Danger joins the people's group, so a member's colour can never pass for the relay-lost red. The earlier claim of "ΔE 13.9" was CIE76 on raw hex values and is withdrawn.</p>
       <table class="spec cvd" id="cvd-table"></table>
-      <p class="muted small">Tritan floors are not enforced (tritanopia is rare); its worst pairs are shown for information. Presence marks never rest on hue alone: every one has an ink keyline, a name tag or initial, and a steady halo.</p>
+      <p class="muted small" id="cvd-under" aria-live="polite"></p>
+      <p class="muted small">Tritan floors are not enforced (tritanopia is rare); its worst pairs are shown for information. Presence marks never rest on hue alone: every one has an ink keyline, a name tag or initial, and a steady halo (a flat tinted band in Daylight).</p>
       <div class="legend" id="hue-legend"></div>
     </div>
     <div class="card">
@@ -1043,12 +1273,12 @@ ul.risks b { color: var(--color-text); }
         <tr><td>Waveform</td><td>Filled between low and high peaks from the RG8 texture; a vertical gradient from the track colour at the edge to the core, lifted toward <code>--color-wave-lift</code> by <code>alpha-wave-lift</code>.</td></tr>
         <tr><td>Fades</td><td>Per pixel: fade gain at x scales the waveform; above the curve is shaded; the curve is a 1 px distance band, 2 px with a hit band and a bend point (circle SDF) on hover.</td></tr>
         <tr><td>Selection, focus</td><td>Selection: 1.5 px yellow SDF band flush outside, trim bands, square and circle handles with an ink keyline. Focus: a second band 2 px further out in <code>--color-focus</code> with an ink gap. Different shape, different colour.</td></tr>
-        <tr><td>Presence</td><td>Per-instance colour. Ink keyline band, 1.5 px band in their colour, and <code>alpha · exp(-d / r)</code> outside the SDF: r = <code>--size-halo</code> at rest, <code>--size-glow</code> while dragging. The name tag is a pill from the label texture, drawn inside the clip's strip.</td></tr>
-        <tr><td>Playheads</td><td>Own: 2 px line, a circle-SDF cap and, only while sound plays, an <code>exp(-|dx| / r)</code> glow and two annulus-segment arcs, all scaled by <code>u_level</code>. Others: 1 px in their colour with the steady halo, and a flag (rounded rect + initial glyph).</td></tr>
+        <tr><td>Presence</td><td>Per-instance colour and text colour, as the app passes them in. Ink keyline band (<code>--color-keyline</code>), a <code>--size-presence-ring</code> band in their colour, then <code>--alpha-halo · exp(-d / r)</code> outside the SDF: r = <code>--size-halo</code> at rest, <code>--size-glow</code> while dragging. Where glows cannot read, a flat band <code>--size-presence-band</code> wide at <code>--alpha-presence-band</code>: the same distance term, a step instead of an exp. The name tag is a pill from the label texture, drawn inside the clip's strip.</td></tr>
+        <tr><td>Playheads</td><td>Own: 2 px line and, only while sound plays, an <code>exp(-|dx| / r)</code> glow in the lanes, r and strength scaled by <code>u_level</code>. Its top is one branch on <code>u_top</code>: A circle SDF plus two annulus-segment arcs (the original), B a rounded-rect SDF with top corners only, flush with the ruler's bottom (the default), C a wider rect over the loop band, D three half-plane tests. Others: 1 px in their colour with the steady halo (or band), and a flag (rounded rect + initial glyph) at the ruler's top.</td></tr>
         <tr><td>Pointer</td><td>One glyph in the label texture, tinted per instance, keyline baked in. No polygon in the shader.</td></tr>
         <tr><td>Numbers</td><td>Clip names and member names are label-texture entries (stable). Upload percent is whole numbers from an 11-glyph digit strip in the texture. A gain readout during a drag changes on every pointer move, so it is one HTML element over the canvas, not a texture entry.</td></tr>
         <tr><td>Join ripple</td><td>One uniform band: linear gradient across x, swept over <code>--motion-ripple</code>.</td></tr>
-        <tr><td>Upload</td><td>Per-instance progress: waveform columns past it are a dotted centre line, plus a 2 px bar along the bottom in the sender's colour with the halo.</td></tr>
+        <tr><td>Arriving, peaks loading</td><td>Per-instance <code>a_progress</code> and one <code>u_time</code>. Columns before the front draw normally. At the front: a 1.5 px line in the sender's colour (the lifted track colour when the peaks are being read from a local file) with their halo trailing back over the fresh peaks. Past it: body at <code>--alpha-clip-pending</code>, a dotted centre line, and a sweep <code>--alpha-shimmer · exp(-|x - s| / --size-shimmer)</code>, s moving from the front to the end every <code>--motion-shimmer</code> (0 under reduced motion). A <code>--size-progress</code> bar along the bottom tracks bytes. Adapted from Console's peaks-loading shimmer; here it is light in the sender's colour, not a texture.</td></tr>
       </table>
     </div>
     <div class="card" style="grid-column: 1 / -1">
@@ -1056,10 +1286,13 @@ ul.risks b { color: var(--color-text); }
       <ul class="risks">
         <li><b>Glow cost in WKWebView.</b> ADR-0021 found the Mac spends half of its 6-11 ms page work per pixel. Halos are now on at rest, but only around presence marks: a few clips, one line per other member, a pointer and a flag. Glows are evaluated only inside the quad plus <code>--size-glow</code> and only for clips that are lifted or under the playhead. #171 must measure the halo and playhead glow on the Intel Mac before it ships.</li>
         <li><b>Neon on cheap panels.</b> Full-chroma cyan and pink can bloom on low-quality laptop screens. Presence colours are only lines, halos and 16 px tags, never large fills.</li>
-        <li><b>Presence colour choice.</b> The palette offers four defaults. If a member picks their own colour, the app must reject one under 8:1 on lanes, or closer than ΔE2000 12 (normal) or 6 (protan, deutan) to selection, playhead, another member present or any track's waveform core. Tag text picks ink or light per colour.</li>
+        <li><b>Presence colour choice.</b> The palette offers four defaults. If a member picks their own colour, the app must reject one under the skin's <code>--check-presence-lanes</code> floor on lanes (8:1 in Ink and Velvet, 4.5:1 in Daylight), or closer than ΔE2000 12 (normal) or 6 (protan, deutan) to selection, playhead, danger, another member present or any track's waveform core. Tag text picks ink or light per colour.</li>
         <li><b>Surfaces on laptop panels.</b> The ink ramp now steps 1.07-1.19 in contrast from lanes up (the outer background sits 1.03 below lanes), odd lanes are 1.05 against even, and the selected header now carries a filled number badge, but raised blacks on IPS panels in a bright room still need a look on the maintainers' own screens.</li>
         <li><b>Track colours are quieter than people's colours by design.</b> A "vivid tracks" skin could raise chroma, at the cost of presence standing out less.</li>
-        <li><b>Light theme.</b> Not drawn. The tokens are ready for it: swap the ink and fog primitives, point <code>--color-wave-lift</code> and <code>--color-shade</code> at ink, and darken the neon presence colours to about OKLCH L 0.55; tag text then flips to light by itself.</li>
+        <li><b>Daylight is a different promise.</b> Signal's idea is light in a dark room, and on paper nothing glows. Daylight keeps who is where and what is moving: thicker rings (<code>--size-presence-ring</code> 2.5 px, <code>--size-presence-edge</code> 3 px), a flat tinted band where the halo was, solid tags with an ink casing, and the arrival front and bar. It loses the halo at rest, the drag glow, the arrival flash's glow, the playhead's level glow and the sense that people are the only light: member colours must reach 4.5:1 on paper, so they are deeper and less vivid than the neon, and the tracks, at 3:1, are about as dark as the people, so presence stands out by its shape (ring, band, tag) more than by its colour. Track hues, the four member defaults, the selection amber (<code>#ac7515</code>, a stronger amber than the first try so your selection still reads as the one chrome hue) and danger were searched together for paper, and every colour-vision floor in the table is met. The price is that Daylight's tracks are not Ink's tracks darkened: sky becomes a vivid blue, cobalt an ultramarine, orchid a violet, so a project looks different in each skin. Halos off also takes away the cheap way to tell a member's mark from a track edge of a similar hue; the ink casing and the name tag carry that now.</li>
+        <li><b>Playhead top.</b> B is my pick: other members' flags sit at the ruler's top, so your own head sitting at its bottom edge means the two are never confused, and a flat tab is the same rounded-rect SDF the clips use, so nothing new enters the shader. The level arcs are removed in B, C and D, kept only in A for comparison: they were decoration repeating what the glow and the waveform lift already say. The glow stays in the lanes and off the ruler, so chrome stays quiet. D is the safe conventional choice if B feels unfamiliar.</li>
+        <li><b>Skins prove the token set.</b> Ink, Velvet and Daylight are only values in <code>:root[data-skin]</code> blocks. Making them found values that were still written into the sketch: the clip, ruler, playhead, tag, pointer and flag geometry, the hover lift, the loop-off alphas, the join sweep width, then (in a second pass) the name tag radius, which ignored <code>--radius-tag</code>; demo clip heights that baked in Ink's 3 px inset; the level-of-detail widths at which a clip drops its strip, name, handles and percent; the transfer, flash, toast and peak-hold times; and a join sweep that borrowed two unrelated alphas. They are tokens now. It also found a real bug: the sketch kept <code>--color-line</code> and <code>--size-line</code> under one key, so grid bar lines and the ruler's bottom line were drawn in whichever colour came before them. Tokens added for skins: <code>--color-keyline</code>, <code>--color-avatar-bg</code>, <code>--color-on-presence-dark</code> / <code>-light</code>, <code>--color-scheme</code>, <code>--alpha-presence-band</code>, <code>--alpha-ripple</code>, <code>--size-presence-ring</code>, <code>--size-presence-edge</code>, <code>--size-presence-band</code>, <code>--size-lod-*</code>, <code>--motion-flash</code>, <code>--motion-toast</code>, <code>--motion-peak-hold</code>, <code>--motion-transfer-demo</code> and <code>--check-presence-lanes</code>. The HTML halos on header tags now take <code>--alpha-halo</code> too, through a pseudo-element, so a skin's halo strength reaches both layers.</li>
+        <li><b>Velvet is a room, not a product.</b> It changes surfaces, lines and text greys (all tinted plum, OKLCH hue 325), the signal colours, radii, halo size and one clip alpha. The people and track colours are Ink's values and every check passes. The tinted ground pulls track colours toward each other: with Ink's 0.42 strip alpha, three track pairs fell under the colour-vision floors, so Velvet's strip is 0.5. That is the kind of knock-on a person picking their own room colour would cause, and why a skin is checked, not just chosen. A room skin like this is what a person would choose; Daylight is closer to a second product.</li>
         <li><b>Not verified on a real display.</b> This page was checked in headless Chromium only, not in WKWebView on macOS 12 or WebView2, and the motion was judged from screenshots, not watched.</li>
       </ul>
     </div>
@@ -1094,7 +1327,9 @@ ul.risks b { color: var(--color-text); }
   const lumA = (a) => 0.2126 * lin(a[0]) + 0.7152 * lin(a[1]) + 0.0722 * lin(a[2]);
   const ratio = (a, b) => { const x = lumA(a), y = lumA(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   // Text on a member's colour: ink or light, whichever reads better (>= 4.5:1 for any colour the app accepts)
-  const onColour = (c) => { const a = rgbOf(c), ink = rgbOf(tok('--color-on-presence')), light = rgbOf(tok('--color-text')); return ratio(a, ink) >= ratio(a, light) ? hexStr(ink) : hexStr(light); };
+  const onColour = (c) => { const a = rgbOf(c), dark = rgbOf(tok('--color-on-presence-dark')), light = rgbOf(tok('--color-on-presence-light')); return ratio(a, dark) >= ratio(a, light) ? hexStr(dark) : hexStr(light); };
+  // The sketch's clock for decoration (the arrival sweep). ?freeze=1 pins it so screenshots are repeatable.
+  let NOW = 0;
 
   // CIEDE2000 after Machado 2009 simulation (severity 1.0), used by the colour-vision table in the notes
   const CVDM = {
@@ -1107,48 +1342,71 @@ ul.risks b { color: var(--color-text); }
   function de2000(a, b) { const [L1, a1, b1] = a, [L2, a2, b2] = b; const rad = Math.PI / 180; const C1 = Math.hypot(a1, b1), C2 = Math.hypot(a2, b2), Cb = (C1 + C2) / 2; const G = 0.5 * (1 - Math.sqrt(Cb ** 7 / (Cb ** 7 + 25 ** 7))); const a1p = a1 * (1 + G), a2p = a2 * (1 + G); const C1p = Math.hypot(a1p, b1), C2p = Math.hypot(a2p, b2); const h = (x, y) => { if (x === 0 && y === 0) return 0; const v = Math.atan2(y, x) / rad; return v < 0 ? v + 360 : v; }; const h1p = h(a1p, b1), h2p = h(a2p, b2); const dL = L2 - L1, dC = C2p - C1p; let dh = 0; if (C1p * C2p) { dh = h2p - h1p; if (dh > 180) dh -= 360; else if (dh < -180) dh += 360; } const dH = 2 * Math.sqrt(C1p * C2p) * Math.sin(dh / 2 * rad); const Lb = (L1 + L2) / 2, Cbp = (C1p + C2p) / 2; let hb = h1p + h2p; if (C1p * C2p) { if (Math.abs(h1p - h2p) > 180) hb += (h1p + h2p < 360) ? 360 : -360; hb /= 2; } const T = 1 - 0.17 * Math.cos((hb - 30) * rad) + 0.24 * Math.cos(2 * hb * rad) + 0.32 * Math.cos((3 * hb + 6) * rad) - 0.2 * Math.cos((4 * hb - 63) * rad); const dth = 30 * Math.exp(-(((hb - 275) / 25) ** 2)); const Rc = 2 * Math.sqrt(Cbp ** 7 / (Cbp ** 7 + 25 ** 7)); const Sl = 1 + 0.015 * (Lb - 50) ** 2 / Math.sqrt(20 + (Lb - 50) ** 2), Sc = 1 + 0.045 * Cbp, Sh = 1 + 0.015 * Cbp * T; const Rt = -Math.sin(2 * dth * rad) * Rc; return Math.sqrt((dL / Sl) ** 2 + (dC / Sc) ** 2 + (dH / Sh) ** 2 + Rt * (dC / Sc) * (dH / Sh)); }
   const dE = (a, b, k) => de2000(lab(sim(a, k)), lab(sim(b, k)));
 
-  // ---------- theme snapshot, read from tokens ----------
+  // ---------- theme snapshot, read from tokens at draw time (never cached across a skin change) ----------
   let T = null;
   function readTheme() {
     const n = (k) => parseFloat(tok(k));
     T = {
       lane: [tok('--color-lane-even'), tok('--color-lane-odd')],
       surface1: tok('--color-surface-1'), surface0: tok('--color-surface-0'), surface3: tok('--color-surface-3'),
-      lineFaint: tok('--color-line-faint'), line: tok('--color-line'), lineStrong: tok('--color-line-strong'),
+      lineFaint: tok('--color-line-faint'), lineC: tok('--color-line'), lineStrong: tok('--color-line-strong'),
       text: tok('--color-text'), text2: tok('--color-text-2'), text3: tok('--color-text-3'), textDisabled: tok('--color-text-disabled'),
-      shade: tok('--color-shade'), onSelection: tok('--color-on-selection'), focus: tok('--color-focus'), focusGap: tok('--color-focus-gap'),
+      shade: tok('--color-shade'), keylineC: tok('--color-keyline'), onSelection: tok('--color-on-selection'), focus: tok('--color-focus'), focusGap: tok('--color-focus-gap'),
       selection: tok('--color-selection'), playhead: tok('--color-playhead'), loop: tok('--color-loop'), missing: tok('--color-missing'), danger: tok('--color-danger'),
       waveLift: tok('--color-wave-lift'),
       track: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => tok('--color-track-' + i)),
       aBody: n('--alpha-clip-body'), aStrip: n('--alpha-clip-strip'), aEdge: n('--alpha-clip-edge'), aWaveEdge: n('--alpha-wave-edge'), aWaveLift: n('--alpha-wave-lift'),
       aMuted: n('--alpha-muted'), aMutedWave: n('--alpha-muted-wave'), aHatch: n('--alpha-hatch'),
-      aLoopBand: n('--alpha-loop-band'), aLoopLane: n('--alpha-loop-lane'), aLoopLine: n('--alpha-loop-line'),
-      aFade: n('--alpha-fade-shade'), aFadeCurve: n('--alpha-fade-curve'), aGainLine: n('--alpha-gain-line'),
-      aGlow: n('--alpha-glow'), aHalo: n('--alpha-halo'), aPlayheadGlow: n('--alpha-playhead-glow'), aOther: n('--alpha-other-playhead'),
+      aLoopBand: n('--alpha-loop-band'), aLoopLane: n('--alpha-loop-lane'), aLoopLine: n('--alpha-loop-line'), aLoopBandOff: n('--alpha-loop-band-off'), aLoopLaneOff: n('--alpha-loop-lane-off'),
+      aFade: n('--alpha-fade-shade'), aFadeCurve: n('--alpha-fade-curve'), aGainLine: n('--alpha-gain-line'), aHoverLift: n('--alpha-hover-lift'),
+      aGlow: n('--alpha-glow'), aHalo: n('--alpha-halo'), aHaloLine: n('--alpha-halo-line'), aPresBand: n('--alpha-presence-band'),
+      aPlayheadGlow: n('--alpha-playhead-glow'), aArc1: n('--alpha-playhead-arc-1'), aArc2: n('--alpha-playhead-arc-2'), levelStill: n('--playhead-level-still'), aOther: n('--alpha-other-playhead'),
       aLaneSel: n('--alpha-lane-selected'), aNow: n('--alpha-now-band'), aGhost: n('--alpha-ghost'), aGhostEdge: n('--alpha-ghost-edge'),
-      aDrag: n('--alpha-drag'), aStripe: n('--alpha-stripe'), aDots: n('--alpha-progress-dots'),
+      aDrag: n('--alpha-drag'), aStripe: n('--alpha-stripe'), aDots: n('--alpha-progress-dots'), aPending: n('--alpha-clip-pending'), aShimmer: n('--alpha-shimmer'),
+      aHitBand: n('--alpha-hit-band'), aHitLine: n('--alpha-hit-line'),
       fontUi: tok('--font-ui'), fontMono: tok('--font-mono'),
       wBold: tok('--weight-bold'), wHeavy: tok('--weight-heavy'), wMed: tok('--weight-medium'), wReg: tok('--weight-regular'),
       t2xs: n('--text-2xs'), txs: n('--text-xs'),
+      space0: n('--space-0'), space1: n('--space-1'), space2: n('--space-2'), space4: n('--space-4'),
       track_h: n('--size-track'), ruler_h: n('--size-ruler'), strip: n('--size-clip-strip'), inset: n('--size-clip-inset'),
+      clipPad: n('--size-clip-pad'), wavePad: n('--size-wave-pad'), tagPad: n('--size-tag-pad'), iconSm: n('--size-icon-sm'),
       handle: n('--size-handle'), handleHover: n('--size-handle-hover'), handleGap: n('--size-handle-gap'), trim: n('--size-trim'),
       hitHandle: n('--size-hit-handle'), hitTrimIn: n('--size-hit-trim-in'), hitTrimOut: n('--size-hit-trim-out'), hitCurve: n('--size-hit-curve'),
-      playheadW: n('--size-playhead'), cap: n('--size-playhead-cap'), flag: n('--size-flag'), tagH: n('--size-tag'), pointer: n('--size-pointer'),
-      glow: n('--size-glow'), halo: n('--size-halo'), stripe: n('--size-stripe'), dash: n('--size-dash'), dashGap: n('--size-dash-gap'),
-      line: n('--size-line'), lineBold: n('--size-line-bold'), ring: n('--size-ring'),
+      playheadW: n('--size-playhead'), otherW: n('--size-other-playhead'), cap: n('--size-playhead-cap'),
+      arc1: n('--size-playhead-arc-1'), arc2: n('--size-playhead-arc-2'), arcAngle: n('--angle-playhead-arc') * Math.PI / 180,
+      tabW: n('--size-playhead-tab'), tabH: n('--size-playhead-tab-h'), markW: n('--size-playhead-mark'), wedgeW: n('--size-playhead-wedge'), wedgeH: n('--size-playhead-wedge-h'),
+      glowMin: n('--size-playhead-glow-min'), glowMax: n('--size-playhead-glow-max'),
+      flag: n('--size-flag'), tagH: n('--size-tag'), pointer: n('--size-pointer'),
+      glow: n('--size-glow'), halo: n('--size-halo'), presRing: n('--size-presence-ring'), presBand: n('--size-presence-band'),
+      progressH: n('--size-progress'), shimmer: n('--size-shimmer'), nowBand: n('--size-now-band'), ripple: n('--size-ripple'),
+      stripe: n('--size-stripe'), dash: n('--size-dash'), dashGap: n('--size-dash-gap'),
+      loopBand: n('--size-loop-band'), loopEnd: n('--size-loop-end'), loopCap: n('--size-loop-cap'), tick: n('--size-tick'),
+      lineW: n('--size-line'), lineBold: n('--size-line-bold'), ring: n('--size-ring'),
       focusW: n('--size-focus'), focusGapW: n('--size-focus-gap'), keyline: n('--size-keyline'),
-      rClip: n('--radius-clip'), rXs: n('--radius-xs'),
+      rClip: n('--radius-clip'), rXs: n('--radius-xs'), rTag: n('--radius-tag'),
+      lodStripW: n('--size-lod-strip-w'), lodStripH: n('--size-lod-strip-h'), lodName: n('--size-lod-name'), lodTrim: n('--size-lod-trim'),
+      lodTag: n('--size-lod-tag'), lodGain: n('--size-lod-gain'), lodPercent: n('--size-lod-percent'), lodHint: n('--size-lod-hint'),
+      aRipple: n('--alpha-ripple'),
+      motionShimmer: n('--motion-shimmer'), motionRipple: n('--motion-ripple'), motionFlash: n('--motion-flash'),
+      motionToast: n('--motion-toast'), motionPeakHold: n('--motion-peak-hold'), motionTransfer: n('--motion-transfer-demo'),
     };
   }
-  // Members: each person's colour is a value the app hands in (here read from their avatar), never a palette index
+  // A clip's height inside its lane: the lane less the inset above and below and the lane seam
+  const clipH = () => T.track_h - 2 * T.inset - T.lineW;
+  // Members: each person's colour, and the text colour for it, are values the app hands in per element
+  // (style="--presence: ...; --on-presence: ..."), never a palette index. The sketch reads both from there.
   const MEMBERS = {};
   function readMembers() {
-    document.querySelectorAll('#app [data-member]').forEach((el) => {
-      const colour = getComputedStyle(el).getPropertyValue('--presence').trim();
-      MEMBERS[el.dataset.member] = { name: el.dataset.name, colour, on: onColour(colour) };
+    Object.keys(MEMBERS).forEach((k) => delete MEMBERS[k]);
+    document.querySelectorAll('[data-member]').forEach((el) => {
+      if (MEMBERS[el.dataset.member]) return;
+      const cs = getComputedStyle(el);
+      const colour = cs.getPropertyValue('--presence').trim();
+      const on = cs.getPropertyValue('--on-presence').trim() || onColour(colour);
+      MEMBERS[el.dataset.member] = { name: el.dataset.name, colour, on };
     });
   }
-  // Every element that is handed a --presence gets --on-presence computed for that colour
+  // The app's side of that contract: every element handed a --presence gets --on-presence computed for it
   function applyOnPresence(scope) {
     (scope || document).querySelectorAll('[style*="--presence"]').forEach((el) => {
       const c = getComputedStyle(el).getPropertyValue('--presence').trim();
@@ -1202,8 +1460,17 @@ ul.risks b { color: var(--color-text); }
   const font = (w, size, fam) => `${w} ${size}px ${fam}`;
   // The shader's exp(-d / r) glow outside an SDF; the sketch imitates it with a shadow
   function glowStroke(ctx, colour, alpha, radius, path) {
-    if (alpha <= 0) return;
-    ctx.save(); ctx.shadowColor = rgba(colour, alpha); ctx.shadowBlur = radius * 2; ctx.strokeStyle = rgba(colour, alpha); ctx.lineWidth = 1; path(); ctx.stroke(); ctx.restore();
+    if (alpha <= 0 || radius <= 0) return;
+    ctx.save(); ctx.shadowColor = rgba(colour, alpha); ctx.shadowBlur = radius * 2; ctx.strokeStyle = rgba(colour, alpha); ctx.lineWidth = T.lineW; path(); ctx.stroke(); ctx.restore();
+  }
+  // A horizontal exp-like falloff band, the sketch's stand-in for exp(-|x - x0| / r)
+  function bandX(ctx, x0, r, colour, alpha, top, h, side) {
+    if (alpha <= 0 || r <= 0) return;
+    const a = side === 'left' ? x0 - r : x0 - r, b = side === 'left' ? x0 : x0 + r;
+    const g = ctx.createLinearGradient(a, 0, b, 0);
+    if (side === 'left') { g.addColorStop(0, rgba(colour, 0)); g.addColorStop(1, rgba(colour, alpha)); }
+    else { g.addColorStop(0, rgba(colour, 0)); g.addColorStop(0.5, rgba(colour, alpha)); g.addColorStop(1, rgba(colour, 0)); }
+    ctx.fillStyle = g; ctx.fillRect(a, top, b - a, h);
   }
 
   // Fade gain at local x for a clip with fade lengths in px (curve: equal-power-ish).
@@ -1217,36 +1484,55 @@ ul.risks b { color: var(--color-text); }
   // ---------- the clip "shader" ----------
   // c: { x, y, w, h, colour, name, kind, startBeat, pxPerBeat, seed, muted, selected, focused, hover, missing,
   //      fadeIn, fadeOut (px), gain (linear), gainActive, hot: { fadeIn|fadeOut|gain: 'hover'|'active' }, curveHover,
-  //      showHit, drag: member (someone else moving it), ownDrag, ghostX, progress, member (sender), flash, nowX, level }
+  //      showHit, drag: member (someone else moving it), ownDrag, ghostX, progress (0..1, peaks here so far),
+  //      member (sender; absent when the peaks are being read from a local file), flash, nowX, level }
+  // A member is { name, colour, on }: the colour and its text colour as passed in, never a palette index.
   // Draw order in the app: lanes and grid -> clips -> lifted clips (selected, dragged; quad grown by --size-glow)
   // -> tags and pointers -> ruler -> playheads and flags. Everything stays inside its own lane except glows.
   function fadeHandleX(c, side) { const f = side === 'in' ? (c.fadeIn || 0) : (c.fadeOut || 0); const off = Math.max(f, T.handleGap); return side === 'in' ? c.x + off : c.x + c.w - off; }
+  // Someone else's mark around a clip. Under the clip: their halo (exp falloff), stronger while they drag, and,
+  // in a skin where glows cannot read, a flat tinted band instead. Over it: an ink keyline, then their ring.
+  const ringOffset = () => T.lineW / 2 + T.keyline + T.presRing / 2;
+  function presenceUnder(ctx, x, y, w, h, r, m) {
+    const o = ringOffset();
+    const p = () => rr(ctx, x - o, y - o, w + 2 * o, h + 2 * o, r + o);
+    glowStroke(ctx, m.colour, T.aHalo, T.halo, p);
+    if (m.dragging) glowStroke(ctx, m.colour, T.aGlow, T.glow, p);
+    if (T.aPresBand > 0) {
+      const b = o + T.presRing / 2 + T.presBand / 2;
+      ctx.save(); rr(ctx, x - b, y - b, w + 2 * b, h + 2 * b, r + b);
+      ctx.strokeStyle = rgba(m.colour, T.aPresBand); ctx.lineWidth = T.presBand; ctx.stroke(); ctx.restore();
+    }
+  }
+  function presenceOver(ctx, x, y, w, h, r, m) {
+    const k = T.lineW / 2 + T.keyline / 2, o = ringOffset();
+    ctx.save();
+    rr(ctx, x - k, y - k, w + 2 * k, h + 2 * k, r + k); ctx.strokeStyle = T.keylineC; ctx.lineWidth = T.keyline; ctx.stroke();
+    rr(ctx, x - o, y - o, w + 2 * o, h + 2 * o, r + o); ctx.strokeStyle = m.colour; ctx.lineWidth = T.presRing; ctx.stroke();
+    ctx.restore();
+  }
   function drawClip(ctx, c) {
     const { x, y, w, h } = c;
     const r = T.rClip;
     const base = c.muted ? T.text3 : c.colour;
     const aMul = c.muted ? T.aMuted : 1;
     const person = c.drag;                         // another member is moving this clip
+    const pending = c.progress !== undefined && c.progress < 1;
+    const front = pending ? Math.floor(w * c.progress) : w;
 
     if (c.ghostX !== undefined) {
       const gc = person ? person.colour : T.text3;
       ctx.save();
-      rr(ctx, c.ghostX + 0.5, y + 0.5, w - 1, h - 1, r);
+      rr(ctx, c.ghostX + T.lineW / 2, y + T.lineW / 2, w - T.lineW, h - T.lineW, r);
       ctx.fillStyle = rgba(gc, T.aGhost); ctx.fill();
-      ctx.setLineDash([T.dash, T.dashGap]); ctx.strokeStyle = rgba(gc, T.aGhostEdge); ctx.lineWidth = T.line; ctx.stroke();
+      ctx.setLineDash([T.dash, T.dashGap]); ctx.strokeStyle = rgba(gc, T.aGhostEdge); ctx.lineWidth = T.lineW; ctx.stroke();
       ctx.restore();
     }
-
-    // presence: steady halo at rest, stronger while they drag (exp falloff outside the SDF)
-    if (person) {
-      const p = () => rr(ctx, x - 2.25, y - 2.25, w + 4.5, h + 4.5, r + 2);
-      glowStroke(ctx, person.colour, T.aHalo, T.halo, p);
-      if (person.dragging) glowStroke(ctx, person.colour, T.aGlow, T.glow, p);
-    }
+    if (person) presenceUnder(ctx, x, y, w, h, r, person);
 
     ctx.save();
     rr(ctx, x, y, w, h, r); ctx.clip();
-    const hasStrip = w >= 10 && h >= 40;
+    const hasStrip = w >= T.lodStripW && h >= T.lodStripH;
     if (c.missing) {
       ctx.fillStyle = T.surface1; ctx.fillRect(x, y, w, h);
       ctx.strokeStyle = rgba(T.text3, T.aStripe); ctx.lineWidth = T.lineBold;
@@ -1254,36 +1540,38 @@ ul.risks b { color: var(--color-text); }
       for (let s = -h; s < w + h; s += T.stripe) { ctx.moveTo(x + s, y + h); ctx.lineTo(x + s + h, y); }
       ctx.stroke();
     } else {
+      // body: the arrived part at the body alpha; past the arrival front it stays dark
       ctx.fillStyle = T.surface1; ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = rgba(base, T.aBody * aMul + (person || c.ownDrag ? T.aDrag : 0)); ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = rgba(base, T.aBody * aMul + (person || c.ownDrag ? T.aDrag : 0)); ctx.fillRect(x, y, front, h);
+      if (pending) { ctx.fillStyle = rgba(base, T.aPending); ctx.fillRect(x + front, y, w - front, h); }
       if (hasStrip) {
         ctx.fillStyle = rgba(base, T.aStrip * aMul); ctx.fillRect(x, y, w, T.strip);
         if (c.muted) { // muted: a hatch on the strip, so it is not told by grey alone
           ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, T.strip); ctx.clip();
-          ctx.strokeStyle = rgba(T.text3, T.aHatch); ctx.lineWidth = T.line; ctx.beginPath();
-          for (let s = -T.strip; s < w + T.strip; s += T.stripe / 1.75) { ctx.moveTo(x + s, y + T.strip); ctx.lineTo(x + s + T.strip, y); }
+          ctx.strokeStyle = rgba(T.text3, T.aHatch); ctx.lineWidth = T.lineW; ctx.beginPath();
+          for (let s = -T.strip; s < w + T.strip; s += T.stripe / 2) { ctx.moveTo(x + s, y + T.strip); ctx.lineTo(x + s + T.strip, y); }
           ctx.stroke(); ctx.restore();
         }
       }
 
       // waveform: one filled shape; colour is a vertical gradient from the edge (track) to the lifted core
-      const top = y + (hasStrip ? T.strip + 2 : 3), bot = y + h - 3;
+      const top = y + (hasStrip ? T.strip + T.space0 : T.wavePad), bot = y + h - T.wavePad;
       const mid = (top + bot) / 2, half = (bot - top) / 2;
-      const upto = c.progress === undefined ? w : Math.floor(w * c.progress);
+      const core = mix(base, T.waveLift, T.aWaveLift);
       const hi = [], lo = [];
-      for (let px = 0; px <= upto; px++) {
+      for (let px = 0; px <= front; px++) {
         const b = px / c.pxPerBeat;
         const a = amp(c.kind, b, c.startBeat + b, w / c.pxPerBeat, c.seed) * (c.gain || 1) * fadeGain(px, w, c.fadeIn || 0, c.fadeOut || 0);
         const j = hash(px * 1.7 + c.seed);
         hi.push(mid - Math.min(1, a * (0.92 + 0.08 * j)) * half);
         lo.push(mid + Math.min(1, a * (0.86 + 0.14 * hash(px * 2.3 + c.seed + 9))) * half);
       }
-      if (upto > 0) {
+      if (front > 0) {
         let fill;
         if (c.muted) fill = rgba(T.text3, T.aMutedWave);
         else {
           fill = ctx.createLinearGradient(0, top, 0, bot);
-          const edge = rgba(base, T.aWaveEdge), core = mix(base, T.waveLift, T.aWaveLift);
+          const edge = rgba(base, T.aWaveEdge);
           fill.addColorStop(0, edge); fill.addColorStop(0.5, core); fill.addColorStop(1, edge);
         }
         ctx.beginPath(); ctx.moveTo(x, hi[0]);
@@ -1293,16 +1581,33 @@ ul.risks b { color: var(--color-text); }
         // "now" band: waveform lifted under the playhead, scaled by the level
         if (c.nowX !== undefined && c.level > 0 && !c.muted) {
           const nx = c.nowX - x;
-          if (nx > -10 && nx < w + 10) {
-            const bg = ctx.createLinearGradient(x + nx - 10, 0, x + nx + 2, 0);
+          if (nx > -T.nowBand && nx < w + T.nowBand) {
+            const bg = ctx.createLinearGradient(c.nowX - T.nowBand, 0, c.nowX + T.space0, 0);
             bg.addColorStop(0, rgba(T.playhead, 0)); bg.addColorStop(1, rgba(T.playhead, T.aNow * c.level));
             ctx.fillStyle = bg; ctx.fill();
           }
         }
       }
-      if (c.progress !== undefined && upto < w) {
+      if (pending) {
+        // ahead of the front: a dotted centre line, and a slow sweep of light passing over it (decoration: stops
+        // under reduced motion). Shader: exp(-|x - s| / r), s = mix(front, w, fract(u_time / --motion-shimmer)).
         ctx.fillStyle = rgba(base, T.aDots);
-        for (let px = upto + 3; px < w; px += T.dash) ctx.fillRect(x + px, mid - 0.5, 2, 1);
+        for (let px = front + T.dashGap; px < w; px += T.dash) ctx.fillRect(x + px, mid - T.lineW / 2, T.space0, T.lineW);
+        if (T.motionShimmer > 0 && !reduced()) {
+          const ph = (NOW % T.motionShimmer) / T.motionShimmer;
+          const sx = x + front - T.shimmer + (w - front + 2 * T.shimmer) * ph;
+          ctx.save(); ctx.beginPath(); ctx.rect(x + front, top, w - front, bot - top); ctx.clip();
+          bandX(ctx, sx, T.shimmer, core, T.aShimmer, top, bot - top, 'both');
+          ctx.restore();
+        }
+        // the front: where the light has reached. The sender's colour, trailing their halo back over the fresh
+        // peaks (or the flat band where halos are off); the lifted track colour when the file is local.
+        const fc = c.member ? c.member.colour : core, fx = x + front;
+        if (c.member) {
+          bandX(ctx, fx, T.glow, fc, T.aHalo, top, bot - top, 'left');
+          if (T.aPresBand > 0) { ctx.fillStyle = rgba(fc, T.aPresBand); ctx.fillRect(fx - T.presBand, top, T.presBand, bot - top); }
+        }
+        ctx.fillStyle = fc; ctx.fillRect(fx - T.lineBold / 2, top, T.lineBold, bot - top);
       }
 
       // fade shading and curve
@@ -1313,129 +1618,127 @@ ul.risks b { color: var(--color-text); }
         else { ctx.moveTo(x + w, y); curve(len, false); ctx.lineTo(x + w - len, y); }
         ctx.closePath(); ctx.fillStyle = rgba(T.shade, T.aFade); ctx.fill();
         const hot = c.curveHover === (inward ? 'in' : 'out');
-        if (hot && c.showHit) { ctx.save(); ctx.beginPath(); curve(len, inward); ctx.strokeStyle = rgba(T.text, 0.12); ctx.lineWidth = T.hitCurve * 2; ctx.stroke(); ctx.restore(); }
+        if (hot && c.showHit) { ctx.save(); ctx.beginPath(); curve(len, inward); ctx.strokeStyle = rgba(T.text, T.aHitBand); ctx.lineWidth = T.hitCurve * 2; ctx.stroke(); ctx.restore(); }
         ctx.beginPath(); curve(len, inward);
-        ctx.strokeStyle = hot ? T.text : rgba(T.text, T.aFadeCurve); ctx.lineWidth = hot ? T.ring : T.line; ctx.stroke();
+        ctx.strokeStyle = hot ? T.text : rgba(T.text, T.aFadeCurve); ctx.lineWidth = hot ? T.ring : T.lineW; ctx.stroke();
         if (hot) { // bend point: drag to bend, double-click to reset (#198)
           const t = 0.5, bx = inward ? x + len * t : x + w - len * t, by = bot - (bot - top) * Math.sin(t * Math.PI / 2);
           ctx.beginPath(); ctx.arc(bx, by, T.handle / 2, 0, Math.PI * 2); ctx.fillStyle = T.text; ctx.fill();
-          ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.stroke();
+          ctx.strokeStyle = T.keylineC; ctx.lineWidth = T.keyline; ctx.stroke();
         }
       };
       if (c.fadeIn) shade(c.fadeIn, true);
       if (c.fadeOut) shade(c.fadeOut, false);
 
       // gain line on the selected clip
-      if (c.selected && w > 60) {
-        const gy = top + (bot - top) * 0.5 * (1 - (c.gain || 1)) + 1;
-        ctx.strokeStyle = rgba(T.selection, T.aGainLine); ctx.setLineDash([T.dashGap, T.dashGap]); ctx.lineWidth = T.line;
+      if (c.selected && w > T.lodTag) {
+        const gy = top + (bot - top) * 0.5 * (1 - (c.gain || 1)) + T.lineW;
+        ctx.strokeStyle = rgba(T.selection, T.aGainLine); ctx.setLineDash([T.dashGap, T.dashGap]); ctx.lineWidth = T.lineW;
         ctx.beginPath(); ctx.moveTo(x + (c.fadeIn || 0), gy); ctx.lineTo(x + w - (c.fadeOut || 0), gy); ctx.stroke(); ctx.setLineDash([]);
       }
 
       // strip contents: someone's name tag (inside the clip, keylined), then the clip name, then a quantised number
-      let nameX = x + 6;
-      if (hasStrip && person && w >= 60) nameX = tag(ctx, x + 3, y + (T.strip - T.tagH + 2) / 2, person.name, person.colour, person.on, { inset: true }) + x + 3 + 5;
-      if (c.selected && w >= 24) nameX = Math.max(nameX, fadeHandleX(c, 'in') + (c.hot && c.hot.fadeIn ? T.handleHover : T.handle) / 2 + 4); // never under the fade handle
-      let rightLimit = x + w - 6;
-      if (hasStrip && c.progress !== undefined && c.progress < 1 && w > 70) {
+      let nameX = x + T.clipPad;
+      if (hasStrip && person && w >= T.lodTag) nameX = x + T.inset + tag(ctx, x + T.inset, y + (T.strip - T.tagH + T.space0) / 2, person.name, person.colour, person.on, { inset: true }) + T.tagPad;
+      if (c.selected && w >= T.lodTrim) nameX = Math.max(nameX, fadeHandleX(c, 'in') + (c.hot && c.hot.fadeIn ? T.handleHover : T.handle) / 2 + T.space1); // never under the fade handle
+      let rightLimit = x + w - T.clipPad;
+      if (hasStrip && pending && w > T.lodPercent) {
         // whole percent from a digit strip in the label texture (11 glyphs), tabular mono
         ctx.font = font(T.wMed, T.t2xs, T.fontMono); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
-        ctx.fillStyle = T.text; ctx.fillText(Math.round(c.progress * 100) + '%', x + w - 6, y + T.strip / 2 + 0.5); ctx.textAlign = 'left';
-        rightLimit -= ctx.measureText('100%').width + 6;
+        ctx.fillStyle = T.text; ctx.fillText(Math.round(c.progress * 100) + '%', x + w - T.clipPad, y + T.strip / 2 + 0.5); ctx.textAlign = 'left';
+        rightLimit -= ctx.measureText('100%').width + T.clipPad;
       }
-      if (c.selected && w >= 64) rightLimit = Math.min(rightLimit, x + w / 2 - T.handle);
-      if (hasStrip && w >= 28 && c.name) {
+      if (c.selected && w >= T.lodGain) rightLimit = Math.min(rightLimit, x + w / 2 - T.handle);
+      if (hasStrip && w >= T.lodName && c.name) {
         ctx.font = font(T.wBold, T.txs, T.fontUi);
         const avail = rightLimit - nameX;
         const tw = ctx.measureText(c.name).width;
         const col = c.muted ? T.text2 : T.text;
         if (tw > avail) {
-          const tg = ctx.createLinearGradient(nameX + avail - 14, 0, nameX + avail, 0);
+          const tg = ctx.createLinearGradient(nameX + avail - T.space4, 0, nameX + avail, 0);
           tg.addColorStop(0, col); tg.addColorStop(1, rgba(col, 0)); ctx.fillStyle = tg;
         } else ctx.fillStyle = col;
         ctx.textBaseline = 'middle';
-        if (avail > 8) ctx.fillText(c.name, nameX, y + T.strip / 2 + 0.5);
+        if (avail > T.clipPad) ctx.fillText(c.name, nameX, y + T.strip / 2 + 0.5);
       }
     }
 
     // missing label
     if (c.missing) {
       ctx.fillStyle = T.text2; ctx.font = font(T.wBold, T.txs, T.fontUi); ctx.textBaseline = 'middle';
-      if (w >= 60) {
-        drawWarn(ctx, x + 7, y + 6, T.text2);
-        ctx.fillText(c.name, x + 24, y + 13);
+      if (w >= T.lodTag) {
+        drawWarn(ctx, x + T.clipPad, y + T.clipPad, T.text2);
+        ctx.fillText(c.name, x + T.clipPad + T.iconSm + T.space1, y + T.clipPad + T.iconSm / 2);
         ctx.font = font(T.wMed, T.t2xs, T.fontUi); ctx.fillStyle = T.text2;
-        ctx.fillText('Not on this machine', x + 8, y + h - 12);
-      } else drawWarn(ctx, x + w / 2 - 6, y + h / 2 - 6, T.text2);
+        ctx.fillText('Not on this machine', x + T.clipPad, y + h - T.clipPad - T.t2xs / 2);
+      } else drawWarn(ctx, x + w / 2 - T.iconSm / 2, y + h / 2 - T.iconSm / 2, T.text2);
     }
     ctx.restore();
 
     // edge: full track colour (>= 3:1 on lanes), line-strong when muted, dashed when missing
     ctx.save();
-    rr(ctx, x + 0.5, y + 0.5, w - 1, h - 1, r);
+    rr(ctx, x + T.lineW / 2, y + T.lineW / 2, w - T.lineW, h - T.lineW, r);
     if (c.missing) { ctx.setLineDash([T.dash, T.dashGap]); ctx.strokeStyle = T.missing; }
     else if (c.muted) ctx.strokeStyle = T.lineStrong;
-    else if (c.hover) ctx.strokeStyle = mix(base, T.text, 0.45);
+    else if (c.hover) ctx.strokeStyle = mix(base, T.text, T.aHoverLift);
     else ctx.strokeStyle = rgba(base, T.aEdge);
-    ctx.lineWidth = c.hover ? T.lineBold : T.line; ctx.stroke(); ctx.restore();
+    ctx.lineWidth = c.hover ? T.lineBold : T.lineW; ctx.stroke(); ctx.restore();
 
-    // upload progress along the bottom, in the sender's colour
+    // arrival bar along the bottom, in the sender's colour; bytes, so it moves under reduced motion too
     if (c.progress !== undefined && c.member) {
       ctx.save();
-      ctx.shadowColor = rgba(c.member.colour, T.aHalo); ctx.shadowBlur = T.halo * 2;
-      ctx.fillStyle = c.member.colour; ctx.fillRect(x + 2, y + h - 3, Math.max(0, (w - 4) * c.progress), 2);
+      if (T.aHalo > 0 && T.halo > 0) { ctx.shadowColor = rgba(c.member.colour, T.aHalo); ctx.shadowBlur = T.halo * 2; }
+      ctx.fillStyle = c.member.colour; ctx.fillRect(x + T.space0, y + h - T.wavePad, Math.max(0, (w - 2 * T.space0) * c.progress), T.progressH);
       ctx.restore();
       if (c.flash) {
-        ctx.save(); rr(ctx, x - 0.5, y - 0.5, w + 1, h + 1, r + 1);
-        ctx.strokeStyle = rgba(c.member.colour, c.flash); ctx.lineWidth = T.ring; ctx.shadowColor = rgba(c.member.colour, c.flash * T.aGlow); ctx.shadowBlur = T.glow; ctx.stroke(); ctx.restore();
+        ctx.save(); rr(ctx, x - T.lineW / 2, y - T.lineW / 2, w + T.lineW, h + T.lineW, r + T.lineW);
+        ctx.strokeStyle = rgba(c.member.colour, c.flash); ctx.lineWidth = T.ring;
+        if (T.aGlow > 0) { ctx.shadowColor = rgba(c.member.colour, c.flash * T.aGlow); ctx.shadowBlur = T.glow; }
+        ctx.stroke(); ctx.restore();
       }
     }
 
-    // someone else's outline: ink keyline, then their colour
-    if (person) {
-      ctx.save();
-      rr(ctx, x - 1, y - 1, w + 2, h + 2, r + 1); ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.stroke();
-      rr(ctx, x - 2.25, y - 2.25, w + 4.5, h + 4.5, r + 2); ctx.strokeStyle = person.colour; ctx.lineWidth = T.lineBold; ctx.stroke();
-      ctx.restore();
-    }
+    if (person) presenceOver(ctx, x, y, w, h, r, person);
 
     // hover: hollow hints where the handles will be
-    if (c.hover && !c.selected && w >= 64) {
-      ctx.save(); ctx.strokeStyle = rgba(T.text, T.aFadeCurve); ctx.lineWidth = T.line;
+    if (c.hover && !c.selected && w >= T.lodGain) {
+      ctx.save(); ctx.strokeStyle = rgba(T.text, T.aFadeCurve); ctx.lineWidth = T.lineW;
       const s = T.handle;
-      [fadeHandleX(c, 'in'), fadeHandleX(c, 'out')].forEach((hx) => ctx.strokeRect(hx - s / 2 + 0.5, y - s / 2 + 1.5, s - 1, s - 1));
+      [fadeHandleX(c, 'in'), fadeHandleX(c, 'out')].forEach((hx) => ctx.strokeRect(hx - s / 2 + 0.5, y - s / 2 + T.lineW + 0.5, s - T.lineW, s - T.lineW));
       ctx.restore();
     }
 
     // selection: flush 1.5 px outline, trim bars, handles
     if (c.selected) {
       ctx.save();
-      rr(ctx, x - 1, y - 1, w + 2, h + 2, r + 1);
+      const so = T.lineW;
+      rr(ctx, x - so, y - so, w + 2 * so, h + 2 * so, r + so);
       ctx.strokeStyle = T.selection; ctx.lineWidth = T.lineBold; ctx.stroke();
-      if (w >= 24) {
+      if (w >= T.lodTrim) {
         ctx.fillStyle = T.selection;
-        rr(ctx, x, y + 4, T.trim, h - 8, 1.5); ctx.fill();
-        rr(ctx, x + w - T.trim, y + 4, T.trim, h - 8, 1.5); ctx.fill();
+        rr(ctx, x, y + T.space1, T.trim, h - 2 * T.space1, T.rXs); ctx.fill();
+        rr(ctx, x + w - T.trim, y + T.space1, T.trim, h - 2 * T.space1, T.rXs); ctx.fill();
         const hot = c.hot || {};
+        const hy = y + T.lineW;
         const sq = (hx, state) => {
           const s = state ? T.handleHover : T.handle;
-          if (state === 'active') glowStroke(ctx, T.selection, T.aGlow, T.halo, () => { ctx.beginPath(); ctx.rect(hx - s / 2, y - s / 2 + 1, s, s); });
-          ctx.fillStyle = T.selection; ctx.fillRect(hx - s / 2, y - s / 2 + 1, s, s);
-          ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.strokeRect(hx - s / 2 + 0.5, y - s / 2 + 1.5, s - 1, s - 1);
+          if (state === 'active') glowStroke(ctx, T.selection, T.aGlow, T.halo, () => { ctx.beginPath(); ctx.rect(hx - s / 2, hy - s / 2, s, s); });
+          ctx.fillStyle = T.selection; ctx.fillRect(hx - s / 2, hy - s / 2, s, s);
+          ctx.strokeStyle = T.keylineC; ctx.lineWidth = T.keyline; ctx.strokeRect(hx - s / 2 + 0.5, hy - s / 2 + 0.5, s - T.keyline, s - T.keyline);
         };
         sq(fadeHandleX(c, 'in'), hot.fadeIn); sq(fadeHandleX(c, 'out'), hot.fadeOut);
-        if (w >= 64) {
-          const s = hot.gain ? T.handleHover : T.handle;
-          if (hot.gain === 'active') glowStroke(ctx, T.selection, T.aGlow, T.halo, () => { ctx.beginPath(); ctx.arc(x + w / 2, y + 1, s / 2 + 0.5, 0, Math.PI * 2); });
-          ctx.beginPath(); ctx.arc(x + w / 2, y + 1, s / 2 + 0.5, 0, Math.PI * 2);
-          ctx.fillStyle = T.selection; ctx.fill(); ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.stroke();
+        if (w >= T.lodGain) {
+          const s = hot.gain ? T.handleHover : T.handle, gr = s / 2 + T.lineW / 2;
+          if (hot.gain === 'active') glowStroke(ctx, T.selection, T.aGlow, T.halo, () => { ctx.beginPath(); ctx.arc(x + w / 2, hy, gr, 0, Math.PI * 2); });
+          ctx.beginPath(); ctx.arc(x + w / 2, hy, gr, 0, Math.PI * 2);
+          ctx.fillStyle = T.selection; ctx.fill(); ctx.strokeStyle = T.keylineC; ctx.lineWidth = T.keyline; ctx.stroke();
         }
-        if (c.showHit) { // hit areas: documentation overlay only, never drawn in the app, so its values are not tokens
-          ctx.setLineDash([2, 2]); ctx.strokeStyle = rgba(T.text, 0.55); ctx.lineWidth = T.line;
+        if (c.showHit) { // hit areas: documentation overlay only, never drawn in the app
+          ctx.setLineDash([T.space0, T.space0]); ctx.strokeStyle = rgba(T.text, T.aHitLine); ctx.lineWidth = T.lineW;
           const hh = T.hitHandle;
-          [fadeHandleX(c, 'in'), fadeHandleX(c, 'out'), w >= 64 ? x + w / 2 : null].forEach((hx) => { if (hx !== null) ctx.strokeRect(hx - hh / 2 + 0.5, y + 1 - hh / 2 + 0.5, hh - 1, hh - 1); });
-          ctx.strokeRect(x - T.hitTrimOut + 0.5, y + hh / 2 + 2.5, T.hitTrimOut + T.hitTrimIn - 1, h - hh / 2 - 5);
-          ctx.strokeRect(x + w - T.hitTrimIn + 0.5, y + hh / 2 + 2.5, T.hitTrimOut + T.hitTrimIn - 1, h - hh / 2 - 5);
+          [fadeHandleX(c, 'in'), fadeHandleX(c, 'out'), w >= T.lodGain ? x + w / 2 : null].forEach((hx) => { if (hx !== null) ctx.strokeRect(hx - hh / 2 + 0.5, hy - hh / 2 + 0.5, hh - T.lineW, hh - T.lineW); });
+          ctx.strokeRect(x - T.hitTrimOut + 0.5, y + hh / 2 + T.space0 + 0.5, T.hitTrimOut + T.hitTrimIn - T.lineW, h - hh / 2 - T.space1 - T.lineW);
+          ctx.strokeRect(x + w - T.hitTrimIn + 0.5, y + hh / 2 + T.space0 + 0.5, T.hitTrimOut + T.hitTrimIn - T.lineW, h - hh / 2 - T.space1 - T.lineW);
           ctx.setLineDash([]);
         }
       }
@@ -1444,7 +1747,7 @@ ul.risks b { color: var(--color-text); }
 
     // keyboard focus: a light ring outside the clip with an ink gap; a shape, so it reads apart from yellow selection
     if (c.focused) {
-      const o = (c.selected ? 2.5 : 1) + T.focusGapW;
+      const o = (c.selected ? T.lineW + T.lineBold : T.lineW) + T.focusGapW;
       ctx.save();
       rr(ctx, x - o + T.focusGapW / 2, y - o + T.focusGapW / 2, w + 2 * o - T.focusGapW, h + 2 * o - T.focusGapW, r + o);
       ctx.strokeStyle = T.focusGap; ctx.lineWidth = T.focusGapW; ctx.stroke();
@@ -1455,9 +1758,11 @@ ul.risks b { color: var(--color-text); }
     }
   }
 
+  // The warning glyph, drawn at --size-icon-sm from the 16-unit icon grid
   function drawWarn(ctx, x, y, col) {
-    ctx.save(); ctx.translate(x, y); ctx.scale(0.8, 0.8);
-    ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
+    const k = T.iconSm / 16;
+    ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+    ctx.strokeStyle = col; ctx.lineWidth = T.lineBold / k; ctx.lineJoin = 'round';
     ctx.beginPath(); ctx.moveTo(8, 2.75); ctx.lineTo(14, 13); ctx.lineTo(2, 13); ctx.closePath(); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(8, 6.5); ctx.lineTo(8, 9.5); ctx.stroke();
     ctx.fillStyle = col; ctx.beginPath(); ctx.arc(8, 11.4, 0.9, 0, Math.PI * 2); ctx.fill();
@@ -1470,12 +1775,12 @@ ul.risks b { color: var(--color-text); }
     ctx.save();
     ctx.font = font(T.wHeavy, T.t2xs, T.fontUi);
     const tw = ctx.measureText(text).width;
-    const h = opt.inset ? T.tagH - 2 : T.tagH, w = tw + 10;
-    rr(ctx, x, y, w, h, h / 2);
+    const h = opt.inset ? T.tagH - T.space0 : T.tagH, w = tw + 2 * T.tagPad;
+    rr(ctx, x, y, w, h, T.rTag);   // rr clamps to h / 2, so a pill radius gives a pill
     ctx.fillStyle = colour; ctx.fill();
-    ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.stroke();
+    ctx.strokeStyle = T.keylineC; ctx.lineWidth = T.keyline; ctx.stroke();
     ctx.fillStyle = on; ctx.textBaseline = 'middle';
-    ctx.fillText(text, x + 5, y + h / 2 + 0.5);
+    ctx.fillText(text, x + T.tagPad, y + h / 2 + 0.5);
     ctx.restore();
     return w;
   }
@@ -1485,8 +1790,8 @@ ul.risks b { color: var(--color-text); }
     ctx.save();
     ctx.translate(x, y); const k = T.pointer / 16; ctx.scale(k, k);
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 14); ctx.lineTo(3.8, 10.6); ctx.lineTo(6.6, 16.2); ctx.lineTo(8.8, 15.2); ctx.lineTo(6.1, 9.8); ctx.lineTo(11, 9.6); ctx.closePath();
-    ctx.shadowColor = rgba(colour, T.aHalo * 1.5); ctx.shadowBlur = T.halo * 2;
-    ctx.fillStyle = colour; ctx.fill(); ctx.shadowBlur = 0; ctx.strokeStyle = T.shade; ctx.lineWidth = T.lineBold; ctx.stroke();
+    if (T.aHalo > 0 && T.halo > 0) { ctx.shadowColor = rgba(colour, T.aHalo); ctx.shadowBlur = T.halo * 2; }
+    ctx.fillStyle = colour; ctx.fill(); ctx.shadowBlur = 0; ctx.strokeStyle = T.keylineC; ctx.lineWidth = T.lineBold / k; ctx.stroke();
     ctx.restore();
   }
 
@@ -1497,84 +1802,106 @@ ul.risks b { color: var(--color-text); }
     for (let r = 0; r < o.rows; r++) {
       ctx.fillStyle = T.lane[r % 2]; ctx.fillRect(0, o.top + r * T.track_h, o.w, T.track_h);
       if (r === o.selectedRow) { ctx.fillStyle = rgba(T.text, T.aLaneSel); ctx.fillRect(0, o.top + r * T.track_h, o.w, T.track_h); }
-      ctx.fillStyle = T.lineFaint; ctx.fillRect(0, o.top + (r + 1) * T.track_h - 1, o.w, 1);
+      ctx.fillStyle = T.lineFaint; ctx.fillRect(0, o.top + (r + 1) * T.track_h - T.lineW, o.w, T.lineW);
     }
     const lanesBottom = o.top + o.rows * T.track_h;
     if (o.h > lanesBottom) { ctx.fillStyle = T.surface0; ctx.fillRect(0, lanesBottom, o.w, o.h - lanesBottom); }
     for (let beat = 0; beat * ppb <= o.w; beat++) {
       const x = Math.round(beat * ppb);
-      ctx.fillStyle = beat % 4 === 0 ? T.line : T.lineFaint;
-      ctx.fillRect(x, o.top, 1, lanesBottom - o.top);
+      ctx.fillStyle = beat % 4 === 0 ? T.lineC : T.lineFaint;
+      ctx.fillRect(x, o.top, T.lineW, lanesBottom - o.top);
     }
     if (o.loop) {
       const lx = (o.loop[0] - o.firstBar) * barPx, lw = (o.loop[1] - o.loop[0]) * barPx;
-      ctx.fillStyle = rgba(T.loop, o.loopOn ? T.aLoopLane : T.aLoopLane * 0.4);
+      ctx.fillStyle = rgba(T.loop, o.loopOn ? T.aLoopLane : T.aLoopLaneOff);
       ctx.fillRect(lx, o.top, lw, lanesBottom - o.top);
-      if (o.loopOn) { ctx.fillStyle = rgba(T.loop, T.aLoopLine); ctx.fillRect(lx, o.top, 1, lanesBottom - o.top); ctx.fillRect(lx + lw - 1, o.top, 1, lanesBottom - o.top); }
+      if (o.loopOn) { ctx.fillStyle = rgba(T.loop, T.aLoopLine); ctx.fillRect(lx, o.top, T.lineW, lanesBottom - o.top); ctx.fillRect(lx + lw - T.lineW, o.top, T.lineW, lanesBottom - o.top); }
     }
   }
   function drawRuler(ctx, o) {
     const ppb = o.pxPerBeat, barPx = ppb * 4, H = T.ruler_h;
+    const bandTop = H - T.lineW - T.loopBand;     // the loop band sits on the ruler's bottom line
     ctx.fillStyle = T.surface1; ctx.fillRect(0, 0, o.w, H);
-    ctx.fillStyle = T.line; ctx.fillRect(0, H - 1, o.w, 1);
+    ctx.fillStyle = T.lineC; ctx.fillRect(0, H - T.lineW, o.w, T.lineW);
     if (o.loop) {
       const lx = (o.loop[0] - o.firstBar) * barPx, lw = (o.loop[1] - o.loop[0]) * barPx;
-      ctx.fillStyle = rgba(T.loop, o.loopOn ? T.aLoopBand : T.aLoopBand * 0.5);
-      ctx.fillRect(lx, H - 9, lw, 8);
+      ctx.fillStyle = rgba(T.loop, o.loopOn ? T.aLoopBand : T.aLoopBandOff);
+      ctx.fillRect(lx, bandTop, lw, T.loopBand);
       ctx.fillStyle = o.loopOn ? T.loop : T.text3;
-      ctx.fillRect(lx, H - 9, 2, 8); ctx.fillRect(lx + lw - 2, H - 9, 2, 8);
-      ctx.fillRect(lx, H - 9, 6, 2); ctx.fillRect(lx + lw - 6, H - 9, 6, 2);
+      ctx.fillRect(lx, bandTop, T.loopEnd, T.loopBand); ctx.fillRect(lx + lw - T.loopEnd, bandTop, T.loopEnd, T.loopBand);
+      ctx.fillRect(lx, bandTop, T.loopCap, T.loopEnd); ctx.fillRect(lx + lw - T.loopCap, bandTop, T.loopCap, T.loopEnd);
     }
     ctx.font = font(T.wMed, T.t2xs, T.fontMono); ctx.textBaseline = 'top';
+    const tickBottom = bandTop - T.lineW;
     for (let beat = 0; beat * ppb <= o.w; beat++) {
       const x = Math.round(beat * ppb);
       if (beat % 4 === 0) {
-        ctx.fillStyle = T.lineStrong; ctx.fillRect(x, 4, 1, H - 14);
-        ctx.fillStyle = T.text2; ctx.fillText(String(o.firstBar + beat / 4), x + 4, 4);
-      } else { ctx.fillStyle = T.line; ctx.fillRect(x, H - 14, 1, 4); }
+        ctx.fillStyle = T.lineStrong; ctx.fillRect(x, T.space1, T.lineW, tickBottom - T.space1);
+        ctx.fillStyle = T.text2; ctx.fillText(String(o.firstBar + beat / 4), x + T.space1, T.space1);
+      } else { ctx.fillStyle = T.lineC; ctx.fillRect(x, tickBottom - T.tick, T.lineW, T.tick); }
     }
   }
-  // Own playhead: a light beam. 2 px line, a circle-SDF cap on the ruler, and, only while sound plays,
-  // an exp() glow and two pairs of "broadcast" arcs (annulus SDF segments, as in the logo) scaled by u_level.
-  function drawPlayhead(ctx, x, top, bottom, level, playing) {
-    const col = T.playhead;
-    const g = !playing ? 0 : reduced() ? 0.3 : Math.min(1, level);
-    if (g > 0) {
-      const rad = T.glow * (0.6 + 1.2 * g);
-      const grd = ctx.createLinearGradient(x - rad, 0, x + rad, 0);
-      grd.addColorStop(0, rgba(col, 0)); grd.addColorStop(0.5, rgba(col, T.aPlayheadGlow * g)); grd.addColorStop(1, rgba(col, 0));
-      ctx.fillStyle = grd; ctx.fillRect(x - rad, top, rad * 2, bottom - top);
+  // Own playhead: a light line, and, only while sound plays, an exp() glow in the lanes scaled by u_level.
+  // Its top meets the ruler in one of four ways (data-playhead on <html>; one uniform branch in the shader):
+  //   A  circle-SDF cap at the ruler's top with two pairs of level arcs (annulus segments): the original
+  //   B  flat tab flush with the ruler's bottom edge (rounded-rect SDF, top corners only): the default
+  //   C  no head: the line runs through the ruler and widens to a bar across the loop band
+  //   D  inverted wedge at the ruler's top: three half-plane tests
+  function drawPlayhead(ctx, x, top, bottom, level, playing, variant) {
+    variant = variant || root.dataset.playhead || 'b';
+    const col = T.playhead, H = T.ruler_h, lw = T.playheadW;
+    const g = !playing ? 0 : reduced() ? T.levelStill : Math.min(1, level);
+    const glowTop = variant === 'a' ? top : Math.max(top, H);   // B-D keep the ruler quiet: the glow is in the lanes only
+    if (g > 0 && T.aPlayheadGlow > 0) {
+      const rad = T.glowMin + (T.glowMax - T.glowMin) * g;
+      bandX(ctx, x, rad, col, T.aPlayheadGlow * g, glowTop, bottom - glowTop, 'both');
     }
-    ctx.fillStyle = col; ctx.fillRect(x - T.playheadW / 2, top, T.playheadW, bottom - top);
-    const cy = T.cap / 2 + 3;
-    ctx.beginPath(); ctx.arc(x, cy, T.cap / 2, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
-    ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.stroke();
-    if (g > 0) {
-      ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = T.lineBold;
-      [[T.cap * 0.95, 0.9], [T.cap * 1.45, 0.5]].forEach(([rad, a]) => {
-        ctx.strokeStyle = rgba(col, a * g);
-        ctx.beginPath(); ctx.arc(x, cy, rad, -0.6, 0.6); ctx.stroke();
-        ctx.beginPath(); ctx.arc(x, cy, rad, Math.PI - 0.6, Math.PI + 0.6); ctx.stroke();
-      });
-      ctx.restore();
+    const ink = () => { ctx.strokeStyle = T.keylineC; ctx.lineWidth = T.keyline; ctx.stroke(); };
+    ctx.fillStyle = col;
+    if (variant === 'a') {
+      ctx.fillRect(x - lw / 2, top, lw, bottom - top);
+      const cy = T.cap / 2 + T.space0;
+      ctx.beginPath(); ctx.arc(x, cy, T.cap / 2, 0, Math.PI * 2); ctx.fill(); ink();
+      if (g > 0) {
+        ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = T.lineBold;
+        [[T.arc1, T.aArc1], [T.arc2, T.aArc2]].forEach(([rad, a]) => {
+          ctx.strokeStyle = rgba(col, a * g);
+          ctx.beginPath(); ctx.arc(x, cy, rad, -T.arcAngle, T.arcAngle); ctx.stroke();
+          ctx.beginPath(); ctx.arc(x, cy, rad, Math.PI - T.arcAngle, Math.PI + T.arcAngle); ctx.stroke();
+        });
+        ctx.restore();
+      }
+    } else if (variant === 'b') {
+      const tx = x - T.tabW / 2, ty = H - T.tabH, rad = T.rXs;
+      ctx.fillRect(x - lw / 2, H, lw, bottom - H);
+      const sides = () => { ctx.beginPath(); ctx.moveTo(tx, H); ctx.lineTo(tx, ty + rad); ctx.arcTo(tx, ty, tx + rad, ty, rad);
+        ctx.lineTo(tx + T.tabW - rad, ty); ctx.arcTo(tx + T.tabW, ty, tx + T.tabW, ty + rad, rad); ctx.lineTo(tx + T.tabW, H); };
+      sides(); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+      sides(); ink();   // the casing runs on the three outer sides only; the bottom sits on the ruler's line
+    } else if (variant === 'c') {
+      ctx.fillRect(x - lw / 2, top, lw, bottom - top);
+      ctx.fillRect(x - T.markW / 2, H - T.lineW - T.loopBand, T.markW, T.loopBand + T.lineW);
+    } else {
+      ctx.fillRect(x - lw / 2, top, lw, bottom - top);
+      ctx.beginPath(); ctx.moveTo(x - T.wedgeW / 2, top); ctx.lineTo(x + T.wedgeW / 2, top); ctx.lineTo(x, top + T.wedgeH); ctx.closePath();
+      ctx.fill(); ink();
     }
   }
-  // Someone else's playhead: 1 px in their colour with the steady presence halo, and a flag on the ruler
+  // Someone else's playhead: 1 px in their colour with the steady presence halo (or the flat band), and a flag
   function drawOtherPlayhead(ctx, x, top, bottom, m) {
-    const X = Math.round(x) + 0.5;
-    const grd = ctx.createLinearGradient(X - T.halo * 2, 0, X + T.halo * 2, 0);
-    grd.addColorStop(0, rgba(m.colour, 0)); grd.addColorStop(0.5, rgba(m.colour, T.aHalo * 0.6)); grd.addColorStop(1, rgba(m.colour, 0));
-    ctx.fillStyle = grd; ctx.fillRect(X - T.halo * 2, top, T.halo * 4, bottom - top);
-    ctx.fillStyle = rgba(m.colour, T.aOther); ctx.fillRect(X - 0.5, top, 1, bottom - top);
+    const X = Math.round(x) + T.otherW / 2;
+    bandX(ctx, X, T.halo * 2, m.colour, T.aHaloLine, top, bottom - top, 'both');
+    if (T.aPresBand > 0) { ctx.fillStyle = rgba(m.colour, T.aPresBand); ctx.fillRect(X - T.presBand / 2, top, T.presBand, bottom - top); }
+    ctx.fillStyle = rgba(m.colour, T.aOther); ctx.fillRect(X - T.otherW / 2, top, T.otherW, bottom - top);
   }
   function drawFlag(ctx, x, m) {
     ctx.save();
-    const s = T.flag, X = Math.round(x);
-    ctx.fillStyle = m.colour; ctx.fillRect(X, 3, 1, T.ruler_h - 3);
-    rr(ctx, X, 3, s, s - 1, T.rXs); ctx.fillStyle = m.colour; ctx.fill();
-    ctx.strokeStyle = T.shade; ctx.lineWidth = T.keyline; ctx.stroke();
+    const s = T.flag, X = Math.round(x), y0 = T.space0;
+    ctx.fillStyle = m.colour; ctx.fillRect(X, y0, T.otherW, T.ruler_h - y0);
+    rr(ctx, X, y0, s, s - T.lineW, T.rXs); ctx.fillStyle = m.colour; ctx.fill();
+    ctx.strokeStyle = T.keylineC; ctx.lineWidth = T.keyline; ctx.stroke();
     ctx.fillStyle = m.on; ctx.font = font(T.wHeavy, T.t2xs, T.fontUi); ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-    ctx.fillText(m.name[0], X + s / 2, 3 + (s - 1) / 2 + 0.5); ctx.textAlign = 'left';
+    ctx.fillText(m.name[0], X + s / 2, y0 + (s - T.lineW) / 2 + 0.5); ctx.textAlign = 'left';
     ctx.restore();
   }
 
@@ -1701,7 +2028,7 @@ ul.risks b { color: var(--color-text); }
     ctx.clearRect(0, 0, heroW, heroH);
     drawGrid(ctx, o);
     const lanesBottom = T.ruler_h + TRACKS.length * T.track_h;
-    if (heroH - lanesBottom > 40) {
+    if (heroH - lanesBottom > T.lodHint) {
       ctx.fillStyle = T.text3; ctx.font = font(T.wMed, T.txs, T.fontUi); ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
       ctx.fillText('Drop audio files here to add a track', heroW / 2, lanesBottom + (heroH - lanesBottom) / 2);
       ctx.textAlign = 'left';
@@ -1720,8 +2047,8 @@ ul.risks b { color: var(--color-text); }
         const opt = c[4] || {};
         const startBeat = (c[0] - 1) * 4;
         const clip = {
-          x: Math.round(startBeat * PPB) + 1, y: T.ruler_h + row * T.track_h + T.inset,
-          w: Math.round(c[1] * 4 * PPB) - 2, h: T.track_h - T.inset * 2 - 1,
+          x: Math.round(startBeat * PPB) + T.lineW, y: T.ruler_h + row * T.track_h + T.inset,
+          w: Math.round(c[1] * 4 * PPB) - 2 * T.lineW, h: clipH(),
           colour: T.track[t.colour - 1], name: c[2], kind: c[3] || t.kind, startBeat, pxPerBeat: PPB, seed: (c[0] * 13) | 0,
           muted: !!t.muted, selected: !!opt.selected, missing: !!opt.missing, hot: opt.hot,
           fadeIn: opt.fadeIn ? opt.fadeIn * 4 * PPB : 0, fadeOut: opt.fadeOut ? opt.fadeOut * 4 * PPB : 0,
@@ -1729,14 +2056,14 @@ ul.risks b { color: var(--color-text); }
         };
         if (opt.drag) { clip.drag = theo; clip.ghostX = Math.round((opt.ghost - 1) * 4 * PPB) + 1; clip.x += 4; }
         if (opt.progress !== undefined) { clip.progress = opt.progress; clip.member = MEMBERS.theo; }
-        if (opt.gainDb) gainTag = { text: opt.gainDb, x: clip.x + clip.w / 2 + T.handleHover / 2 + 4, y: clip.y + (T.strip - T.tagH) / 2 + 1 };
+        if (opt.gainDb) gainTag = { text: opt.gainDb, x: clip.x + clip.w / 2 + T.handleHover / 2 + T.space1, y: clip.y + (T.strip - T.tagH) / 2 + T.lineW };
         if (clip.selected || clip.drag) later.push(clip); else drawClip(ctx, clip);
       });
     });
     later.forEach((c) => drawClip(ctx, c));
     // Theo's pointer on the clip he is dragging (stays inside the Vox lane)
     const dragClipX = Math.round((10.5 - 1) * 4 * PPB) + 5;
-    drawPointer(ctx, dragClipX + 64, T.ruler_h + 3 * T.track_h + 34, theo.colour);
+    drawPointer(ctx, dragClipX + 64, T.ruler_h + 3 * T.track_h + 34, theo.colour); // scene position, not a token
 
     drawRuler(ctx, o);
     const theoX = (11 * 4 + 1.2) * PPB;
@@ -1750,7 +2077,7 @@ ul.risks b { color: var(--color-text); }
     TRACKS.forEach((t, i) => {
       const l = t.muted ? 0 : levels[i];
       const ph = peakHold[i];
-      if (l >= ph.v || now - ph.t > 1000) { ph.v = l; ph.t = now; }
+      if (l >= ph.v || now - ph.t > T.motionPeakHold) { ph.v = l; ph.t = now; }
       const m = ths[i] && ths[i].querySelectorAll('.meter i');
       if (m && m.length) {
         m[0].style.setProperty('--lvl', l.toFixed(3)); m[1].style.setProperty('--lvl', (l * 0.93).toFixed(3));
@@ -1807,13 +2134,14 @@ ul.risks b { color: var(--color-text); }
   }
   function clipSpecimen(canvas, cfg) {
     const W = 290, H = 110;
-    const ctx = setupCanvas(canvas, W, H);
+    const ctx = canvas._ctx || (canvas._ctx = setupCanvas(canvas, W, H));
+    ctx.clearRect(0, 0, W, H);
     const top = 24;
     ctx.fillStyle = T.surface0; ctx.fillRect(0, 0, W, H);
     drawGrid(ctx, { w: W, h: H, top, rows: 1, pxPerBeat: 18, firstBar: 1 });
     ctx.fillStyle = T.surface0; ctx.fillRect(0, top + T.track_h, W, H);
     const clip = Object.assign({
-      x: 18, y: top + T.inset, w: 236, h: T.track_h - T.inset * 2 - 1, colour: T.track[cfg.c || 0], kind: cfg.kind || 'keys',
+      x: 18, y: top + T.inset, w: 236, h: clipH(), colour: T.track[cfg.c || 0], kind: cfg.kind || 'keys',
       name: cfg.name || 'Rhodes chords', startBeat: 0, pxPerBeat: 18, seed: cfg.seed || 7,
     }, cfg.clip || {});
     if (cfg.drag) { clip.drag = { ...MEMBERS.theo, dragging: true }; clip.ghostX = clip.x - 14; clip.x += 10; clip.w -= 24; }
@@ -1826,24 +2154,50 @@ ul.risks b { color: var(--color-text); }
     const sel = { selected: true, gain: 0.84, x: 22, w: 230 };
     const specs = [
       ['Normal', { c: 1, kind: 'bass', name: 'Sub bass' }],
-      ['Hover: edge lightens, handle hints appear', { c: 1, kind: 'bass', name: 'Sub bass', clip: { hover: true } }],
+      ['Hover: edge mixes toward text, handle hints appear', { c: 1, kind: 'bass', name: 'Sub bass', clip: { hover: true } }],
       ['Selected: trim edges, fade and gain handles', { c: 2, kind: 'keys', clip: { ...sel } }],
       ['Keyboard focus on a selected clip', { c: 2, kind: 'keys', clip: { ...sel, focused: true } }],
       ['Handles: fade-in hover, hit areas dashed', { c: 2, kind: 'keys', clip: { ...sel, fadeIn: 30, hot: { fadeIn: 'hover' }, showHit: true } }],
       ['Gain drag: handle active, number is HTML', { c: 2, kind: 'keys', clip: { ...sel, hot: { gain: 'active' } }, after: (ctx, c, cv) => {
-        const fr = cv.parentElement; placeLiveTag(fr, 'spec-gain-' + fr.dataset.i, '−1.5 dB', c.x + c.w / 2 + T.handleHover / 2 + 4 + 1, c.y + (T.strip - T.tagH) / 2 + 2); } }],
+        const fr = cv.parentElement; placeLiveTag(fr, 'spec-gain-' + fr.dataset.i, '−1.5 dB', c.x + c.w / 2 + T.handleHover / 2 + T.space1 + T.lineW, c.y + (T.strip - T.tagH) / 2 + T.space0); } }],
       ['Fade curve hover: band, bend point', { c: 4, kind: 'pad', name: 'Warm pad', clip: { fadeIn: 90, fadeOut: 40, curveHover: 'in', showHit: true } }],
       ['Fade in and fade out drawn', { c: 4, kind: 'pad', name: 'Warm pad', clip: { fadeIn: 70, fadeOut: 50 } }],
       ['Dragging your own clip', { c: 3, kind: 'vox', name: 'Vox chop 02', ownDrag: true }],
-      ['Moved by Theo: tag inside, keyline, halo', { c: 3, kind: 'vox', name: 'Vox chop 02', drag: true, after: (ctx, c) => drawPointer(ctx, c.x + 130, c.y + 28, MEMBERS.theo.colour) }],
-      ['Arriving from Theo (peaks streaming)', { c: 5, kind: 'impact', name: 'Impact', member: true, clip: { progress: 0.45 } }],
+      ['Moved by Theo: tag inside, keyline, ring, halo (band in Daylight)', { c: 3, kind: 'vox', name: 'Vox chop 02', drag: true, after: (ctx, c) => drawPointer(ctx, c.x + 130, c.y + 28, MEMBERS.theo.colour) }],
+      ['Arriving from Theo: lit front in his colour, sweep ahead', { c: 5, kind: 'impact', name: 'Impact', member: true, live: true, clip: { progress: 0.45 } }],
+      ['Peaks loading (local file): front in the track colour', { c: 7, kind: 'pad', name: 'Strings B', live: true, clip: { progress: 0.3 } }],
       ['Missing: file not on this machine', { c: 0, name: 'Rimshot fill', clip: { missing: true } }],
       ['On a muted track: hatch, grey, line edge', { c: 0, kind: 'drums', name: 'Drums loop A', clip: { muted: true } }],
-      ['Too short for a name', { c: 3, kind: 'vox', clip: { w: 22, x: 40 }, after: (ctx) => { const c2 = { x: 70, y: 24 + T.inset, w: 9, h: T.track_h - T.inset * 2 - 1, colour: T.track[3], kind: 'vox', startBeat: 2, pxPerBeat: 18, seed: 3 }; drawClip(ctx, c2); drawClip(ctx, { ...c2, x: 86, w: 40, name: 'Vox chop 04', seed: 5 }); } }],
+      ['Too short for a name', { c: 3, kind: 'vox', clip: { w: 22, x: 40 }, after: (ctx) => { const c2 = { x: 70, y: 24 + T.inset, w: 9, h: clipH(), colour: T.track[3], kind: 'vox', startBeat: 2, pxPerBeat: 18, seed: 3 }; drawClip(ctx, c2); drawClip(ctx, { ...c2, x: 86, w: 40, name: 'Vox chop 04', seed: 5 }); } }],
     ];
     const host = document.getElementById('clip-specimens');
     host.innerHTML = specs.map(([label], i) => `<div class="clip-frame" data-i="${i}"><canvas></canvas><span class="label"><b>${label}</b></span></div>`).join('');
-    host.querySelectorAll('canvas').forEach((cv, i) => clipSpecimen(cv, specs[i][1]));
+    liveClips.length = 0;
+    host.querySelectorAll('canvas').forEach((cv, i) => { clipSpecimen(cv, specs[i][1]); if (specs[i][1].live) liveClips.push([cv, specs[i][1]]); });
+  }
+  const liveClips = [];   // specimens with a moving sweep, redrawn each frame
+  // Playhead tops A-D, magnified 2x, each with sound playing at the same level
+  function buildPlayheads() {
+    const host = document.getElementById('ph-specimens');
+    const tops = [
+      ['a', 'A · current', 'circle cap with level arcs'],
+      ['b', 'B · tab', 'flush with the ruler\u2019s bottom edge'],
+      ['c', 'C · rail', 'the line widens on the loop band'],
+      ['d', 'D · wedge', 'three half-planes at the top'],
+    ];
+    const cur = root.dataset.playhead || 'b';
+    host.innerHTML = tops.map(([v, name, what]) => `<div class="ph-frame${v === cur ? ' is-current' : ''}" data-ph="${v}"><canvas></canvas><span class="label"><b>${name}</b>${v === 'b' ? '<span class="pick">pick</span>' : ''} · ${what}</span></div>`).join('');
+    const zoom = 2;
+    host.querySelectorAll('.ph-frame').forEach((fr) => {
+      const cv = fr.querySelector('canvas'), W = fr.clientWidth, H = 150, w = W / zoom, h = H / zoom;
+      const ctx = setupCanvas(cv, W, H); ctx.scale(zoom, zoom);
+      const ppb = 12, phX = Math.round(w / 2) + 0.5, lanesBottom = T.ruler_h + 2 * T.track_h, level = 0.8;
+      const o = { w, h, top: T.ruler_h, rows: 2, pxPerBeat: ppb, firstBar: 3, loop: [3, 5], loopOn: true };
+      drawGrid(ctx, o);
+      drawClip(ctx, { x: T.lineW, y: T.ruler_h + T.inset, w: w - 2 * T.lineW, h: clipH(), colour: T.track[0], kind: 'drums', name: 'Drums loop A', startBeat: 0, pxPerBeat: ppb, seed: 2, nowX: phX, level });
+      drawRuler(ctx, o);
+      drawPlayhead(ctx, phX, 0, Math.min(h, lanesBottom), level, true, fr.dataset.ph);
+    });
   }
   function buildTransports() {
     const host = document.getElementById('tp-specimens');
@@ -1868,33 +2222,35 @@ ul.risks b { color: var(--color-text); }
     const s = (n) => C(n);
     const text = (n) => [['lanes', s(n), s('--color-surface-0'), 4.5], ['surface-2', s(n), s('--color-surface-2'), 4.5], ['surface-4', s(n), s('--color-surface-4'), 4.5]];
     return [
-      ['Primitives: ink, line and fog', [
-        ['--ink-0', 'app background', []], ['--ink-1', 'surface-0 · lanes', [['vs ink-0', s('--ink-1'), s('--ink-0'), 0]]], ['--ink-2', 'surface-1 · headers, ruler', [['vs ink-1', s('--ink-2'), s('--ink-1'), 0]]],
-        ['--ink-3', 'surface-2 · transport, panels', [['vs ink-2', s('--ink-3'), s('--ink-2'), 0]]], ['--ink-4', 'surface-3 · raised, selected', [['vs ink-3', s('--ink-4'), s('--ink-3'), 0]]], ['--ink-5', 'surface-4 · hover, toggles on', [['vs ink-4', s('--ink-5'), s('--ink-4'), 0]]],
-        ['--ink-lane-odd', 'odd lanes', [['vs even lane', s('--ink-lane-odd'), s('--ink-1'), 0]]],
-        ['--line-1', 'line-faint · decorative', [['beats on lanes', s('--line-1'), s('--ink-1'), 0]]], ['--line-2', 'line · decorative', [['bars on lanes', s('--line-2'), s('--ink-1'), 0]]],
-        ['--line-3', 'line-strong · control edge', [['lanes', s('--line-3'), s('--ink-1'), 3], ['surface-3', s('--line-3'), s('--ink-4'), 3], ['surface-4', s('--line-3'), s('--ink-5'), 3]]],
-        ['--fog-1', 'text', text('--fog-1')], ['--fog-2', 'text-2', text('--fog-2')], ['--fog-3', 'text-3', text('--fog-3')],
-        ['--fog-4', 'text-disabled (exempt)', [['surface-2', s('--fog-4'), s('--ink-3'), 0]]],
+      ['Surfaces, lines and text (semantic tokens; each skin points them at its own primitives)', [
+        ['--color-bg', 'app background', []], ['--color-surface-0', 'lanes', [['vs bg', s('--color-surface-0'), s('--color-bg'), 0]]], ['--color-surface-1', 'headers, ruler', [['vs lanes', s('--color-surface-1'), s('--color-surface-0'), 0]]],
+        ['--color-surface-2', 'transport, panels', [['vs surface-1', s('--color-surface-2'), s('--color-surface-1'), 0]]], ['--color-surface-3', 'raised, selected', [['vs surface-2', s('--color-surface-3'), s('--color-surface-2'), 0]]], ['--color-surface-4', 'hover, toggles on', [['vs surface-3', s('--color-surface-4'), s('--color-surface-3'), 0]]],
+        ['--color-lane-odd', 'odd lanes', [['vs even lane', s('--color-lane-odd'), s('--color-lane-even'), 0]]],
+        ['--color-line-faint', 'decorative: beats', [['on lanes', s('--color-line-faint'), s('--color-surface-0'), 0]]], ['--color-line', 'decorative: bars, dividers', [['on lanes', s('--color-line'), s('--color-surface-0'), 0]]],
+        ['--color-line-strong', 'control edge', [['lanes', s('--color-line-strong'), s('--color-surface-0'), 3], ['surface-3', s('--color-line-strong'), s('--color-surface-3'), 3], ['surface-4', s('--color-line-strong'), s('--color-surface-4'), 3]]],
+        ['--color-text', 'text', text('--color-text')], ['--color-text-2', 'text-2', text('--color-text-2')], ['--color-text-3', 'text-3', text('--color-text-3')],
+        ['--color-text-disabled', 'disabled (exempt)', [['surface-2', s('--color-text-disabled'), s('--color-surface-2'), 0]]],
       ]],
       ['Semantic: roles', [
         ['--color-accent', 'primary fill', [['ink text on it', s('--color-on-accent'), s('--color-accent'), 4.5]]],
         ['--color-toggle-on', 'toggle on fill', [['icon on it', s('--color-text'), s('--color-toggle-on'), 4.5], ['bar on it', s('--color-toggle-bar'), s('--color-toggle-on'), 3]]],
         ['--color-focus', 'focus ring (with ink gap)', [['ring on gap', s('--color-focus'), s('--color-focus-gap'), 3], ['surface-4', s('--color-focus'), s('--color-surface-4'), 3]]],
-        ['--color-selection', 'your selection', [['lanes', s('--color-selection'), s('--color-surface-0'), 3], ['ink on it', s('--color-on-selection'), s('--color-selection'), 4.5]]],
+        ['--color-selection', 'your selection', [['lanes', s('--color-selection'), s('--color-surface-0'), 3], ['surface-2', s('--color-selection'), s('--color-surface-2'), 3], ['text on it', s('--color-on-selection'), s('--color-selection'), 4.5]]],
         ['--color-playhead', 'your playhead', [['lanes', s('--color-playhead'), s('--color-surface-0'), 3]]],
         ['--color-loop', 'loop band ends', [['ruler', s('--color-loop'), s('--color-surface-1'), 3]]],
         ['--color-danger', 'errors, relay lost', [['surface-2', s('--color-danger'), s('--color-surface-2'), 4.5], ['surface-3', s('--color-danger'), s('--color-surface-3'), 4.5]]],
         ['--color-ok', 'status only', [['surface-1', s('--color-ok'), s('--color-surface-1'), 3]]],
+        ['--color-keyline', 'ink casing on marks', [['vs selection', s('--color-keyline'), s('--color-selection'), 0]]],
       ]],
       ['Semantic: tracks 1-8 (content hues, mid chroma). Checked as drawn: edge on lanes, waveform edge on clip body, clip name on strip', [1, 2, 3, 4, 5, 6, 7, 8].map((i) => {
         const p = clipParts(i);
         return ['--color-track-' + i, ['sky', 'ochre', 'orchid', 'leaf', 'raspberry', 'teal', 'terracotta', 'cobalt'][i - 1],
           [['edge', p.t, s('--color-surface-0'), 3], ['wave', p.t, p.body, 3], ['name', s('--color-text'), p.strip, 4.5]]];
       })],
-      ['Semantic: presence 1-4 (people, full chroma; defaults, a member\'s own colour is passed in)', [1, 2, 3, 4].map((i) => {
-        const p = s('--color-presence-' + i);
-        return ['--color-presence-' + i, ['cyan', 'pink', 'mint', 'orange'][i - 1], [['lanes', p, s('--color-surface-0'), 8], ['tag text', rgbOf(onColour(tok('--color-presence-' + i))), p, 4.5]]];
+      [`Semantic: presence 1-4 (people; defaults, a member\'s own colour is passed in). Floor on lanes for this skin: ${tok('--check-presence-lanes')}:1`, [1, 2, 3, 4].map((i) => {
+        const p = s('--color-presence-' + i), floor = parseFloat(tok('--check-presence-lanes')) || 3;
+        const letterBg = overArr(p, parseFloat(tok('--alpha-avatar-tint')), s('--color-avatar-bg'));
+        return ['--color-presence-' + i, 'member default ' + i, [['lanes', p, s('--color-surface-0'), floor], ['tag text', rgbOf(onColour(tok('--color-presence-' + i))), p, 4.5], ['avatar letter', p, letterBg, 4.5]]];
       })],
     ];
   }
@@ -1902,9 +2258,8 @@ ul.risks b { color: var(--color-text); }
     const host = document.getElementById('token-swatches');
     host.innerHTML = swatchGroups().map(([title, items]) => `<div class="tok-group"><h3>${title}</h3><div class="swatches">${items.map(([name, role, checks]) => {
       const hex = hexStr(C(name));
-      const light = lumA(C(name)) > 0.25;
       const r = checks.map(([label, fg, bg, min]) => { const v = ratio(fg, bg); return `<span class="ratio ${min ? (v >= min ? 'pass' : 'fail') : 'na'}">${fmt(v)} ${label}</span>`; }).join('<br>');
-      return `<div class="sw"><div class="chip" style="background:var(${name});color:${light ? 'var(--color-on-accent)' : 'var(--color-text)'}">${hex}</div><div class="meta"><b>${role}</b>${name}${r ? '<br>' + r : ''}</div></div>`;
+      return `<div class="sw"><div class="chip" style="background:var(${name});color:${onColour(hex)}">${hex}</div><div class="meta"><b>${role}</b>${name}${r ? '<br>' + r : ''}</div></div>`;
     }).join('')}</div></div>`).join('');
     const legend = document.getElementById('hue-legend');
     legend.innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `<span style="--c:var(--color-track-${i})"><i></i>track ${i}</span>`).join('') +
@@ -1914,25 +2269,36 @@ ul.risks b { color: var(--color-text); }
   // Smallest CIEDE2000 distance per group, after simulation, on the colours as drawn
   function buildCvdTable() {
     const tracks = [1, 2, 3, 4, 5, 6, 7, 8].map(clipParts);
+    // Danger sits with the people: a member's colour must never read as the relay-lost red
     const people = [1, 2, 3, 4].map((i) => ['presence-' + i, C('--color-presence-' + i)]).concat([['selection', C('--color-selection')], ['playhead', C('--color-playhead')]]);
+    const peopleAndDanger = people.concat([['danger', C('--color-danger')]]);
     const groups = [
       ['Track vs track, name strip', 10, 6, (k) => pairs(tracks.map((t, i) => ['track-' + (i + 1), t.strip]), k)],
       ['Track vs track, waveform core', 10, 6, (k) => pairs(tracks.map((t, i) => ['track-' + (i + 1), t.core]), k)],
       ['Track vs track, edge (raw)', 10, 6, (k) => pairs(tracks.map((t, i) => ['track-' + (i + 1), t.t]), k)],
       ['Track (core or edge) vs presence, selection, playhead', 12, 6, (k) => cross(tracks.flatMap((t, i) => [['track-' + (i + 1) + ' core', t.core], ['track-' + (i + 1), t.t]]), people, k)],
-      ['Presence vs presence, selection, playhead', 12, 6, (k) => pairs(people, k)],
+      ['Presence vs presence, selection, playhead, danger', 12, 6, (k) => pairs(peopleAndDanger, k)],
     ];
-    function pairs(list, k) { let m = [1e9]; for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const d = dE(list[i][1], list[j][1], k); if (d < m[0]) m = [d, list[i][0], list[j][0]]; } return m; }
-    function cross(a, b, k) { let m = [1e9]; for (const x of a) for (const y of b) { const d = dE(x[1], y[1], k); if (d < m[0]) m = [d, x[0], y[0]]; } return m; }
+    // Each returns the closest pair, and records every pair under the floor in `under` for the list below the table
+    const under = [];
+    let floorNow = 0, groupNow = '';
+    const note = (d, a, b, k) => { if (floorNow && d < floorNow) under.push(`${groupNow}: ${a} / ${b}, ${k} ${d.toFixed(1)} < ${floorNow}`); };
+    function pairs(list, k) { let m = [1e9]; for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const d = dE(list[i][1], list[j][1], k); note(d, list[i][0], list[j][0], k); if (d < m[0]) m = [d, list[i][0], list[j][0]]; } return m; }
+    function cross(a, b, k) { let m = [1e9]; for (const x of a) for (const y of b) { const d = dE(x[1], y[1], k); note(d, x[0], y[0], k); if (d < m[0]) m = [d, x[0], y[0]]; } return m; }
     const kinds = ['normal', 'protan', 'deutan', 'tritan'];
     let html = `<tr><th>Group (floor normal / protan, deutan)</th>${kinds.map((k) => `<th>${k}</th>`).join('')}</tr>`;
     groups.forEach(([label, fN, fC, f]) => {
       html += `<tr><td>${label} <span class="muted">(${fN} / ${fC})</span></td>` + kinds.map((k) => {
-        const [d, a, b] = f(k); const floor = k === 'normal' ? fN : k === 'tritan' ? 0 : fC;
+        const floor = k === 'normal' ? fN : k === 'tritan' ? 0 : fC;
+        floorNow = floor; groupNow = label;
+        const [d, a, b] = f(k);
         return `<td title="${a} and ${b}"><span class="ratio ${floor ? (d >= floor ? 'pass' : 'fail') : 'na'}">${d.toFixed(1)}</span><br><span class="muted">${a.replace('track-', 't').replace('presence-', 'p')} / ${b.replace('track-', 't').replace('presence-', 'p')}</span></td>`;
       }).join('') + '</tr>';
     });
     document.getElementById('cvd-table').innerHTML = html;
+    document.getElementById('cvd-under').innerHTML = under.length
+      ? `<b>${under.length} pair${under.length > 1 ? 's' : ''} under the floor in this skin:</b> ` + under.join('; ') + '.'
+      : '<b>Every pair in every group meets its floor in this skin</b> (tritan is information only).';
   }
   function buildType() {
     const rows = [
@@ -1948,15 +2314,15 @@ ul.risks b { color: var(--color-text); }
       ['--text-2xs mono', '11 / 600 · JetBrains Mono, tnum', '1  2  3  4  5  6  7  8  9  10  11  12   M  S', 'var(--weight-medium)', 'var(--font-mono)'],
     ];
     document.getElementById('type-scale').innerHTML = rows.map(([t, spec, sample, w, f]) => {
-      return `<div class="type-row"><div class="spec"><b>${t}</b><br>${spec}</div><div style="font-family:${f};font-weight:${w};font-size:var(${t.split(' ')[0]});line-height:1.2;font-variant-numeric:tabular-nums;${t === '--text-2xs' ? 'letter-spacing:var(--tracking-caps)' : ''}">${sample}</div></div>`;
+      return `<div class="type-row"><div class="spec"><b>${t}</b><br>${spec}</div><div style="font-family:${f};font-weight:${w};font-size:var(${t.split(' ')[0]});line-height:var(--leading-tight);font-variant-numeric:tabular-nums;${t === '--text-2xs' ? 'letter-spacing:var(--tracking-caps)' : ''}">${sample}</div></div>`;
     }).join('');
   }
   function buildScales() {
     const sp = [0, 1, 2, 3, 4, 5, 6, 7, 8];
     document.getElementById('space-scale').innerHTML = sp.map((i) => `<div class="scale-row"><span>--space-${i}</span><span>${tok('--space-' + i)}</span><span class="bar" style="width:var(--space-${i})"></span></div>`).join('');
-    document.getElementById('radius-scale').innerHTML = ['xs', 'sm', 'md', 'lg', 'pill'].map((r) => `<div style="display:grid;gap:var(--space-2);font:var(--weight-regular) var(--text-2xs)/1.3 var(--font-mono);color:var(--color-text-2)"><div class="radius-box" style="border-radius:var(--radius-${r})"></div>--radius-${r}<br>${tok('--radius-' + r)}</div>`).join('');
-    const sizes = ['transport', 'ruler', 'track', 'header', 'status', 'dock', 'dock-collapsed', 'control', 'control-xs', 'control-sm', 'play', 'readout', 'clip-strip', 'tag', 'handle', 'handle-hover', 'hit-handle', 'hit-trim-in', 'hit-trim-out', 'hit-curve', 'handle-gap', 'playhead', 'playhead-cap', 'halo', 'glow'];
-    document.getElementById('size-scale').innerHTML = sizes.map((s) => `<div class="scale-row"><span>--size-${s}</span><span>${tok('--size-' + s)}</span><span class="bar" style="width:min(var(--size-${s}), 100%);opacity:.6"></span></div>`).join('');
+    document.getElementById('radius-scale').innerHTML = ['xs', 'sm', 'md', 'lg', 'pill'].map((r) => `<div style="display:grid;gap:var(--space-2);font:var(--weight-regular) var(--text-2xs)/var(--leading-body) var(--font-mono);color:var(--color-text-2)"><div class="radius-box" style="border-radius:var(--radius-${r})"></div>--radius-${r}<br>${tok('--radius-' + r)}</div>`).join('');
+    const sizes = ['transport', 'ruler', 'track', 'header', 'status', 'dock', 'dock-collapsed', 'control', 'control-xs', 'control-sm', 'play', 'readout', 'clip-strip', 'clip-inset', 'tag', 'handle', 'handle-hover', 'hit-handle', 'hit-trim-in', 'hit-trim-out', 'hit-curve', 'handle-gap', 'playhead', 'playhead-tab', 'presence-ring', 'presence-edge', 'presence-band', 'progress', 'shimmer', 'halo', 'glow'];
+    document.getElementById('size-scale').innerHTML = sizes.map((s) => `<div class="scale-row"><span>--size-${s}</span><span>${tok('--size-' + s)}</span><span class="bar" style="width:min(var(--size-${s}), 100%)"></span></div>`).join('');
     const motion = [
       ['--motion-instant', '--ease-out', 'press feedback'], ['--motion-fast', '--ease-out', 'hover, toggle'], ['--motion-base', '--ease-out', 'toast, panel, dock'],
       ['--motion-slow', '--ease-snap', 'avatar joins'], ['--motion-ripple', '--ease-in-out', 'join sweep'], ['--motion-pulse', '--ease-in-out', 'ring, transfer pip'],
@@ -1965,7 +2331,8 @@ ul.risks b { color: var(--color-text); }
   }
   function playMotion() {
     const tracks = document.querySelectorAll('.motion-track');
-    const w = tracks[0].clientWidth - 18;
+    const dot = tracks[0].querySelector('.motion-dot');
+    const w = tracks[0].clientWidth - dot.offsetWidth - 2 * dot.offsetLeft;
     tracks.forEach((t) => { t.style.setProperty('--dist', w + 'px'); t.classList.toggle('go'); });
     document.getElementById('motion-state').textContent = reduced() ? 'Reduced motion: dots jump to their end state with no travel.' : '';
   }
@@ -1982,16 +2349,14 @@ ul.risks b { color: var(--color-text); }
     const d = demos.join; const ctx = d.ctx;
     const o = { w: d.w, h: d.h, top: T.ruler_h, rows: 2, pxPerBeat: 14, firstBar: 1 };
     drawGrid(ctx, o);
-    drawClip(ctx, { x: 8, y: T.ruler_h + T.inset, w: 210, h: T.track_h - 7, colour: T.track[0], kind: 'drums', name: 'Drums loop A', startBeat: 0, pxPerBeat: 14, seed: 2 });
-    drawClip(ctx, { x: 120, y: T.ruler_h + T.track_h + T.inset, w: 260, h: T.track_h - 7, colour: T.track[3], kind: 'vox', name: 'Vox chop 01', startBeat: 0, pxPerBeat: 14, seed: 5 });
+    drawClip(ctx, { x: 8, y: T.ruler_h + T.inset, w: 210, h: clipH(), colour: T.track[0], kind: 'drums', name: 'Drums loop A', startBeat: 0, pxPerBeat: 14, seed: 2 });
+    drawClip(ctx, { x: 120, y: T.ruler_h + T.track_h + T.inset, w: 260, h: clipH(), colour: T.track[3], kind: 'vox', name: 'Vox chop 01', startBeat: 0, pxPerBeat: 14, seed: 5 });
     drawRuler(ctx, o);
     if (p !== undefined && p > 0 && p < 1) {
-      const x = -160 + (d.w + 320) * p, col = tok('--color-presence-3');
+      const x = -T.ripple + (d.w + 2 * T.ripple) * p, col = MEMBERS.mira.colour;
       const fade = Math.sin(p * Math.PI);
-      const g = ctx.createLinearGradient(x - 160, 0, x, 0);
-      g.addColorStop(0, rgba(col, 0)); g.addColorStop(1, rgba(col, T.aPlayheadGlow * fade));
-      ctx.fillStyle = g; ctx.fillRect(x - 160, 0, 160, d.h);
-      ctx.fillStyle = rgba(col, T.aOther * fade); ctx.fillRect(x, 0, 2, T.ruler_h);
+      bandX(ctx, x, T.ripple, col, T.aRipple * fade, 0, d.h, 'left');
+      ctx.fillStyle = rgba(col, T.aOther * fade); ctx.fillRect(x, 0, T.ring, T.ruler_h);
     }
   }
   function runJoin() {
@@ -2003,33 +2368,35 @@ ul.risks b { color: var(--color-text); }
     mem.appendChild(a);
     const toast = document.getElementById('join-toast');
     toast.classList.remove('show'); void toast.offsetWidth; toast.classList.add('show');
-    clearTimeout(runJoin.t); runJoin.t = setTimeout(() => toast.classList.remove('show'), 3200);
+    clearTimeout(runJoin.t); runJoin.t = setTimeout(() => toast.classList.remove('show'), T.motionToast);
     if (reduced()) { drawJoin(); return; }
-    const dur = parseFloat(tok('--motion-ripple')) || 1100, t0 = performance.now();
+    const dur = T.motionRipple, t0 = performance.now();
     const step = (now) => { const p = Math.min(1, (now - t0) / dur); drawJoin(p); if (p < 1) requestAnimationFrame(step); };
     requestAnimationFrame(step);
   }
   function drawXfer(progress, flash) {
     const d = demos.xfer; const ctx = d.ctx;
-    const o = { w: d.w, h: d.h, top: 18, rows: 2, pxPerBeat: 14, firstBar: 1 };
+    d.p = progress; d.flash = flash;
+    const o = { w: d.w, h: d.h, top: T.ruler_h, rows: 2, pxPerBeat: 14, firstBar: 1 };
     drawGrid(ctx, o);
-    ctx.fillStyle = T.surface0; ctx.fillRect(0, 0, d.w, 18);
-    drawClip(ctx, { x: 10, y: 18 + T.inset, w: 150, h: T.track_h - 7, colour: T.track[5], kind: 'riser', name: 'Riser 8 bar', startBeat: 0, pxPerBeat: 14, seed: 4 });
-    drawClip(ctx, { x: 166, y: 18 + T.inset, w: 200, h: T.track_h - 7, colour: T.track[5], kind: 'impact', name: 'Impact', startBeat: 0, pxPerBeat: 14, seed: 6, progress, member: MEMBERS.theo, flash });
-    drawClip(ctx, { x: 40, y: 18 + T.track_h + T.inset, w: 300, h: T.track_h - 7, colour: T.track[1], kind: 'bass', name: 'Sub bass', startBeat: 0, pxPerBeat: 14, seed: 8 });
+    drawClip(ctx, { x: 10, y: T.ruler_h + T.inset, w: 150, h: clipH(), colour: T.track[5], kind: 'riser', name: 'Riser 8 bar', startBeat: 0, pxPerBeat: 14, seed: 4 });
+    drawClip(ctx, { x: 166, y: T.ruler_h + T.inset, w: 200, h: clipH(), colour: T.track[5], kind: 'impact', name: 'Impact', startBeat: 0, pxPerBeat: 14, seed: 6, progress, member: MEMBERS.theo, flash });
+    drawClip(ctx, { x: 40, y: T.ruler_h + T.track_h + T.inset, w: 300, h: clipH(), colour: T.track[1], kind: 'bass', name: 'Sub bass', startBeat: 0, pxPerBeat: 14, seed: 8 });
+    drawRuler(ctx, o);
     document.getElementById('xfer-label').textContent = progress >= 1 ? 'Impact.wav · arrived' : `Impact.wav · ${Math.round(progress * 100)}% · 3.1 MB/s`;
     document.getElementById('xfer-avatar').classList.toggle('sending', progress < 1);
   }
   function runXfer() {
     cancelAnimationFrame(runXfer.raf);
-    const t0 = performance.now(), dur = 4200;
+    const t0 = performance.now(), dur = T.motionTransfer, fl = reduced() ? 0 : T.motionFlash;
     const step = (now) => {
       const t = now - t0;
       let p = Math.min(1, t / dur);
       if (reduced()) p = Math.floor(p * 10) / 10;
-      const flash = !reduced() && t > dur ? Math.max(0, 1 - (t - dur) / 600) : 0;
+      const flash = fl > 0 && t > dur ? Math.max(0, 1 - (t - dur) / fl) : 0;
       drawXfer(p, flash);
-      if (t < dur + 650) runXfer.raf = requestAnimationFrame(step);
+      if (t < dur + fl) runXfer.raf = requestAnimationFrame(step);
+      else { drawXfer(p, 0); runXfer.raf = 0; }
     };
     runXfer.raf = requestAnimationFrame(step);
   }
@@ -2046,14 +2413,14 @@ ul.risks b { color: var(--color-text); }
     const phX = 4 + beat * ppb;
     const l1 = audioOn ? amp('drums', beat, beat, 16, 2) : 0, l2 = audioOn ? amp('vox', beat, beat, 16, 5) : 0;
     const lv = Math.max(l1, l2);
-    drawClip(ctx, { x: 4, y: T.ruler_h + T.inset, w: 16 * ppb - 2, h: T.track_h - 7, colour: T.track[0], kind: 'drums', name: 'Drums loop A', startBeat: 0, pxPerBeat: ppb, seed: 2, nowX: phX, level: reduced() ? 0 : l1 });
-    drawClip(ctx, { x: 4, y: T.ruler_h + T.track_h + T.inset, w: 16 * ppb - 2, h: T.track_h - 7, colour: T.track[3], kind: 'vox', name: 'Vox chop 01', startBeat: 0, pxPerBeat: ppb, seed: 5, nowX: phX, level: reduced() ? 0 : l2 });
+    drawClip(ctx, { x: 4, y: T.ruler_h + T.inset, w: 16 * ppb - 2, h: clipH(), colour: T.track[0], kind: 'drums', name: 'Drums loop A', startBeat: 0, pxPerBeat: ppb, seed: 2, nowX: phX, level: reduced() ? 0 : l1 });
+    drawClip(ctx, { x: 4, y: T.ruler_h + T.track_h + T.inset, w: 16 * ppb - 2, h: clipH(), colour: T.track[3], kind: 'vox', name: 'Vox chop 01', startBeat: 0, pxPerBeat: ppb, seed: 5, nowX: phX, level: reduced() ? 0 : l2 });
     drawRuler(ctx, o);
     drawPlayhead(ctx, phX, 0, T.ruler_h + 2 * T.track_h, lv, audioOn);
     const m = document.querySelectorAll('#audio-meter i');
     [l1 * 0.9 + l2 * 0.3, l1 * 0.75 + l2 * 0.45].forEach((v, i) => {
       v = Math.min(1, v);
-      const pk = audioPk[i]; if (v >= pk.v || now - pk.t > 1000) { pk.v = v; pk.t = now; }
+      const pk = audioPk[i]; if (v >= pk.v || now - pk.t > T.motionPeakHold) { pk.v = v; pk.t = now; }
       m[i].style.setProperty('--lvl', v.toFixed(3)); m[i].style.setProperty('--pk', pk.v.toFixed(3));
     });
   }
@@ -2068,19 +2435,73 @@ ul.risks b { color: var(--color-text); }
       heroState.beat += dt * BPM / 60;
       if (heroState.beat >= (LOOP[1] - 1) * 4) heroState.beat = (LOOP[0] - 1) * 4 + (heroState.beat - (LOOP[1] - 1) * 4);
     }
+    NOW = frame.frozen ? frame.frozen : now;
     drawHero(now);
-    drawAudio(now);
+    drawAudio(NOW);
+    liveClips.forEach(([cv, cfg]) => clipSpecimen(cv, cfg));
+    if (demos.xfer.p < 1 && !runXfer.raf) drawXfer(demos.xfer.p, 0);
     requestAnimationFrame(frame);
   }
 
+  // ---------- skins and the playhead top ----------
+  // A skin is only token values (the :root[data-skin] blocks). Switching one re-reads every token, recomputes
+  // each member's text colour, redraws every canvas and recomputes every printed ratio from the live values.
+  const SKINS = {
+    ink: ['Ink', 'the default room: ink-black, greyscale chrome; only the people (neon, with halos) and the sound are lit.'],
+    velvet: ['Velvet', 'an aubergine listening room: plum-tinted chrome, rounder corners, wider and deeper halos; the same people and track colours.'],
+    daylight: ['Daylight', 'a light room: nothing glows, so people are thick rings, tinted bands and ink-cased tags, darker than the neon and no longer the only light.'],
+  };
+  let ready = false;
+  function writeHash() {
+    const ph = root.dataset.playhead;
+    history.replaceState(null, '', '#skin-' + root.dataset.skin + (ph && ph !== 'b' ? '/playhead-' + ph : ''));
+  }
+  function setSkin(id, keepHash) {
+    if (!SKINS[id]) id = 'ink';
+    root.dataset.skin = id;
+    document.querySelectorAll('[data-skin-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.skinBtn === id)));
+    document.getElementById('skin-caption').innerHTML = `<b>${SKINS[id][0]}</b><span>${SKINS[id][1]}</span>` +
+      (id === 'ink' ? '' : '<span>Prose describes Ink; tokens, canvases and checks follow this skin.</span>');
+    if (!keepHash) writeHash();
+    if (ready) retheme();
+  }
+  function setPlayhead(v, keepHash) {
+    if (!/^[a-d]$/.test(v)) v = 'b';
+    root.dataset.playhead = v;
+    document.querySelectorAll('[data-ph-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.phBtn === v)));
+    document.querySelectorAll('.ph-frame').forEach((f) => f.classList.toggle('is-current', f.dataset.ph === v));
+    if (!keepHash) writeHash();
+  }
+  function fromHash() {
+    const h = location.hash, sk = h.match(/skin-([a-z]+)/), ph = h.match(/playhead-([a-d])/);
+    if (sk && sk[1] !== root.dataset.skin) setSkin(sk[1], true);
+    if (ph && ph[1] !== root.dataset.playhead) setPlayhead(ph[1], true);
+  }
+  function retheme() {
+    readTheme();
+    applyOnPresence();
+    readMembers();
+    sizeHero();
+    buildClips(); buildPlayheads();
+    buildSwatches(); buildCvdTable(); buildScales();
+    drawJoin();
+    drawXfer(demos.xfer.p, 0);
+  }
+
   function init() {
+    root.dataset.skin = 'ink';
+    setPlayhead('b', true);
+    setSkin('ink', true);
+    fromHash();
     readTheme();
     buildHero();
     applyOnPresence();
     readMembers();
     sizeHero();
-    buildButtons(); buildHeaders(); buildClips(); buildTransports();
+    buildButtons(); buildHeaders(); buildTransports();
     applyOnPresence();
+    readMembers();
+    buildClips(); buildPlayheads();
     buildSwatches(); buildCvdTable(); buildType(); buildScales();
     demos.join = demoCanvas('join-canvas', 'join-stage', 40); drawJoin();
     demos.xfer = demoCanvas('xfer-canvas', 'xfer-stage', 40); drawXfer(0.62, 0);
@@ -2102,7 +2523,18 @@ ul.risks b { color: var(--color-text); }
     // Screenshot hooks: ?dock=collapsed, ?freeze=1
     const q = new URLSearchParams(location.search);
     if (q.get('dock') === 'collapsed') dt.click();
-    if (q.get('freeze')) frame.frozen = true;
+    if (q.get('freeze')) frame.frozen = 700;   // pins the beat and the decoration clock
+    document.querySelectorAll('[data-skin-btn]').forEach((b) => b.addEventListener('click', () => setSkin(b.dataset.skinBtn)));
+    document.querySelectorAll('[data-ph-btn]').forEach((b) => b.addEventListener('click', () => setPlayhead(b.dataset.phBtn)));
+    addEventListener('hashchange', fromHash);
+    // Section links scroll without replacing #skin-<id>, so a reload keeps the skin shown
+    document.querySelectorAll('.doc-nav a[href^="#"]').forEach((a) => a.addEventListener('click', (e) => {
+      const el = document.querySelector(a.getAttribute('href'));
+      if (!el) return;
+      e.preventDefault();
+      el.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth' });
+    }));
+    ready = true;
     requestAnimationFrame(frame);
   }
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(init);

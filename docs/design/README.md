@@ -13,6 +13,8 @@ How they were made: one designer per direction built the page, an independent re
 
 They were checked only in headless Chromium, with the timeline imitated in Canvas 2D. None has been seen in WebView2 or WKWebView, or drawn by the real shader. The pages load their fonts from Google Fonts, so they need a network connection. The app will bundle the font files instead.
 
+Each page has a skin switcher at its top, also reachable as `#skin-<id>` on its URL. Every skin is a token swap only: a block `:root[data-skin="<id>"]` that changes token values, with no selectors of its own. An independent audit (2026-12-21) switched every page through every skin, compared what the browser drew, sampled the timeline sketch's pixels and recomputed contrast; the designers fixed what leaked. Signal's page also has four playhead tops to switch between (B, a tab on the ruler's bottom edge, is its default) and Console's loading animation in its own style. Block's playhead no longer draws over the gain readout.
+
 The pages are an exploration, not product code. Once Chad chooses, the chosen direction becomes the tokens and components in `packages/interface`, and the choice is recorded here.
 
 ---
@@ -159,3 +161,26 @@ These are judgement calls from the pages and screenshots, not measurements. No r
 - **Draft's single-accent rule with Console's amber.** Both claim to be "the one accent", so pick one.
 - **Block's expanded Archivo with Console's condensed labels.** They are opposite ways of controlling width, and the expanded type cannot reach the canvas on macOS anyway.
 - **Block's light skin on Signal.** Without the dark room, Signal's concept loses its meaning.
+
+---
+
+## What the skins showed
+
+**Console** (Graphite, Phosphor, Daylight). Both new skins still look like Console: the wells, engraved caps, keylines and hatching all carry over. Phosphor is a real change of room. It is cool blue-black with a green signal, and its LED-ladder meters suit the hardware feel. Daylight is a convincing light chassis, but it is the heaviest of the light skins. The black readout glass in the toolbar and the dark meter bars in the track headers stand out a lot against paper-grey, and its track colours come out muted and brownish. To make the skins work, the token set gained a signal-as-small-mark token (`--color-accent-mark`), four well-edge tokens, transition tokens for the join ring (WebKit can't use `var()` inside `@keyframes`), and tokens for the sketch's leftover numbers.
+
+**Signal** (Ink, Velvet, Daylight). The mechanism is clean: nothing drifts after a switch, and each member's colour really comes from the element. Velvet is too close to Ink to show much. In the hero shot it reads as Ink with a plum tint, because the people and track colours are unchanged. Daylight came out credible and calm. With no glow, people show up as thick rings, tinted bands and ink-cased tags, the playhead is ink, and selection is amber. The cost to the concept is real. "Only the people and the sound are lit" doesn't survive on paper: people stand out by shape more than by light. Its track colours also had to be re-picked for paper (Drums becomes a vivid blue, Keys a violet), so a project looks different in Daylight than in Ink. The playhead top is now **B, the Tab**: a small rounded tab flush with the ruler's bottom edge, cased on three sides, with no level arcs. Other people's flags sit at the ruler's top, so yours is never mistaken for theirs. This is the restrained answer to "cheesy at the top". Options A, C and D stay on the page for comparison.
+
+**Draft** (Draft, Galley, Blueline). Draft stretched the most easily, because its identity is hairlines and type rather than colour. Galley needed one grey and four presence colours changed, and Draft itself was pixel-identical to before. Blueline is a real departure: blue-black stock with a magenta mark. It also forced focus, danger and "now" apart, with a new highlighter-yellow focus colour. Its track colours, though, are mostly Draft's. Galley's re-searched track colours pass every check but don't look like their names: the "ochre" is a dark brown-gold, the "lime" is sage and the "lilac" a deep violet. The presence colour-vision floors (7) were set by the designer, lower than the track floors, so that the default skin passes. Both points want Chad's eye.
+
+**Block** (Ink, Paper, Loam). The blocks don't depend on the ground. Paper's hero is almost identical to Ink's except for the background, which is the strongest evidence of stretch on any page. Loam is a genuine change of palette, with muted earth blocks and a brass signal, and it is still clearly Block. It also confirms the wall-of-colour trade-off: members' colours now stand out more than the clips. Paper was the weak skin before fixes (yellow numbers at 1.2:1, a white casing that did nothing on paper). It needed `--color-accent-mark`, `--color-danger-text` and ink casings everywhere. Loam still has open colour-blind nits. Under deuteranopia a track and the default cyan member are 3.0 apart, and under tritanopia a member and danger are 3.2 apart. They can't be fixed per skin, because a member's default colour should be the same whatever skin each person uses.
+
+**One thing across all four.** Console's Phosphor and Signal's Daylight change the default presence colours per skin. Block argues they must not, because two people on different skins would see each other in different colours. Chad should decide which rule holds before a direction is picked.
+
+### Room to grow: light theme, skins (revised)
+
+| Direction | Was | Now | Why |
+| --- | --- | --- | --- |
+| Console | 3 | **4** | Three skins, including a working light one, from a few new tokens. Daylight's dark glass and meters are heavy on paper and need a design call. |
+| Signal | 2 | **3** | The tokens are complete and Daylight works, but only by giving up the glowing-people idea, and Velvet barely moved. |
+| Draft | 4 | **4** | The easiest to reskin, since hairlines and type carry it. Galley's track colours and the lowered presence floors still need review. |
+| Block | 5 | **5** | The blocks hold on any ground, and Loam recolours them convincingly. Shared presence colours limit future skins (Loam's colour-blind nits). |

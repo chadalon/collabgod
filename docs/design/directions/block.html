@@ -49,8 +49,10 @@
   --p-signal: #ffd23f;
   --p-signal-hi: #ffe079;
   --p-signal-lo: #e8b820;
-  --p-signal-deep: #8a6500;
+  --p-signal-deep: #7a5900;
   --p-red: #fd1600;
+  --p-red-hi: #ff4d3d;
+  --p-red-deep: #b80f00;
   --p-orange: #f38a27;
   --p-iris: #846efb;
   --p-lime: #c4fb19;
@@ -72,6 +74,45 @@
   --p-cut-orchid: #563c6a;
   --p-cut-sand: #685c49;
   --p-cut-clay: #4b272c;
+  /* ---- primitives: loam (warm brown ground and bone text, used by the Loam skin) ---- */
+  --p-loam-00: #171310;
+  --p-loam-05: #1b1713;
+  --p-loam-08: #1f1a16;
+  --p-loam-10: #231d18;
+  --p-loam-20: #2e2721;
+  --p-loam-30: #3a322a;
+  --p-loam-40: #4b4137;
+  --p-loam-50: #7d7062;
+  --p-loam-60: #958774;
+  --p-loam-a04: rgba(239, 229, 211, 0.04);
+  --p-loam-a28: rgba(23, 19, 16, 0.28);
+  --p-loam-a50: rgba(23, 19, 16, 0.5);
+  --p-loam-a72: rgba(23, 19, 16, 0.72);
+  --p-bone-100: #efe5d3;
+  --p-bone-70: #c4b7a2;
+  --p-bone-55: #a39683;
+  --p-bone-35: #6b6156;
+  --p-brass: #e6b04a;
+  --p-brass-hi: #efc470;
+  --p-brass-lo: #cc9733;
+  --p-ember: #ff4d2e;
+  /* ---- primitives: earth (the Loam skin's track fills and their ink cuts) ---- */
+  --p-earth-terracotta: #b47d68;
+  --p-earth-ochre: #b49c5a;
+  --p-earth-moss: #b0c07e;
+  --p-earth-sage: #92d4bd;
+  --p-earth-slate: #89b1c9;
+  --p-earth-heather: #d6bff2;
+  --p-earth-rose: #dd939e;
+  --p-earth-mauve: #9b8498;
+  --p-cut-terracotta: #423028;
+  --p-cut-ochre: #4e432a;
+  --p-cut-moss: #565b3e;
+  --p-cut-sage: #4d675b;
+  --p-cut-slate: #435057;
+  --p-cut-heather: #6a5e72;
+  --p-cut-rose: #614345;
+  --p-cut-mauve: #3b3235;
 
   /* ---- semantic: surfaces and lines ---- */
   --color-bg: var(--p-ink-00);
@@ -99,7 +140,11 @@
   --color-accent-press: var(--p-signal-lo);
   --color-on-accent: var(--p-ink-00);
   --color-accent-edge: var(--p-signal);
+  /* The signal used as text or as a small mark on a plain surface (section numbers, the down-beat block). */
+  --color-accent-mark: var(--color-accent);
   --color-danger: var(--p-red);
+  /* Danger used as text (a failed check), which needs 4.5:1 where the shape needs only 3:1. */
+  --color-danger-text: var(--p-red-hi);
   --color-on-danger: var(--p-ink-00);
   --color-warning: var(--p-chalk-100);
   --color-on-warning: var(--p-ink-00);
@@ -150,6 +195,12 @@
   --color-presence-3: var(--p-green);
   --color-presence-4: var(--p-rose);
   --color-on-presence: var(--p-ink-00);
+  /* The two text colours a passed-in colour can take: the app picks whichever has more contrast. */
+  --color-on-bright: var(--p-ink-00);
+  --color-on-deep: var(--p-chalk-100);
+  /* ---- names: what this page calls each track colour (swatch labels only; the app never reads them) ---- */
+  --name-track-1: 'Orange'; --name-track-2: 'Iris'; --name-track-3: 'Lime'; --name-track-4: 'Bubble';
+  --name-track-5: 'Teal'; --name-track-6: 'Orchid'; --name-track-7: 'Sand'; --name-track-8: 'Clay';
 
   /* ---- type ---- */
   --font-ui: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -173,6 +224,8 @@
   --weight-black: 900;
   --leading-tight: 1.05;
   --leading-ui: 1.25;
+  --leading-snug: 1.4;
+  --leading-heading: 1.15;
   --leading-body: 1.5;
   --tracking-caps: 0.07em;
   --tracking-display: -0.025em;
@@ -221,6 +274,11 @@
   --size-dot: 8px;
   --size-activity: 9px;
   --size-selected-bar: 3px;
+  --size-beat: 6px;
+  --size-bar: 10px;
+  --size-badge: 28px;
+  --size-swatch: 12px;
+  --size-meter-min: 40px;
   --border-1: 1px;
   --border-2: 2px;
   --size-focus: 2px;
@@ -232,8 +290,14 @@
   --size-clip-lit: 3px;
   --size-line: 2px;
   --size-line-casing: 4px;
+  --size-presence-casing: 1px;
+  --size-pointer: 14px;
+  --size-pointer-casing: 3px;
+  --size-ghost-line: 1.5px;
+  --size-glyph: 13px;
   --size-playhead-head-w: 14px;
   --size-playhead-head-h: 20px;
+  --size-playhead-kick: 3px;
   --size-handle: 10px;
   --size-handle-hit: 20px;
   --size-trim-bar-w: 4px;
@@ -243,6 +307,8 @@
   --size-ring: 2px;
   --size-presence-ring: 3px;
   --size-loop-band: 8px;
+  --size-ruler-tick: 5px;
+  --size-join-wipe: 120px;
   --size-hatch: 10px;
   --size-hatch-line: 4px;
   --dash-presence-on: 6px;
@@ -250,6 +316,16 @@
   --dash-edge-on: 5px;
   --dash-edge-off: 3px;
   --alpha-hatch: 0.35;
+  /* ---- sizes: labels in the label texture (clip names, tags, the gain plate) ---- */
+  --size-label-pad: 8px;
+  --size-label-baseline: 14px;
+  --size-label-leading: 18px;
+  --size-tag-pad: 5px;
+  --size-tag-baseline: 12px;
+  --size-name-fade: 14px;
+  --size-name-min-h: 44px;
+  --size-name-min-w: 40px;
+  --size-plate-min-w: 90px;
 
   /* ---- motion ---- */
   --motion-instant: 70ms;
@@ -257,6 +333,8 @@
   --motion-medium: 220ms;
   --motion-slow: 420ms;
   --motion-stripe: 900ms;
+  /* Information, not decoration: reduced motion leaves it alone. */
+  --motion-peak-hold: 600ms;
   --motion-distance: 8px;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-snap: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -274,9 +352,14 @@
   --motion-instant: 1ms; --motion-fast: 1ms; --motion-medium: 1ms; --motion-slow: 1ms; --motion-stripe: 0ms;
   --motion-distance: 0px; --ease-snap: var(--ease-out);
 }
-/* The light skin: applied at :root, so the chrome and the canvas read the same values.
-   Only semantic tokens change; tracks, presence and signal stay. */
-:root[data-theme='light'] {
+/* =====================================================================
+   SKINS. A skin is one block of token values on :root[data-skin], nothing else: no
+   component selector ever names a skin. The default skin, Ink, is :root above.
+   The chrome and the canvas read the same tokens, so both follow.
+   ===================================================================== */
+/* Paper: the light skin. Only semantic tokens change; tracks, presence and the signal stay. Every line
+   keeps its ink casing, which on paper is what separates a member's colour from the lanes. */
+:root[data-skin='paper'] {
   --color-bg: var(--p-paper-00);
   --color-surface-1: var(--p-paper-10);
   --color-surface-2: var(--p-white);
@@ -302,11 +385,11 @@
   --color-focus-gap: var(--p-white);
   --color-selection: var(--p-ink-00);
   --color-playhead: var(--p-ink-00);
-  --color-line-casing: var(--p-white);
-  --color-fade-line: var(--p-ink-00);
   --color-muted-label: var(--p-paper-80);
   --color-loop-edge: var(--p-ink-00);
   --color-accent-edge: var(--p-ink-00);
+  --color-accent-mark: var(--p-signal-deep);
+  --color-danger-text: var(--p-red-deep);
   --color-loop-off: var(--p-paper-60);
   --color-ghost: var(--p-paper-60);
   --color-wave-muted: var(--p-paper-60);
@@ -319,6 +402,86 @@
   --color-meter-off: var(--p-paper-30);
   --color-meter-hot: var(--p-signal-deep);
   --size-clip-edge: 1px;
+}
+/* Loam: muted earth blocks on a warm brown ground, bone text, brass for what is on. For long
+   sessions, and a test of the "wall of colour" risk: the same shapes with the saturation taken out.
+   Every token that carries colour moves; sizes, type and motion stay. */
+:root[data-skin='loam'] {
+  --color-bg: var(--p-loam-00);
+  --color-surface-1: var(--p-loam-10);
+  --color-surface-2: var(--p-loam-20);
+  --color-surface-3: var(--p-loam-30);
+  --color-surface-4: var(--p-loam-40);
+  --color-inset: var(--p-loam-00);
+  --color-lane-a: var(--p-loam-08);
+  --color-lane-b: var(--p-loam-05);
+  --color-lane-loop: var(--p-loam-a04);
+  --color-grid-bar: var(--p-loam-40);
+  --color-grid-beat: var(--p-loam-20);
+  --color-line: var(--p-loam-30);
+  --color-line-strong: var(--p-loam-60);
+  --color-scrim: var(--p-loam-a72);
+  --color-text: var(--p-bone-100);
+  --color-text-2: var(--p-bone-70);
+  --color-text-3: var(--p-bone-55);
+  --color-text-disabled: var(--p-bone-35);
+  --color-accent: var(--p-brass);
+  --color-accent-hover: var(--p-brass-hi);
+  --color-accent-press: var(--p-brass-lo);
+  --color-on-accent: var(--p-loam-00);
+  --color-accent-edge: var(--p-brass);
+  --color-accent-mark: var(--p-brass);
+  --color-danger: var(--p-ember);
+  --color-danger-text: var(--p-ember);
+  --color-on-danger: var(--p-loam-00);
+  --color-warning: var(--p-bone-100);
+  --color-on-warning: var(--p-loam-00);
+  --color-unsaved: var(--p-bone-100);
+  --color-focus: var(--p-bone-100);
+  --color-focus-gap: var(--p-loam-00);
+  --color-selection: var(--p-bone-100);
+  --color-playhead: var(--p-bone-100);
+  --color-line-casing: var(--p-loam-00);
+  --color-loop: var(--p-brass);
+  --color-loop-edge: var(--p-brass);
+  --color-on-loop: var(--p-loam-00);
+  --color-loop-off: var(--p-bone-55);
+  --color-handle: var(--p-bone-100);
+  --color-handle-edge: var(--p-loam-00);
+  --color-fade-line: var(--p-bone-100);
+  --color-muted-label: var(--p-bone-70);
+  --color-plate: var(--p-loam-00);
+  --color-on-plate: var(--p-bone-100);
+  --color-fade-shade: var(--p-loam-a50);
+  --color-clip-lit: var(--p-loam-00);
+  --color-clip-edge: var(--p-loam-00);
+  --color-ghost: var(--p-bone-55);
+  --color-wave-muted: var(--p-loam-50);
+  --color-stripe: var(--p-loam-a28);
+  --color-missing-fill: var(--p-loam-20);
+  --color-missing-hatch: var(--p-loam-30);
+  --color-missing-edge: var(--p-bone-55);
+  --color-toggle-on: var(--p-bone-100);
+  --color-on-toggle: var(--p-loam-00);
+  --color-meter: var(--p-bone-70);
+  --color-meter-hot: var(--p-brass);
+  --color-meter-clip: var(--p-ember);
+  --color-meter-off: var(--p-loam-30);
+  --color-on-bright: var(--p-loam-00);
+  /* Deep member colours take white, not bone: bone would leave no colour that both holds 3:1 on the brown ground
+     and carries light text at 4.5:1. */
+  --color-on-deep: var(--p-white);
+  --color-on-presence: var(--p-loam-00);
+  --color-track-1: var(--p-earth-terracotta); --color-on-track-1: var(--p-loam-00); --color-wave-track-1: var(--p-cut-terracotta);
+  --color-track-2: var(--p-earth-ochre); --color-on-track-2: var(--p-loam-00); --color-wave-track-2: var(--p-cut-ochre);
+  --color-track-3: var(--p-earth-moss); --color-on-track-3: var(--p-loam-00); --color-wave-track-3: var(--p-cut-moss);
+  --color-track-4: var(--p-earth-sage); --color-on-track-4: var(--p-loam-00); --color-wave-track-4: var(--p-cut-sage);
+  --color-track-5: var(--p-earth-slate); --color-on-track-5: var(--p-loam-00); --color-wave-track-5: var(--p-cut-slate);
+  --color-track-6: var(--p-earth-heather); --color-on-track-6: var(--p-loam-00); --color-wave-track-6: var(--p-cut-heather);
+  --color-track-7: var(--p-earth-rose); --color-on-track-7: var(--p-loam-00); --color-wave-track-7: var(--p-cut-rose);
+  --color-track-8: var(--p-earth-mauve); --color-on-track-8: var(--p-loam-00); --color-wave-track-8: var(--p-cut-mauve);
+  --name-track-1: 'Terracotta'; --name-track-2: 'Ochre'; --name-track-3: 'Moss'; --name-track-4: 'Sage';
+  --name-track-5: 'Slate'; --name-track-6: 'Heather'; --name-track-7: 'Rose'; --name-track-8: 'Mauve';
 }
 
 /* =====================================================================
@@ -354,20 +517,20 @@ svg.i { width: var(--size-icon); height: var(--size-icon); flex: none; display: 
 .wordmark h1 { margin: 0; font-size: var(--text-display); font-stretch: var(--stretch-display); font-weight: var(--weight-black); letter-spacing: var(--tracking-display); line-height: var(--leading-tight); }
 .blocks-mark { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); width: 64px; height: 64px; }
 .blocks-mark i { border-radius: var(--radius-sm); }
-.premise { font-size: var(--text-xl); line-height: 1.35; font-weight: var(--weight-medium); color: var(--color-text); max-width: 720px; margin: 0; }
+.premise { font-size: var(--text-xl); line-height: var(--leading-snug); font-weight: var(--weight-medium); color: var(--color-text); max-width: 720px; margin: 0; }
 .principles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); counter-reset: p; }
-.principles li { display: grid; grid-template-columns: 36px 1fr; gap: var(--space-4); align-items: baseline; padding: var(--space-4) var(--space-5); background: var(--color-surface-1); border-radius: var(--radius-md); color: var(--color-text-2); font-size: var(--text-md); line-height: 1.4; }
-.principles li::before { counter-increment: p; content: '0' counter(p); font-stretch: var(--stretch-display); font-weight: var(--weight-black); color: var(--color-accent); font-size: var(--text-md); }
+.principles li { display: grid; grid-template-columns: 36px 1fr; gap: var(--space-4); align-items: baseline; padding: var(--space-4) var(--space-5); background: var(--color-surface-1); border-radius: var(--radius-md); color: var(--color-text-2); font-size: var(--text-md); line-height: var(--leading-snug); }
+.principles li::before { counter-increment: p; content: '0' counter(p); font-stretch: var(--stretch-display); font-weight: var(--weight-black); color: var(--color-accent-mark); font-size: var(--text-md); }
 .principles b { color: var(--color-text); font-weight: var(--weight-bold); }
 
 .sec { margin-top: var(--space-10); }
 .sec-head { display: flex; align-items: baseline; gap: var(--space-5); border-top: var(--border-2) solid var(--color-text); padding-top: var(--space-5); margin-bottom: var(--space-7); }
-.sec-head .n { font-stretch: var(--stretch-display); font-weight: var(--weight-black); font-size: var(--text-lg); color: var(--color-accent); }
+.sec-head .n { font-stretch: var(--stretch-display); font-weight: var(--weight-black); font-size: var(--text-lg); color: var(--color-accent-mark); }
 .sec-head h2 { margin: 0; font-size: var(--text-2xl); font-stretch: var(--stretch-display); font-weight: var(--weight-black); letter-spacing: var(--tracking-display); line-height: var(--leading-tight); }
 .sec-head p { margin: 0 0 0 auto; color: var(--color-text-2); max-width: 560px; font-size: var(--text-md); }
 .sub { font-size: var(--text-xs); font-weight: var(--weight-heavy); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-text-2); margin: var(--space-8) 0 var(--space-5); }
 .card { background: var(--color-surface-1); border-radius: var(--radius-lg); padding: var(--space-6); }
-.cap { font-size: var(--text-xs); color: var(--color-text-2); margin-top: var(--space-3); line-height: 1.4; }
+.cap { font-size: var(--text-xs); color: var(--color-text-2); margin-top: var(--space-3); line-height: var(--leading-snug); }
 .cap b { color: var(--color-text); font-weight: var(--weight-bold); }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5); }
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-5); }
@@ -442,10 +605,10 @@ svg.i { width: var(--size-icon); height: var(--size-icon); flex: none; display: 
 }
 .readout .bbt { font-size: var(--text-lg); font-weight: var(--weight-heavy); font-stretch: var(--stretch-readout); min-width: 74px; }
 .readout .clock { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--color-text-2); min-width: 58px; }
-.readout .beat { display: grid; grid-template-columns: repeat(4, 6px); gap: var(--space-1); }
-.readout .beat i { height: 6px; border-radius: var(--radius-xs); background: var(--color-meter-off); }
+.readout .beat { display: grid; grid-template-columns: repeat(4, var(--size-beat)); gap: var(--space-1); }
+.readout .beat i { height: var(--size-beat); border-radius: var(--radius-xs); background: var(--color-meter-off); }
 .readout .beat i.on { background: var(--color-text); }
-.readout .beat i.on.down { background: var(--color-accent); }
+.readout .beat i.on.down { background: var(--color-accent-mark); }
 .field {
   display: flex; align-items: center; gap: var(--space-2); height: var(--size-field); padding: 0 var(--space-4);
   background: var(--color-inset); border-radius: var(--radius-md); border: var(--border-1) solid var(--color-line-strong);
@@ -462,10 +625,13 @@ svg.i { width: var(--size-icon); height: var(--size-icon); flex: none; display: 
   width: var(--size-avatar); height: var(--size-avatar); border-radius: var(--radius-sm); flex: none;
   display: grid; place-items: center; background: var(--presence); color: var(--on-presence, var(--color-on-presence));
   font-size: var(--text-xs); font-weight: var(--weight-black); font-stretch: var(--stretch-readout); position: relative;
+  box-shadow: 0 0 0 var(--size-presence-casing) var(--color-line-casing);
 }
-/* You: a chalk bar under your own block (not a ring, so it never reads as focus). */
+/* Every presence mark (block, tag, ring, pointer) sits on a --size-presence-casing ring in the casing colour, as on the
+   timeline: on a dark skin it melts into the ground, on a light one it is what separates a bright member colour from paper. */
+/* You: a bar in the text colour under your own block (not a ring, so it never reads as focus). */
 .avatar.me::after { content: ''; position: absolute; left: var(--space-1); right: var(--space-1); bottom: calc(var(--space-2) * -1 - var(--border-2)); height: var(--border-2); border-radius: var(--radius-pill); background: var(--color-text); }
-/* Acting now: a member who is holding or editing something gets a small chalk square on the corner. */
+/* Acting now: a member who is holding or editing something gets a small square in the text colour on the corner. */
 .avatar .act { position: absolute; right: calc(var(--space-1) * -1.5); bottom: calc(var(--space-1) * -1.5); width: var(--size-activity); height: var(--size-activity); border-radius: var(--radius-xs); background: var(--color-text); border: var(--border-2) solid var(--color-surface-1); }
 .members .count { font-size: var(--text-xs); color: var(--color-text-2); margin-left: var(--space-2); font-weight: var(--weight-medium); }
 
@@ -499,6 +665,7 @@ svg.i { width: var(--size-icon); height: var(--size-icon); flex: none; display: 
   display: inline-flex; align-items: center; gap: var(--space-1); height: var(--size-tag); padding: 0 var(--space-2);
   border-radius: var(--radius-xs); background: var(--presence); color: var(--on-presence, var(--color-on-presence));
   font-size: var(--text-xs); font-weight: var(--weight-black); white-space: nowrap; flex: none;
+  box-shadow: 0 0 0 var(--size-presence-casing) var(--color-line-casing);
 }
 .th-bottom { display: flex; align-items: center; gap: var(--space-2); }
 .tb {
@@ -512,7 +679,7 @@ svg.i { width: var(--size-icon); height: var(--size-icon); flex: none; display: 
 .tb[aria-pressed='true'].s { background: var(--color-accent); border-color: var(--color-accent-edge); color: var(--color-on-accent); }
 .tb:disabled { border-style: dashed; border-color: var(--color-text-disabled); color: var(--color-text-disabled); cursor: not-allowed; background: transparent; }
 .tb svg { width: var(--size-dot); height: var(--size-dot); }
-.meter { flex: 1 1 auto; display: grid; grid-template-columns: repeat(9, 1fr); gap: var(--space-1); height: var(--size-meter); margin-left: var(--space-2); min-width: 40px; }
+.meter { flex: 1 1 auto; display: grid; grid-template-columns: repeat(9, 1fr); gap: var(--space-1); height: var(--size-meter); margin-left: var(--space-2); min-width: var(--size-meter-min); }
 .meter i { border-radius: var(--radius-2xs); background: var(--color-meter-off); }
 .meter i.on { background: var(--color-meter); }
 .meter i.on.hot { background: var(--color-meter-hot); }
@@ -534,9 +701,8 @@ svg.i { width: var(--size-icon); height: var(--size-icon); flex: none; display: 
 .kv span { font-size: var(--text-xs); color: var(--color-text-2); }
 .kv b { font-size: var(--text-md); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .title-row { display: flex; align-items: center; gap: var(--space-3); }
-.title-row .sw { width: 14px; height: 14px; border-radius: var(--radius-xs); background: var(--track); flex: none; }
+.title-row .sw { width: var(--size-swatch); height: var(--size-swatch); border-radius: var(--radius-xs); background: var(--track); flex: none; }
 .title-row b { font-size: var(--text-md); font-weight: var(--weight-heavy); font-stretch: var(--stretch-readout); color: var(--color-text); }
-.title-row .sw { width: 12px; height: 12px; }
 .who { display: grid; gap: var(--space-3); }
 .who-row { display: flex; align-items: center; gap: var(--space-4); font-size: var(--text-sm); }
 .who-row .avatar { width: var(--size-avatar-sm); height: var(--size-avatar-sm); color: var(--on-presence, var(--color-on-presence)); flex: none; }
@@ -548,15 +714,17 @@ svg.i { width: var(--size-icon); height: var(--size-icon); flex: none; display: 
 .xfer-top b { font-weight: var(--weight-bold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .xfer-top span { color: var(--color-text-2); white-space: nowrap; }
 .xfer-top .pct { margin-left: auto; font-weight: var(--weight-heavy); font-variant-numeric: tabular-nums; color: var(--color-text); }
-.bar { height: 10px; border-radius: var(--radius-xs); background: var(--color-surface-3); overflow: hidden; position: relative; }
+.bar { height: var(--size-bar); border-radius: var(--radius-xs); background: var(--color-surface-3); overflow: hidden; position: relative; }
 .bar i {
   position: absolute; left: 0; top: 0; bottom: 0; width: var(--pct); border-radius: var(--radius-xs);
   background-color: var(--presence);
-  background-image: repeating-linear-gradient(-45deg, transparent 0 5px, var(--color-stripe) 5px 10px);
-  background-size: 28.28px 28.28px;
+  /* The same hatch as the timeline's: 45 degree stripes --size-hatch apart along a row (so --size-hatch / sqrt 2
+     across them), each --size-hatch-line wide. A --size-hatch square tile holds exactly two of them. */
+  background-image: repeating-linear-gradient(-45deg, transparent 0 calc(var(--size-hatch) * 0.70711 - var(--size-hatch-line)), var(--color-stripe) 0 calc(var(--size-hatch) * 0.70711));
+  background-size: var(--size-hatch) var(--size-hatch);
   animation: stripes var(--motion-stripe) linear infinite;
 }
-@keyframes stripes { to { background-position: 28.28px 0; } }
+@keyframes stripes { to { background-position: var(--size-hatch) 0; } }
 @media (prefers-reduced-motion: reduce) { .bar i { animation: none; } }
 :root[data-motion='reduce'] .bar i { animation: none; }
 .missing-row { display: flex; align-items: center; gap: var(--space-4); font-size: var(--text-sm); color: var(--color-text-2); padding-top: var(--space-2); border-top: var(--border-1) solid var(--color-line); }
@@ -575,7 +743,7 @@ svg.i { width: var(--size-icon); height: var(--size-icon); flex: none; display: 
 .sw-card .meta span { font-size: var(--text-xs); color: var(--color-text-2); font-variant-numeric: tabular-nums; }
 .pass { color: var(--color-text); font-weight: var(--weight-bold); }
 .pass::before { content: '\2713\00a0'; }
-.fail { color: var(--color-danger); font-weight: var(--weight-bold); }
+.fail { color: var(--color-danger-text); font-weight: var(--weight-bold); }
 .fail::before { content: '\2717\00a0'; }
 table.t { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 table.t th { text-align: left; font-size: var(--text-xs); font-weight: var(--weight-heavy); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-text-2); padding: var(--space-3) var(--space-4); border-bottom: var(--border-2) solid var(--color-line); }
@@ -588,7 +756,7 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
 .space-row { display: grid; grid-template-columns: 110px 60px 1fr; gap: var(--space-5); align-items: center; padding: var(--space-2) 0; }
 .space-row code { font-family: var(--font-mono); font-size: var(--text-xs); }
 .space-row span { font-size: var(--text-xs); color: var(--color-text-2); }
-.space-row i { display: block; height: 14px; background: var(--color-accent); border-radius: var(--radius-2xs); }
+.space-row i { display: block; height: var(--size-swatch); background: var(--color-accent-mark); border-radius: var(--radius-2xs); }
 .radius-tiles { display: flex; gap: var(--space-5); flex-wrap: wrap; }
 .radius-tiles div { display: grid; gap: var(--space-3); justify-items: start; }
 .radius-tiles i { display: block; width: 72px; height: 52px; background: var(--color-track-3); }
@@ -598,7 +766,7 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
 .motion-row code { font-family: var(--font-mono); font-size: var(--text-xs); }
 .motion-row span { font-size: var(--text-xs); color: var(--color-text-2); }
 .track-run { position: relative; height: 26px; background: var(--color-surface-2); border-radius: var(--radius-sm); }
-.track-run i { position: absolute; left: 3px; top: 3px; width: 40px; height: 20px; border-radius: var(--radius-xs); background: var(--color-accent); transition-property: left; }
+.track-run i { position: absolute; left: 3px; top: 3px; width: 40px; height: 20px; border-radius: var(--radius-xs); background: var(--color-accent-mark); transition-property: left; }
 .track-run.go i { left: calc(100% - 43px); }
 
 /* =====================================================================
@@ -607,7 +775,7 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
 .state-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-5) var(--space-5); }
 .state { display: grid; gap: var(--space-3); align-content: start; justify-items: start; }
 .state .label { font-size: var(--text-xs); font-weight: var(--weight-heavy); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-text-2); }
-.state .note { font-size: var(--text-xs); color: var(--color-text-2); line-height: 1.4; }
+.state .note { font-size: var(--text-xs); color: var(--color-text-2); line-height: var(--leading-snug); }
 .th-demo { width: var(--size-header); border-radius: var(--radius-md); overflow: hidden; border: var(--border-1) solid var(--color-line); }
 .th-demo .th { border-bottom: none; }
 .clip-demo { border-radius: var(--radius-md); overflow: hidden; border: var(--border-1) solid var(--color-line); }
@@ -618,13 +786,13 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
   background: var(--color-surface-3); border-radius: var(--radius-lg); color: var(--color-text); font-size: var(--text-md);
   max-width: 460px; border: var(--border-1) solid var(--color-line-strong);
 }
-.toast .badge { width: 28px; height: 28px; border-radius: var(--radius-sm); display: grid; place-items: center; flex: none; font-weight: var(--weight-black); }
+.toast .badge { width: var(--size-badge); height: var(--size-badge); border-radius: var(--radius-sm); display: grid; place-items: center; flex: none; font-weight: var(--weight-black); }
 .toast .badge.danger { background: var(--color-danger); color: var(--color-on-danger); }
 .toast b { font-weight: var(--weight-bold); }
-.toast .grow { flex: 1 1 auto; line-height: 1.35; }
+.toast .grow { flex: 1 1 auto; line-height: var(--leading-snug); }
 .toast .sub2 { display: block; font-size: var(--text-xs); color: var(--color-text-2); }
 .dialog-stage { position: relative; height: 300px; border-radius: var(--radius-lg); overflow: hidden; background: var(--color-surface-2); }
-.dialog-stage .ghost-app { position: absolute; inset: 0; display: grid; grid-template-rows: 46px 1fr; }
+.dialog-stage .ghost-app { position: absolute; inset: 0; display: grid; grid-template-rows: var(--size-transport) 1fr; }
 .dialog-stage .ghost-app div:first-child { background: var(--color-surface-1); }
 .dialog-stage .ghost-app div:last-child { background: var(--color-lane-a); position: relative; }
 .ghost-lanes i { position: absolute; height: 52px; border-radius: var(--radius-clip); }
@@ -633,8 +801,8 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
   width: var(--size-dialog); background: var(--color-surface-2); border-radius: var(--radius-xl); padding: var(--space-7);
   border: var(--border-2) solid var(--color-line-strong);
 }
-.dialog h3 { margin: 0 0 var(--space-4); font-size: var(--text-xl); font-stretch: var(--stretch-readout); font-weight: var(--weight-black); line-height: 1.15; }
-.dialog p { margin: 0 0 var(--space-7); font-size: var(--text-md); color: var(--color-text-2); line-height: 1.5; }
+.dialog h3 { margin: 0 0 var(--space-4); font-size: var(--text-xl); font-stretch: var(--stretch-readout); font-weight: var(--weight-black); line-height: var(--leading-heading); }
+.dialog p { margin: 0 0 var(--space-7); font-size: var(--text-md); color: var(--color-text-2); line-height: var(--leading-body); }
 .dialog .actions { display: flex; gap: var(--space-3); }
 .dialog .actions .grow { flex: 1; }
 
@@ -659,12 +827,18 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
 .controls { display: flex; gap: var(--space-3); align-items: center; margin-top: var(--space-4); flex-wrap: wrap; }
 .notes-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5); }
 .notes-grid h3 { margin: 0 0 var(--space-4); font-size: var(--text-lg); font-stretch: var(--stretch-readout); font-weight: var(--weight-black); }
-.notes-grid p, .notes-grid li { color: var(--color-text-2); font-size: var(--text-md); line-height: 1.55; }
+.notes-grid p, .notes-grid li { color: var(--color-text-2); font-size: var(--text-md); line-height: var(--leading-body); }
 .notes-grid li { margin-bottom: var(--space-3); }
 .notes-grid li b, .notes-grid p b { color: var(--color-text); }
 .notes-grid ul { padding-left: var(--space-6); margin: 0; }
 .notes-grid code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text); }
-.light-demo { display: grid; gap: var(--space-4); }
+.skin-state { display: grid; gap: var(--space-3); }
+/* ---- skin switcher (page header) ---- */
+.skins { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; margin-top: var(--space-7); }
+.skins-label { font-size: var(--text-xs); font-weight: var(--weight-heavy); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-text-2); }
+.skins-btns { display: flex; gap: var(--space-2); }
+.skins-btns .btn-toggle { min-width: 64px; }
+.skins .cap { margin: 0; flex: 1 1 260px; font-size: var(--text-sm); }
 .sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 var(--space-7); }
 .sizes .space-row { grid-template-columns: 190px 50px 1fr; border-bottom: var(--border-1) solid var(--color-line); padding: var(--space-3) 0; }
 </style>
@@ -683,7 +857,7 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
   <symbol id="i-import" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.8v7.6"/><path d="M4.8 6.4 8 9.6l3.2-3.2"/><path d="M2.5 10.5v3h11v-3"/></g></symbol>
   <symbol id="i-plus" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M8 2.8v10.4M2.8 8h10.4"/></g></symbol>
   <symbol id="i-settings" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></g><g fill="currentColor"><rect x="9" y="1.6" width="3.4" height="4.8" rx="1.2"/><rect x="3.6" y="5.6" width="3.4" height="4.8" rx="1.2"/><rect x="7.6" y="9.6" width="3.4" height="4.8" rx="1.2"/></g></symbol>
-  <symbol id="i-warn" viewBox="0 0 16 16"><path fill="currentColor" d="M7.1 2.1c.4-.7 1.4-.7 1.8 0l5.8 10.4c.4.7-.1 1.5-.9 1.5H2.2c-.8 0-1.3-.8-.9-1.5z"/><path stroke="var(--color-on-accent)" stroke-width="1.9" stroke-linecap="round" d="M8 6v3.3"/><circle fill="var(--color-on-accent)" cx="8" cy="11.6" r="1.05"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path fill="currentColor" d="M7.1 2.1c.4-.7 1.4-.7 1.8 0l5.8 10.4c.4.7-.1 1.5-.9 1.5H2.2c-.8 0-1.3-.8-.9-1.5z"/><path stroke="var(--color-on-warning)" stroke-width="1.9" stroke-linecap="round" d="M8 6v3.3"/><circle fill="var(--color-on-warning)" cx="8" cy="11.6" r="1.05"/></symbol>
   <symbol id="i-pointer" viewBox="0 0 16 16"><path fill="currentColor" d="M3 2l10 5.2-4.4 1.2L6.4 13z"/></symbol>
   <symbol id="i-x" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" d="M4 4l8 8M12 4l-8 8"/></symbol>
   <symbol id="i-down" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v10"/><path d="M3.8 8.5 8 12.7l4.2-4.2"/></g></symbol>
@@ -702,19 +876,28 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
       </div>
       <h1>Block</h1>
     </div>
-    <p class="premise">Music as solid, confident shapes: every clip is a flat block of saturated colour with its sound cut into it in ink, laid on a quiet dark ground, so a session reads like a poster from across the room and like a spreadsheet up close.</p>
+    <p class="premise">Music as solid, confident shapes: every clip is a flat block of saturated colour with its sound cut into it in ink, laid on a quiet ground, so a session reads like a poster from across the room and like a spreadsheet up close.</p>
+    <div class="skins" role="group" aria-labelledby="skins-label" aria-describedby="skin-cap">
+      <span class="skins-label" id="skins-label">Skin</span>
+      <div class="skins-btns">
+        <button class="btn btn-toggle wide btn-sm" data-skin-id="ink" aria-pressed="true" data-desc="Ink, the default: saturated blocks on a near-black violet ground, chalk text, one yellow signal.">Ink</button>
+        <button class="btn btn-toggle wide btn-sm" data-skin-id="paper" aria-pressed="false" data-desc="Paper, the light skin: the same blocks on warm paper; text, selection and the playhead turn ink, clips gain an ink edge, every line keeps its ink casing.">Paper</button>
+        <button class="btn btn-toggle wide btn-sm" data-skin-id="loam" aria-pressed="false" data-desc="Loam: muted earth blocks on a warm brown ground, bone text, brass signal. For long sessions; tests the wall-of-colour risk.">Loam</button>
+      </div>
+      <p class="cap" id="skin-cap"></p>
+    </div>
   </div>
   <ol class="principles">
     <li><span><b>Fill means on, outline means off.</b> A muted clip goes hollow, an off loop goes hollow, a pressed toggle fills. State is a shape change before it is a colour.</span></li>
-    <li><span><b>Colour belongs to content.</b> Chrome stays ink and chalk; saturation is spent on tracks, people and one yellow signal for what is playing or on. Focus is chalk, never yellow.</span></li>
+    <li><span><b>Colour belongs to content.</b> Chrome stays neutral; saturation is spent on tracks, people and one signal colour for what is playing or on. Focus is drawn in the text colour, never the signal.</span></li>
     <li><span><b>Chunky, not loose.</b> Big radii and heavy expanded type for names and numbers, at pro density: 72 px tracks, 46 px transport, 11 to 13 px labels.</span></li>
-    <li><span><b>Everything is a flat fill, cased in ink.</b> Rounded rects, stripes and one-step gradients; every line that crosses a clip sits on an ink casing. Nothing a fragment shader cannot draw in one pass.</span></li>
+    <li><span><b>Everything is a flat fill, cased in ink.</b> Rounded rects, stripes and one-step gradients; every line and presence mark sits on an ink casing. Nothing a fragment shader cannot draw in one pass.</span></li>
   </ol>
 </header>
 
 <!-- ============================== 2. HERO ============================== -->
 <section class="sec" id="hero">
-  <div class="sec-head"><span class="n">01</span><h2>The session</h2><p>1280 × 760. The timeline is a Canvas 2D sketch of what the WebGL2 shader draws; the chrome is HTML and CSS reading the same tokens. <button class="btn btn-toggle wide btn-sm" id="theme-toggle" aria-pressed="false">Light skin</button></p></div>
+  <div class="sec-head"><span class="n">01</span><h2>The session</h2><p>1280 × 760. The timeline is a Canvas 2D sketch of what the WebGL2 shader draws; the chrome is HTML and CSS reading the same tokens.</p></div>
   <div class="hero-wrap">
     <div class="app" id="app">
       <div id="hero-transport"></div>
@@ -733,7 +916,7 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
             <div><span>Gain</span><b>+2.5 dB</b></div>
             <div><span>Fade in</span><b>0:00.242</b></div>
             <div><span>Fade out</span><b>0:00.605</b></div>
-            <div><span>Sample</span><b class="mono" style="font-weight:500">3f9a…c21e</b></div>
+            <div><span>Sample</span><b class="mono" style="font-weight:var(--weight-medium)">3f9a…c21e</b></div>
           </div>
         </div>
         <div class="panel">
@@ -771,11 +954,11 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
   <div class="sub">Tracks · fill, the ink drawn on it, the waveform cut into it (the small square), and its edge against the lane</div>
   <div class="swatches" id="sw-tracks"></div>
   <div class="sub">On the timeline · every pair drawn on a clip, per track, computed from the live tokens</div>
-  <div class="card"><table class="t" id="tl-table"></table><div class="cap">The playhead, other members' playheads, pointers and fade curves all sit on a 4 px ink casing, so what has to reach 3:1 against a light clip is the casing (column 5), and the line against its casing is 18:1. The last column is the clip name over the fade shade: the name band is never shaded, so this pair is never drawn.</div></div>
+  <div class="card"><table class="t" id="tl-table"></table><div class="cap">Computed for the skin shown. Your playhead, the fade curve, and other members' playheads and pointers in each presence default all sit on a 4 px casing (<code class="mono">--color-line-casing</code>), so a line holds on a clip when its casing or its core reaches 3:1 against the fill. Column 5 is the worst of those lines on each fill, and names the line. The casing is the skin's darkest colour in every skin, and every fill takes dark text at 5:1 or more, so the casing always carries it. The last column is the clip name over the fade shade: the name band is never shaded, so this pair is never drawn.</div></div>
   <div class="sub">Presence · passed in per member as <code class="mono">--presence</code> and <code class="mono">--on-presence</code>, always drawn with a name tag</div>
   <div class="grid-2">
     <div class="swatches" id="sw-presence" style="grid-template-columns: repeat(3, 1fr); align-self: start"></div>
-    <div class="card"><table class="t" id="cvd-table"></table><div class="cap">Smallest perceptual distance (OKLab ΔE × 100) between any two colours after simulating each kind of colour blindness (Machado 2009, full severity). Under 5 is hard to tell apart. The weakest pair, lime and the loop yellow, never share a surface: the loop lives on the ruler and in the readout. Everything else is told apart by more than hue: presence marks are ink-cased and tagged, other members' playheads are dashed, danger always comes with a shape (badge, cross, top meter segment).</div><div class="cap">The colour a member picks is checked when they pick it: the app offers only colours whose better text colour (ink or chalk) reaches 4.5:1 and whose fill reaches 3:1 on a lane, and passes that text colour in as <code class="mono">--on-presence</code>. Kai, above, picked a dark blue, so his tag text is chalk.</div></div>
+    <div class="card"><table class="t" id="cvd-table"></table><div class="cap">Smallest perceptual distance (OKLab ΔE × 100) between any two colours after simulating each kind of colour blindness (Machado 2009, full severity). Under 5 is hard to tell apart. In Ink, the weakest pair, lime and the loop colour, never share a surface: the loop lives on the ruler and in the readout. Everything else is told apart by more than hue: presence marks are ink-cased and tagged, other members' playheads are dashed, danger always comes with a shape (badge, cross, top meter segment).</div><div class="cap">The colour a member picks is checked when they pick it, against every skin the app ships, since each person chooses their own skin: the app offers only colours whose better text colour (the skin's dark or light text) reaches 4.5:1, and which reach 3:1 on both lanes and the ruler, counting the 1 px casing every presence mark sits on (<code class="mono">--size-presence-casing</code>). On a dark skin the casing melts into the ground and the colour must carry itself; on Paper the ink casing carries it, which is why cyan and green pass there at under 2:1 bare. The text colour is passed in as <code class="mono">--on-presence</code>. Kai, above, picked a dark blue, so his tag text is light.</div></div>
   </div>
 
   <div class="sub">Sizes · layout, controls, and what the shader draws</div>
@@ -800,13 +983,13 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
     <div class="controls"><button class="btn btn-secondary" id="run-all">Run all</button><button class="btn btn-toggle wide" id="rm-toggle" aria-pressed="false">Simulate reduced motion</button><span class="cap" id="rm-state" style="margin:0"></span></div>
   </div>
 
-  <div class="sub">Light skin · semantic tokens only, applied with <code class="mono">data-theme="light"</code> on :root</div>
-  <div class="card light-demo"><p class="cap" style="margin:0">The light skin swaps surfaces, text, lines and every timeline role (lanes, grid, selection and playhead go ink, the casing goes white, clips gain a 1 px ink edge, the loop band gains an ink edge). Tracks, presence and the signal yellow stay. Use the <b>Light skin</b> button above the session to see the whole page in it; the semantic table above lists both skins.</p><p class="cap" style="margin:0" id="light-state"></p></div>
+  <div class="sub">Skins · token values only, applied with <code class="mono">data-skin</code> on :root</div>
+  <div class="card skin-state"><p class="cap" style="margin:0">A skin is one block of token values; no component rule names a skin, and the canvas reads every value through <code class="mono">getComputedStyle</code> when it draws. Switch with the buttons at the top of the page, or open <code class="mono">#skin-ink</code>, <code class="mono">#skin-paper</code> or <code class="mono">#skin-loam</code>. <b>Paper</b> swaps surfaces, text, lines and every timeline role (lanes and grid go light, selection and playhead go ink, clips gain a 1 px ink edge, the signal used as text deepens to <code class="mono">--p-signal-deep</code>); tracks, presence, the signal fill and the ink casing stay. <b>Loam</b> moves every colour token: a brown ground, bone text, brass for what is on, and eight muted earth fills, each with its own ink cut. Sizes, type and motion are the same in all three. Presence colours are the members' own, so no skin changes them. The semantic table above lists every skin's ratios; everything else in this section is computed for the skin shown. The summary below checks each skin in full: the semantic pairs, every pair drawn on a clip, every cased line on both lanes and the ruler, and every member's colour on this page.</p><div id="skin-results" class="cap" style="margin:0"></div></div>
 </section>
 
 <!-- ============================== 4. COMPONENTS ============================== -->
 <section class="sec" id="components">
-  <div class="sec-head"><span class="n">03</span><h2>Components</h2><p>Every state, built from the tokens. Hover lifts a fill one step; press drops the control 1 px and darkens it; focus is a chalk ring with an ink gap, the one place chalk rings appear.</p></div>
+  <div class="sec-head"><span class="n">03</span><h2>Components</h2><p>Every state, built from the tokens. Hover lifts a fill one step; press drops the control 1 px and darkens it; focus is a ring in the focus colour with a gap in the ground colour, the one place such rings appear.</p></div>
 
   <div class="sub">Buttons</div>
   <div class="card">
@@ -820,7 +1003,7 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
       <div class="state"><span class="label">Pressed</span><button class="btn btn-primary is-press">Save</button><button class="btn btn-secondary is-press">Import audio</button></div>
       <div class="state"><span class="label">Focus-visible</span><div class="tp-group" style="gap: var(--space-4)"><button class="btn btn-primary is-focus">Save</button><button class="btn btn-toggle is-focus" aria-pressed="true" aria-label="Loop" style="--toggle-on: var(--color-loop); --toggle-edge: var(--color-loop-edge); --toggle-ink: var(--color-on-loop)"><svg class="i"><use href="#i-loop"/></svg></button></div><div class="tp-group" style="gap: var(--space-4)"><button class="btn btn-secondary is-focus">Import</button><span class="field is-focus" tabindex="-1"><span class="v">124.00</span><span class="u">BPM</span></span></div></div>
     </div>
-    <div class="cap" style="margin-top: var(--space-5)"><b>Notes.</b> Disabled swaps the border to dashed, so it reads without colour. A toggle that is on fills solid (loop fills yellow, everything else chalk); off is an outline. Hover changes the fill only (secondary goes from surface-2 to surface-3, ghost gains a surface-3 block); press goes one step further and drops 1 px. Focus is drawn as two flat box-shadow rings (ink gap, chalk ring) so it follows the radius in Safari 15, with a transparent outline that forced-colours mode turns visible. Every boundary, the tempo and time-signature fields included, is <code class="mono">--color-line-strong</code>, at least 3:1 on every surface it sits on. Play changes its label between Play and Pause; it has no pressed state.</div>
+    <div class="cap" style="margin-top: var(--space-5)"><b>Notes.</b> Disabled swaps the border to dashed, so it reads without colour. A toggle that is on fills solid (loop in the loop colour, everything else in the toggle colour); off is an outline. Hover changes the fill only (secondary goes from surface-2 to surface-3, ghost gains a surface-3 block); press goes one step further and drops 1 px. Focus is drawn as two flat box-shadow rings (the gap, then the ring) so it follows the radius in Safari 15, with a transparent outline that forced-colours mode turns visible. Every boundary, the tempo and time-signature fields included, is <code class="mono">--color-line-strong</code>, at least 3:1 on every surface it sits on. Play changes its label between Play and Pause; it has no pressed state.</div>
   </div>
 
   <div class="sub">Track header</div>
@@ -853,7 +1036,7 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
           </div>
         </div>
       </div>
-      <div class="cap">The scrim is a flat 72% ink, no blur. Button order follows the platform: this is macOS; Windows puts Save, Don't save, Cancel left to right.</div>
+      <div class="cap">The scrim is one flat translucent fill (<code class="mono">--color-scrim</code>), no blur. Button order follows the platform: this is macOS; Windows puts Save, Don't save, Cancel left to right.</div>
     </div>
   </div>
 </section>
@@ -879,7 +1062,7 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
     <div>
       <div class="demo-stage"><canvas id="audio-canvas"></canvas></div>
       <div class="controls"><button class="btn btn-secondary" id="audio-run"><svg class="i"><use href="#i-pause"/></svg>Pause demo</button></div>
-      <p class="cap"><b>Sound moves the page.</b> The playhead's head kicks 3 px taller on every beat, and the clip under it carries an ink rule under its name band while it sounds (ink, so it never looks like the white selection, and 5:1 or more on every track). Meters are segmented blocks with a chalk peak block that holds for 600 ms. Reduced motion: the playhead and meters still move (they are information); the kick and the band do not.</p>
+      <p class="cap"><b>Sound moves the page.</b> The playhead's head kicks <code class="mono">--size-playhead-kick</code> taller on every beat, and the clip under it carries a rule in the clip's ink (<code class="mono">--color-clip-lit</code>) under its name band while it sounds: dark, so it never looks like the selection ring, and 5:1 or more on every track. Meters are segmented blocks with a peak block in the text colour that holds for <code class="mono">--motion-peak-hold</code>. Reduced motion: the playhead and meters still move (they are information); the kick and the band do not.</p>
     </div>
   </div>
 </section>
@@ -899,33 +1082,34 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
       </ul>
       <h3 style="margin-top: var(--space-7)">Risks and open questions</h3>
       <ul>
-        <li><b>Saturated fills are loud.</b> A session of 40 tracks is a wall of colour. Mitigation to test: a token that lowers clip fill lightness by one step for tracks that are not selected or soloed. Needs Chad's eyes on a real session.</li>
+        <li><b>Saturated fills are loud.</b> A session of 40 tracks is a wall of colour. The <b>Loam</b> skin is the first test: the same blocks with the saturation taken out (OKLCH chroma 0.04 to 0.09 against Ink's 0.12 to 0.25), with lightness spread instead, so the eight fills still separate. Everything still reaches its contrast bar. Colour-blind distances (the table in Tokens, with Loam shown) move both ways: tracks against each other narrow (worst 6.5 against Ink's 7.9), tracks against the loop and danger widen (4.5 against 3.6), and tracks against presence narrow most (slate and the default cyan, 3.0), because presence colours stay the members' own while the fills move toward them. Ember danger against the rose presence default is 3.2 under tritanopia; both always come with a shape. What it costs: the session no longer reads from across the room, and presence colours, which members pick, now stand out far more than content. A second mitigation, still untested: a token that lowers clip fill lightness by one step for tracks that are not selected or soloed. Both need Chad's eyes on a real session.</li>
         <li><b>Every track takes ink.</b> The palette was rebuilt so all eight fills reach 5:1 or more with ink text, and each has an opaque ink cut for its waveform at 3.6:1. The dark royal and brick are gone (iris and clay replace them), so there is no chalk exception and the ink lit band works on every track.</li>
-        <li><b>Colour blindness.</b> The matrix above now checks track against presence and against danger, not only track against track. The weakest remaining pairs are lime and loop yellow (never on the same surface) and a few track and presence pairs around 6; presence marks are ink-cased and tagged, so they separate by luminance and by name, not hue.</li>
-        <li><b>Presence colours are passed in</b> with their text colour. The colour picker refuses colours that cannot reach 4.5:1 with either ink or chalk (a band of mid lightness) or 3:1 on a lane.</li>
+        <li><b>Colour blindness.</b> The matrix above now checks track against presence and against danger, not only track against track. In Ink, the weakest remaining pairs are lime and the loop colour (never on the same surface) and a few track and presence pairs around 6; presence marks are ink-cased and tagged, so they separate by luminance and by name, not hue.</li>
+        <li><b>Presence colours are passed in</b> with their text colour. The colour picker refuses colours that cannot reach 4.5:1 with either text colour (a band of mid lightness) or, counting their casing, 3:1 on a lane, in every skin the app ships, since each person picks their own skin.</li>
         <li><b>Density on a 1440 × 900 laptop.</b> Transport 46 + ruler 28 + dock 160 leaves room for about 7 tracks of 72 px. The dock collapses to its headers (one key), and a 64 px track height is worth testing as the default. Handles are drawn small but hit at <code>--size-handle-hit</code> (20 px); trimming grabs the last <code>--size-trim-zone</code> (8 px) of a clip, not only the drawn bar.</li>
         <li><b>Archivo at 125% width</b> is wide; headings only. At 11 px in WebView2 at 125% scaling it needs a check for crispness.</li>
         <li><b>Hover and press</b> rely on 1 px movement and a fill step; on a 60 Hz Windows laptop the 1 px press may feel heavy. Easy to drop.</li>
-        <li><b>Distinctiveness.</b> Bright blocks with a dark waveform are close to how some DAWs draw clips. What is Block's own: the opaque ink cut with no transparency, the name band kept clear of fades, ink casings on every line, the numbered chips, the poster type and the single yellow signal. Worth judging on a real screen, not only here.</li>
+        <li><b>Distinctiveness.</b> Bright blocks with a dark waveform are close to how some DAWs draw clips. What is Block's own: the opaque ink cut with no transparency, the name band kept clear of fades, ink casings on every line, the numbered chips, the poster type and the single signal colour. Worth judging on a real screen, not only here.</li>
       </ul>
     </div>
     <div class="card">
       <h3>How the shader draws it</h3>
       <ul>
-        <li><b>Lanes, grid, loop region:</b> flat fills. Grid lines are a step on <code>fract(tick / ticksPerBeat)</code> in the lane pass; bar lines one shade lighter. The loop region adds a 4% chalk fill over the lanes; on the ruler the loop is an 8 px band (<code>--size-loop-band</code>) along the foot, not a slab.</li>
-        <li><b>Clip body:</b> one rounded-rect SDF per instance, radius <code>--radius-clip</code>, filled with the track colour. Hollow (muted track) is the same SDF with <code>abs(d) &lt; 1</code> for a 2 px ring. The light skin adds a 1 px ink edge band (<code>--size-clip-edge</code>).</li>
+        <li><b>Lanes, grid, loop region:</b> flat fills. Grid lines are a step on <code>fract(tick / ticksPerBeat)</code> in the lane pass; bar lines one shade lighter. The loop region adds a faint flat fill over the lanes (<code>--color-lane-loop</code>); on the ruler the loop is an 8 px band (<code>--size-loop-band</code>) along the foot, not a slab.</li>
+        <li><b>Clip body:</b> one rounded-rect SDF per instance, radius <code>--radius-clip</code>, filled with the track colour. Hollow (muted track) is the same SDF with <code>abs(d) &lt; 1</code> for a 2 px ring. The Paper skin adds a 1 px ink edge band (<code>--size-clip-edge</code>).</li>
         <li><b>Name band:</b> the top <code>--size-clip-name</code> px of a clip is plain fill plus the label. No waveform, fade shade or fade curve enters it, so the name always sits on the fill at 5:1 or more.</li>
         <li><b>Waveform:</b> the peaks texture gives low and high per column; a pixel inside them takes <code>--color-wave-track-N</code>, an opaque colour (no blending). It is scaled by clip gain and by the fade envelope.</li>
-        <li><b>Fades:</b> the fade's curve as a function of x, below the name band; pixels above it take the 50% ink shade. The curve is a 2 px white line on a 4 px ink casing, tested as <code>|y - curve(x)| / length(vec2(1, curve'(x)))</code> so it keeps its width on steep curves.</li>
+        <li><b>Fades:</b> the fade's curve as a function of x, below the name band; pixels above it take the fade shade (<code>--color-fade-shade</code>). The curve is a 2 px <code>--color-fade-line</code> on the 4 px casing, tested as <code>|y - curve(x)| / length(vec2(1, curve'(x)))</code> so it keeps its width on steep curves.</li>
         <li><b>Missing sample:</b> surface-2 fill, a 45° hatch from <code>step(mod(x + y, --size-hatch), --size-hatch-line)</code>, and a dashed edge: the SDF ring masked by <code>step(mod(s, on + off), on)</code>, where <code>s</code> is a piecewise perimeter position (straight edges plus quarter-circle arcs), so dashes stay even on long, thin clips.</li>
-        <li><b>Selection:</b> a ring SDF <code>--size-ring-offset</code> outside the clip, <code>--size-ring</code> wide, white; the gap is the lane. Hover is the same ring in line-strong. Handles are small SDFs in the overlay pass: rounded squares for fades, a circle for gain, bars for trim edges, each white with a 2 px ink edge.</li>
+        <li><b>Selection:</b> a ring SDF <code>--size-ring-offset</code> outside the clip, <code>--size-ring</code> wide, in <code>--color-selection</code>; the gap is the lane. Hover is the same ring in line-strong. Handles are small SDFs in the overlay pass: rounded squares for fades, a circle for gain, bars for trim edges, each <code>--color-handle</code> with a 2 px <code>--color-handle-edge</code>.</li>
         <li><b>Presence:</b> a ring <em>inside</em> the clip, <code>--size-presence-ring</code> wide in the member's colour with a 1 px ink casing each side, plus a tab on the top-right corner: a rounded rect and the name from the label texture. It never leaves the clip's lane and never shares the selection ring's place. Another member's playhead is a dashed line, the same casing under each dash.</li>
-        <li><b>Lines across clips:</b> every vertical line (playheads, pointers) is two rects: a <code>--size-line-casing</code> ink rect under a <code>--size-line</code> colour rect. One extra SDF band, no extra pass.</li>
-        <li><b>Playhead:</b> the cased line, and on the ruler a 14 × 20 block with a 2 px ink edge. The beat kick adds a uniform to its height.</li>
+        <li><b>Lines across clips:</b> every vertical line (playheads, pointers) is two rects: a <code>--size-line-casing</code> ink rect under a <code>--size-line</code> colour rect, drawn in one instanced line pass. The line pass sits between the clip pass and the label pass (see Draw order), so labels are their own draw after it, as ADR-0021's label quads already are.</li>
+        <li><b>Playhead:</b> the cased line, and on the ruler a 14 × 20 block with a 2 px ink edge. The beat kick adds a uniform, up to <code>--size-playhead-kick</code>, to its height.</li>
+        <li><b>Draw order:</b> (1) lanes, loop region, grid, ruler, ruler numbers and loop band; (2) clip bodies: selection ring, fill or hatch, waveform cut, fade shade and curve, lit band, presence ring, edges; (3) other members' playheads, then yours, with its head on the ruler; (4) the overlay: clip names, the missing glyph and text, presence tabs, handles and the gain plate; (5) pointers and their tags, then name tags on the ruler. Anything a person reads (labels, tags, readouts) is drawn after every playhead, so a playhead passes under the gain plate and under a clip's name, never through them. Ruler bar numbers stay under the playhead's head: the head is a solid block that marks its place on the ruler. A cut-off name fades by alpha in the label shader (text to transparent), not by painting fill over it, so the fade never hides a playhead underneath.</li>
         <li><b>Glyphs:</b> the warning triangle, the pointer arrow and the record dot are glyphs in the label texture (or one SDF triangle each), drawn once.</li>
         <li><b>Live numbers:</b> the gain value during a drag and transfer progress change every frame. The gain value is drawn from a small digit atlas (0 to 9, sign, point, dB) in the label texture, placed per character; transfer progress is shown in HTML. Neither creates a new label, so the texture never fills up from them.</li>
         <li><b>Effects:</b> the join wipe is one rect whose x is <code>time</code>; the transfer hatch adds <code>time</code> to the stripe phase; the lit band is a <code>--size-clip-lit</code> ink rect at the foot of the name band on clips under the playhead (on the fill, so it never merges with the lane). No blur, no textures besides peaks and labels.</li>
-        <li><b>Gradients used:</b> one, the 14 px fade at the end of a cut-off clip name, which the label shader already does (ADR-0021).</li>
+        <li><b>Gradients used:</b> one, the <code>--size-name-fade</code> alpha fade at the end of a cut-off clip name, which the label shader already does (ADR-0021).</li>
       </ul>
     </div>
   </div>
@@ -944,7 +1128,7 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
   // ---------------- colour maths (WCAG contrast, colour-blind simulation) ----------------
   function parse(c) {
     c = c.trim();
-    if (c[0] === '#') { const n = parseInt(c.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+    if (c[0] === '#') { const h = c.length === 4 ? c.slice(1).replace(/./g, '$&$&') : c.slice(1, 7); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
     const m = c.match(/[\d.]+/g); return m ? m.slice(0, 3).map(Number) : [0, 0, 0];
   }
   const toHex = (c) => '#' + parse(c).map((v) => v.toString(16).padStart(2, '0')).join('');
@@ -990,7 +1174,8 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
     ctx.font = `${N('--weight-' + weight)} ${size}px ${T('--font-ui')}`;
   }
   // The text colour for a colour passed in: ink or chalk, whichever has more contrast.
-  const onFor = (c) => (contrast(c, T('--p-ink-00')) >= contrast(c, T('--p-chalk-100')) ? T('--p-ink-00') : T('--p-chalk-100'));
+  // The skin says what its two text colours are (--color-on-bright, --color-on-deep).
+  const onFor = (c) => { const a = T('--color-on-bright'), b = T('--color-on-deep'); return contrast(c, a) >= contrast(c, b) ? a : b; };
 
   // Envelope of a plausible sound at position b (in beats) of a clip, 0 to 1.
   function envelope(kind, b, t, r) {
@@ -1021,16 +1206,24 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
   /**
    * One clip, as the shader would draw it. o: {x,y,w,h, track (1..8), name, kind, beats, seed,
    * selected, hover, missing, muted, ghost, by:{name, colour, on}, fadeIn, fadeOut (px), gainDb, progress (0..1), lit, hatchPhase}
-   * Layers, in shader order: selection ring (outside) · body · waveform cut · fade shade (below the name band) ·
-   * lit band · name band · presence ring (inside, ink-cased) · edge · handles · presence tab.
+   * Two passes, so that the playheads can go between them (see "Draw order" in the notes):
+   *   'body'   selection ring (outside) · body · waveform cut · fade shade and curve (below the name band) ·
+   *            lit band · presence ring (inside, ink-cased) · edge
+   *   'labels' name (in the name band) · missing glyph and text · presence tab · handles · gain plate
+   * With no pass given, both are drawn (the component demos, where no playhead crosses).
    */
-  function drawClip(ctx, o) {
-    const fill = T('--color-track-' + o.track), on = T('--color-on-track-' + o.track), cutC = T('--color-wave-track-' + o.track);
+  function drawClip(ctx, o, pass) {
+    if (pass !== 'labels') drawClipBody(ctx, o);
+    if (pass !== 'body') drawClipLabels(ctx, o);
+  }
+  function drawClipBody(ctx, o) {
+    const fill = T('--color-track-' + o.track), cutC = T('--color-wave-track-' + o.track);
     const R = N('--radius-clip'), x = o.x, y = o.y, w = o.w, h = o.h;
-    const nameH = h >= 44 ? N('--size-clip-name') : 0;
+    const nameH = h >= N('--size-name-min-h') ? N('--size-clip-name') : 0;
     if (o.ghost) {
-      ctx.save(); ctx.setLineDash([N('--dash-edge-on'), N('--dash-edge-off')]); ctx.lineWidth = N('--border-2') * 0.75; ctx.strokeStyle = T('--color-ghost');
-      rr(ctx, x + 0.75, y + 0.75, w - 1.5, h - 1.5, R); ctx.stroke(); ctx.restore(); return;
+      const gl = N('--size-ghost-line');
+      ctx.save(); ctx.setLineDash([N('--dash-edge-on'), N('--dash-edge-off')]); ctx.lineWidth = gl; ctx.strokeStyle = T('--color-ghost');
+      rr(ctx, x + gl / 2, y + gl / 2, w - gl, h - gl, R); ctx.stroke(); ctx.restore(); return;
     }
     // selection: a ring outside the clip, the lane showing through the gap
     const off = N('--size-ring-offset'), ringW = N('--size-ring');
@@ -1058,7 +1251,7 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
     }
     // waveform: an opaque ink cut into the block, below the name band
     if (!o.missing) {
-      const top = y + (nameH || 4), bot = y + h - 4, mid = (top + bot) / 2, half = (bot - top) / 2;
+      const pad = N('--space-2'), top = y + (nameH || pad), bot = y + h - pad, mid = (top + bot) / 2, half = (bot - top) / 2;
       const gain = Math.pow(10, (o.gainDb || 0) / 20);
       const r = rng(o.seed || 1), up = [], dn = [];
       const limit = o.progress !== undefined && o.progress < 1 ? w * o.progress : w;
@@ -1092,37 +1285,13 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
       casedStroke(ctx, fadeLine);
     }
     // lit band while it sounds: an ink rule along the foot of the name band (on the fill, so it never merges
-    // with the lane), never white (white is selection)
-    if (o.lit) { const lb = N('--size-clip-lit'); ctx.fillStyle = T('--color-clip-lit'); ctx.fillRect(x, nameH ? y + nameH - lb : y + 2, w, lb); }
+    // with the lane), never the selection colour
+    if (o.lit) { const lb = N('--size-clip-lit'); ctx.fillStyle = T('--color-clip-lit'); ctx.fillRect(x, nameH ? y + nameH - lb : y + N('--space-1'), w, lb); }
     // presence: an ink-cased ring inside the clip, so it never leaves the lane and never sits on the selection ring
-    let tabW = 0;
     if (o.by) {
-      const pw = N('--size-presence-ring'), cas = N('--border-1');
+      const pw = N('--size-presence-ring'), cas = N('--size-presence-casing');
       ctx.lineWidth = pw + 2 * cas; ctx.strokeStyle = T('--color-line-casing'); rr(ctx, x + (pw + 2 * cas) / 2, y + (pw + 2 * cas) / 2, w - pw - 2 * cas, h - pw - 2 * cas, R - 1); ctx.stroke();
       ctx.lineWidth = pw; ctx.strokeStyle = o.by.colour; rr(ctx, x + pw / 2, y + pw / 2, w - pw, h - pw, R - 1); ctx.stroke();
-      tabW = presenceTabWidth(ctx, o.by.name);
-    }
-    // name, in the name band, which no fade, curve or waveform enters
-    if (nameH && w >= 40) {
-      setFont(ctx, 'heavy', N('--text-xs'));
-      ctx.textBaseline = 'alphabetic';
-      if (o.missing) {
-        ctx.fillStyle = T('--color-text'); ctx.fillText(o.name, x + 26, y + 15);
-        setFont(ctx, 'medium', N('--text-xs')); ctx.fillStyle = T('--color-text-2');
-        ctx.fillText('Not on this machine', x + 8, y + 33);
-      } else {
-        const tx = o.selected ? x + Math.max(o.fadeIn || 0, 9) + 9 : x + (o.by ? 10 : 8), avail = w - (tx - x) - (tabW ? tabW + 10 : 8);
-        ctx.fillStyle = o.muted ? T('--color-muted-label') : on;
-        if (avail > 14) {
-          if (ctx.measureText(o.name).width <= avail || o.muted) ctx.fillText(ctx.measureText(o.name).width > avail ? fitText(ctx, o.name, avail) : o.name, tx, y + 14);
-          else {
-            // too long: cut at the space it has, with the 14 px fade into the fill that the label shader does (ADR-0021)
-            ctx.save(); ctx.beginPath(); ctx.rect(tx, y, avail, nameH); ctx.clip(); ctx.fillText(o.name, tx, y + 14);
-            const g = ctx.createLinearGradient(tx + avail - 14, 0, tx + avail, 0); g.addColorStop(0, hexA(fill, 0)); g.addColorStop(1, hexA(fill, 1));
-            ctx.fillStyle = g; ctx.fillRect(tx + avail - 14, y + 2, 14, nameH - 4); ctx.restore();
-          }
-        }
-      }
     }
     ctx.restore();
     // edges drawn outside the clip-path
@@ -1132,8 +1301,46 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
     } else if (N('--size-clip-edge') > 0 && !o.missing) { ctx.lineWidth = N('--size-clip-edge'); ctx.strokeStyle = T('--color-clip-edge'); rr(ctx, x + 0.5, y + 0.5, w - 1, h - 1, R - 0.5); ctx.stroke(); }
     if (o.missing) {
       ctx.save(); ctx.setLineDash([N('--dash-edge-on'), N('--dash-edge-off')]); ctx.lineWidth = N('--border-2'); ctx.strokeStyle = T('--color-missing-edge'); rr(ctx, x + 1, y + 1, w - 2, h - 2, R - 1); ctx.stroke(); ctx.restore();
-      warnGlyph(ctx, x + 8, y + 4, 13);
     }
+  }
+  // The overlay pass: everything a person reads, drawn after the playheads (labels, tags, handles, readouts).
+  function drawClipLabels(ctx, o) {
+    if (o.ghost) return;
+    const on = T('--color-on-track-' + o.track);
+    const R = N('--radius-clip'), x = o.x, y = o.y, w = o.w, h = o.h;
+    const nameH = h >= N('--size-name-min-h') ? N('--size-clip-name') : 0;
+    const tabW = o.by ? presenceTabWidth(ctx, o.by.name) : 0;
+    const pad = N('--size-label-pad'), base = N('--size-label-baseline'), fadeW = N('--size-name-fade'), glyph = N('--size-glyph');
+    // name, in the name band, which no fade, curve or waveform enters
+    if (nameH && w >= N('--size-name-min-w')) {
+      ctx.save(); rr(ctx, x, y, w, h, R); ctx.clip();
+      setFont(ctx, 'heavy', N('--text-xs'));
+      ctx.textBaseline = 'alphabetic';
+      if (o.missing) {
+        ctx.fillStyle = T('--color-text'); ctx.fillText(o.name, x + pad + glyph + N('--size-tag-pad'), y + base);
+        setFont(ctx, 'medium', N('--text-xs')); ctx.fillStyle = T('--color-text-2');
+        ctx.fillText('Not on this machine', x + pad, y + base + N('--size-label-leading'));
+      } else {
+        // a selected clip's name starts after its fade-in handle; a held clip's after the presence ring
+        const tx = o.selected ? x + Math.max(o.fadeIn || 0, N('--size-handle')) + N('--size-handle') : x + pad + (o.by ? N('--size-presence-casing') * 2 : 0);
+        const avail = w - (tx - x) - (tabW ? tabW + pad : pad);
+        const ink = o.muted ? T('--color-muted-label') : on;
+        ctx.fillStyle = ink;
+        if (avail > fadeW) {
+          if (ctx.measureText(o.name).width <= avail || o.muted) ctx.fillText(ctx.measureText(o.name).width > avail ? fitText(ctx, o.name, avail) : o.name, tx, y + base);
+          else {
+            // too long: cut at the space it has and fade the text itself to transparent over its last --size-name-fade,
+            // as the label shader does (ADR-0021). Fading the alpha, not painting fill over it, keeps a
+            // playhead under the name visible.
+            ctx.beginPath(); ctx.rect(tx, y, avail, nameH); ctx.clip();
+            const g = ctx.createLinearGradient(tx + avail - fadeW, 0, tx + avail, 0); g.addColorStop(0, hexA(ink, 1)); g.addColorStop(1, hexA(ink, 0));
+            ctx.fillStyle = g; ctx.fillText(o.name, tx, y + base);
+          }
+        }
+      }
+      ctx.restore();
+    }
+    if (o.missing) warnGlyph(ctx, x + pad, y + (N('--size-clip-name') - glyph) / 2, glyph);
     if (o.by) drawPresenceTab(ctx, x + w, y, o.by);
     if (o.selected) drawHandles(ctx, o);
   }
@@ -1146,7 +1353,7 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
     while (s.length > 1 && ctx.measureText(s + '…').width > avail) s = s.slice(0, -1);
     return s + '…';
   }
-  // Warning: a glyph in the label texture (chalk triangle, ink mark), drawn here as paths.
+  // Warning: a glyph in the label texture (--color-warning triangle, --color-on-warning mark), drawn here as paths.
   function warnGlyph(ctx, x, y, size) {
     ctx.save(); ctx.translate(x, y); ctx.scale(size / 16, size / 16);
     ctx.fillStyle = T('--color-warning'); ctx.beginPath(); ctx.moveTo(7.1, 2.1); ctx.quadraticCurveTo(8, 0.9, 8.9, 2.1); ctx.lineTo(14.7, 12.5); ctx.quadraticCurveTo(15.1, 14, 13.8, 14); ctx.lineTo(2.2, 14); ctx.quadraticCurveTo(0.9, 14, 1.3, 12.5); ctx.closePath(); ctx.fill();
@@ -1157,54 +1364,62 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
     const s = N('--size-handle'), fill = T('--color-handle'), edge = T('--color-handle-edge');
     ctx.lineWidth = N('--border-2'); ctx.strokeStyle = edge; ctx.fillStyle = fill;
     if (kind === 'square') rr(ctx, cx - s / 2, cy - s / 2, s, s, N('--radius-xs'));
-    else if (kind === 'circle') { ctx.beginPath(); ctx.arc(cx, cy, s / 2 + 1, 0, Math.PI * 2); }
+    else if (kind === 'circle') { ctx.beginPath(); ctx.arc(cx, cy, s / 2 + N('--border-1'), 0, Math.PI * 2); }
     ctx.stroke(); ctx.fill();
   }
   function drawHandles(ctx, o) {
     const { x, y, w, h } = o; const fill = T('--color-handle'), edge = T('--color-handle-edge');
-    const bw = N('--size-trim-bar-w'), bh = Math.min(N('--size-trim-bar-h'), h - 2 * N('--size-clip-name') + 8), e = N('--border-1');
-    // trim edges: bars inside each end, white with an ink edge. The grab zone is the last --size-trim-zone px of the clip.
-    [x + 2, x + w - 2 - bw].forEach((bx) => { ctx.fillStyle = edge; rr(ctx, bx - e, y + h / 2 - bh / 2 - e + 6, bw + 2 * e, bh + 2 * e, N('--radius-xs')); ctx.fill(); ctx.fillStyle = fill; rr(ctx, bx, y + h / 2 - bh / 2 + 6, bw, bh, N('--radius-2xs')); ctx.fill(); });
-    // fade handles: rounded squares on the top edge where each fade ends
-    handleShape(ctx, 'square', x + Math.max(o.fadeIn || 0, 9), y + 1);
-    handleShape(ctx, 'square', x + w - Math.max(o.fadeOut || 0, 9), y + 1);
+    const bw = N('--size-trim-bar-w'), e = N('--border-1'), s2 = N('--space-1'), nb = N('--size-clip-name');
+    // trim bars sit below the name band, centred in what is left of the clip
+    const bh = Math.min(N('--size-trim-bar-h'), h - nb - 2 * N('--space-2')), by = y + nb + (h - nb - bh) / 2;
+    // trim edges: bars inside each end, the handle colour on its edge colour. The grab zone is the last --size-trim-zone px of the clip.
+    [x + s2, x + w - s2 - bw].forEach((bx) => { ctx.fillStyle = edge; rr(ctx, bx - e, by - e, bw + 2 * e, bh + 2 * e, N('--radius-xs')); ctx.fill(); ctx.fillStyle = fill; rr(ctx, bx, by, bw, bh, N('--radius-2xs')); ctx.fill(); });
+    // fade handles: rounded squares on the top edge where each fade ends (never closer to the end than one handle)
+    const hs = N('--size-handle');
+    handleShape(ctx, 'square', x + Math.max(o.fadeIn || 0, hs), y + e);
+    handleShape(ctx, 'square', x + w - Math.max(o.fadeOut || 0, hs), y + e);
     // gain: a circle at top centre; its value sits on a plate below the name band.
     // The value changes during a drag, so the shader draws it from a digit atlas, not as a new label.
-    handleShape(ctx, 'circle', x + w / 2, y + 1);
-    if (o.gainDb !== undefined && w > 90) {
+    handleShape(ctx, 'circle', x + w / 2, y + e);
+    if (o.gainDb !== undefined && w > N('--size-plate-min-w')) {
       const label = (o.gainDb >= 0 ? '+' : '') + o.gainDb.toFixed(1) + ' dB';
       setFont(ctx, 'heavy', N('--text-xs'));
-      const tw = ctx.measureText(label).width + 10, th = N('--size-tag'), py = y + N('--size-clip-name') + 2;
+      const tw = ctx.measureText(label).width + 2 * N('--size-tag-pad'), th = N('--size-tag'), py = y + nb + s2;
       ctx.fillStyle = T('--color-plate'); rr(ctx, x + w / 2 - tw / 2, py, tw, th, N('--radius-xs')); ctx.fill();
-      ctx.fillStyle = T('--color-on-plate'); ctx.textAlign = 'center'; ctx.fillText(label, x + w / 2, py + 12); ctx.textAlign = 'left';
+      ctx.fillStyle = T('--color-on-plate'); ctx.textAlign = 'center'; ctx.fillText(label, x + w / 2, py + N('--size-tag-baseline')); ctx.textAlign = 'left';
     }
   }
   // A presence tag: the member's colour, with the text colour passed in alongside it.
   function drawTag(ctx, x, y, name, colour, onColour) {
     setFont(ctx, 'black', N('--text-xs'));
-    const th = N('--size-tag'), tw = ctx.measureText(name).width + 10;
-    ctx.fillStyle = T('--color-line-casing'); rr(ctx, x - 1, y - 1, tw + 2, th + 2, N('--radius-xs') + 1); ctx.fill();
+    const th = N('--size-tag'), tp = N('--size-tag-pad'), tw = ctx.measureText(name).width + 2 * tp, c = N('--size-presence-casing');
+    ctx.fillStyle = T('--color-line-casing'); rr(ctx, x - c, y - c, tw + 2 * c, th + 2 * c, N('--radius-xs') + c); ctx.fill();
     ctx.fillStyle = colour; rr(ctx, x, y, tw, th, N('--radius-xs')); ctx.fill();
-    ctx.fillStyle = onColour || onFor(colour); ctx.fillText(name, x + 5, y + 12);
+    ctx.fillStyle = onColour || onFor(colour); ctx.fillText(name, x + tp, y + N('--size-tag-baseline'));
     return tw;
   }
-  function presenceTabWidth(ctx, name) { setFont(ctx, 'black', N('--text-xs')); return ctx.measureText(name).width + 10; }
+  function presenceTabWidth(ctx, name) { setFont(ctx, 'black', N('--text-xs')); return ctx.measureText(name).width + 2 * N('--size-tag-pad'); }
   // The tab hangs from the presence ring's top-right corner, inside the clip's own lane.
   function drawPresenceTab(ctx, right, top, by) {
-    const tw = presenceTabWidth(ctx, by.name), th = N('--size-tag'), R = N('--radius-clip') - 1;
+    // It is the presence ring's own colour, joined to it, so the ring's casing is its edge.
+    const tw = presenceTabWidth(ctx, by.name), th = N('--size-tag') + N('--size-presence-casing'), R = N('--radius-clip') - N('--size-presence-casing');
+    const r2 = N('--radius-xs'), left = right - tw - N('--space-1');
     ctx.save(); ctx.fillStyle = by.colour;
-    ctx.beginPath(); ctx.moveTo(right - tw - 2, top); ctx.lineTo(right - R, top); ctx.arcTo(right, top, right, top + R, R); ctx.lineTo(right, top + th + 1);
-    ctx.lineTo(right - tw + 2, top + th + 1); ctx.arcTo(right - tw - 2, top + th + 1, right - tw - 2, top, 4); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = by.on || onFor(by.colour); setFont(ctx, 'black', N('--text-xs')); ctx.fillText(by.name, right - tw + 3, top + 13);
+    ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(right - R, top); ctx.arcTo(right, top, right, top + R, R); ctx.lineTo(right, top + th);
+    ctx.lineTo(left + r2, top + th); ctx.arcTo(left, top + th, left, top, r2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = by.on || onFor(by.colour); setFont(ctx, 'black', N('--text-xs')); ctx.fillText(by.name, left + N('--size-tag-pad'), top + N('--size-tag-baseline') + N('--size-presence-casing'));
     ctx.restore();
   }
   // Pointer: an ink-cased arrow, always with its name tag, placed below and right of the tip.
   function drawPointer(ctx, x, y, name, colour, onColour) {
+    // The arrow is a glyph drawn on a 14-unit grid, scaled to --size-pointer; the tag hangs off its tail.
+    const ps = N('--size-pointer'), k = ps / 14, casing = N('--size-pointer-casing');
     ctx.save(); ctx.translate(x, y);
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(13, 6.5); ctx.lineTo(7.4, 8.2); ctx.lineTo(4.4, 13.6); ctx.closePath();
-    ctx.lineJoin = 'round'; ctx.lineWidth = N('--size-line-casing') - 1; ctx.strokeStyle = T('--color-line-casing'); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(13 * k, 6.5 * k); ctx.lineTo(7.4 * k, 8.2 * k); ctx.lineTo(4.4 * k, 13.6 * k); ctx.closePath();
+    ctx.lineJoin = 'round'; ctx.lineWidth = casing; ctx.strokeStyle = T('--color-line-casing'); ctx.stroke();
     ctx.fillStyle = colour; ctx.fill(); ctx.restore();
-    drawTag(ctx, x + 12, y + 12, name, colour, onColour);
+    const off = ps - N('--border-2');
+    drawTag(ctx, x + off, y + off, name, colour, onColour);
   }
   // A vertical line on the timeline: an ink casing under the colour, so it holds on any clip.
   function vline(ctx, x, y0, y1, colour, dash) {
@@ -1213,17 +1428,17 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
       ctx.fillStyle = T('--color-line-casing'); ctx.fillRect(x - cw / 2, y0, cw, y1 - y0);
       ctx.fillStyle = colour; ctx.fillRect(x - lw / 2, y0, lw, y1 - y0); return;
     }
-    const on = N('--dash-presence-on'), offD = N('--dash-presence-off');
+    const on = N('--dash-presence-on'), offD = N('--dash-presence-off'), ext = (cw - lw) / 2;
     for (let yy = y0; yy < y1; yy += on + offD) {
       const len = Math.min(on, y1 - yy);
-      ctx.fillStyle = T('--color-line-casing'); ctx.fillRect(x - cw / 2, yy - 1, cw, len + 2);
+      ctx.fillStyle = T('--color-line-casing'); ctx.fillRect(x - cw / 2, yy - ext, cw, len + 2 * ext);
       ctx.fillStyle = colour; ctx.fillRect(x - lw / 2, yy, lw, len);
     }
   }
   function playheadHead(ctx, px, kick) {
-    const hw = N('--size-playhead-head-w'), hh = N('--size-playhead-head-h'), e = N('--border-2');
-    ctx.fillStyle = T('--color-line-casing'); rr(ctx, px - hw / 2, 1, hw, hh + kick, N('--radius-xs') + 1); ctx.fill();
-    ctx.fillStyle = T('--color-playhead'); rr(ctx, px - hw / 2 + e, 1 + e, hw - 2 * e, hh - 2 * e + kick, N('--radius-xs')); ctx.fill();
+    const hw = N('--size-playhead-head-w'), hh = N('--size-playhead-head-h'), e = N('--border-2'), t = N('--border-1');
+    ctx.fillStyle = T('--color-line-casing'); rr(ctx, px - hw / 2, t, hw, hh + kick, N('--radius-xs') + t); ctx.fill();
+    ctx.fillStyle = T('--color-playhead'); rr(ctx, px - hw / 2 + e, t + e, hw - 2 * e, hh - 2 * e + kick, N('--radius-xs')); ctx.fill();
   }
 
   // ---------------- transport bar ----------------
@@ -1293,9 +1508,15 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
 
   // ---------------- the hero session ----------------
   // Presence: the app passes each member's colour and the text colour for it.
-  const PRES = { ana: T('--color-presence-2'), theo: T('--color-presence-1'), mia: T('--color-presence-3') };
-  const ANA = { name: 'Ana', colour: PRES.ana, on: onFor(PRES.ana) }, THEO = { name: 'Theo', colour: PRES.theo, on: onFor(PRES.theo) };
-  const MEMBERS = [{ name: 'Mia', colour: PRES.mia, me: true, title: 'Mia (you)' }, { name: 'Ana', colour: PRES.ana, act: true, title: 'Ana, editing Bass' }, { name: 'Theo', colour: PRES.theo, act: true, title: 'Theo, moving a clip' }];
+  // Read again whenever the skin changes, so the text colour picked for each follows the skin's ink and chalk.
+  const ANA = { name: 'Ana' }, THEO = { name: 'Theo' };
+  const MEMBERS = [{ name: 'Mia', me: true, title: 'Mia (you)' }, { name: 'Ana', act: true, title: 'Ana, editing Bass' }, { name: 'Theo', act: true, title: 'Theo, moving a clip' }];
+  function readPresence() {
+    const ana = T('--color-presence-2'), theo = T('--color-presence-1'), mia = T('--color-presence-3');
+    Object.assign(ANA, { colour: ana, on: onFor(ana) }); Object.assign(THEO, { colour: theo, on: onFor(theo) });
+    MEMBERS[0].colour = mia; MEMBERS[1].colour = ana; MEMBERS[2].colour = theo;
+  }
+  readPresence();
   const tracks = [
     { name: 'Drums', colour: 1, level: 0.78 },
     { name: 'Bass', colour: 2, level: 0.66, by: ANA },
@@ -1331,13 +1552,20 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
   const BPM = 124, PPQ = 960;
   const hero = { ppb: 68, loop: [5, 9], beat: 4 * 4 + 1 + 0.25, anaBeat: 4 * 11 + 2 };
 
-  document.getElementById('hero-transport').innerHTML = transportHTML({ playing: true, looping: true, unsaved: true, metro: false, bbt: '5.2.240', clock: '0:08.468', beat: 1 });
-  const hh = document.getElementById('hero-headers');
-  hh.insertAdjacentHTML('beforeend', tracks.map(headerHTML).join('') + `<div class="add-row"><button class="btn btn-ghost">${icon('plus')}Add track</button></div>`);
-
-  const tl = document.getElementById('tl');
-  const TLW = 1280 - N('--size-header'), TLH = 760 - N('--size-transport') - N('--size-dock');
-  const tctx = setup(tl, TLW, TLH);
+  const hh = document.getElementById('hero-headers'), tl = document.getElementById('tl');
+  let TLW = 0, TLH = 0, tctx = null, heroBbt = null, heroClock = null, heroBeat = [], headerEls = [];
+  // The hero's HTML and canvas size come from tokens, so they are built again when the skin changes.
+  function renderHero() {
+    document.getElementById('hero-transport').innerHTML = transportHTML({ playing: true, looping: true, unsaved: true, metro: false, bbt: '5.2.240', clock: '0:08.468', beat: 1 });
+    hh.innerHTML = `<div class="corner"><span>Tracks · ${tracks.length}</span><span class="num">${N('--size-track')} px</span></div>` + tracks.map(headerHTML).join('') + `<div class="add-row"><button class="btn btn-ghost">${icon('plus')}Add track</button></div>`;
+    const app = document.getElementById('app');
+    TLW = app.clientWidth - N('--size-header'); TLH = app.clientHeight - N('--size-transport') - N('--size-dock');
+    tctx = setup(tl, TLW, TLH);
+    heroBbt = document.querySelector('#hero-transport [data-bbt]');
+    heroClock = document.querySelector('#hero-transport [data-clock]');
+    heroBeat = document.querySelectorAll('#hero-transport [data-beat] i');
+    headerEls = hh.querySelectorAll('.th');
+  }
 
   function bbt(beat) {
     const bar = Math.floor(beat / 4) + 1, b = Math.floor(beat % 4) + 1, tick = Math.floor((beat % 1) * PPQ);
@@ -1353,17 +1581,19 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
     setFont(ctx, 'heavy', N('--text-xs'));
     for (let bar = 1; bx(bar) < W; bar++) {
       const x = bx(bar), inLoop = looping && bar >= loop[0] && bar < loop[1];
-      ctx.fillStyle = T(inLoop ? '--color-text' : '--color-text-2'); ctx.fillText(String(bar), x + 6, 15);
-      ctx.fillStyle = T('--color-grid-bar'); ctx.fillRect(x, 4, 1, Rh - 5); for (let q = 1; q < 4; q++) ctx.fillRect(Math.round(x + (q * ppb) / 4), Rh - 6, 1, 5);
+      ctx.fillStyle = T(inLoop ? '--color-text' : '--color-text-2'); ctx.fillText(String(bar), x + N('--space-3'), N('--size-label-baseline') + N('--border-1'));
+      const g = N('--border-1'), top = N('--space-2'), tick = N('--size-ruler-tick');
+      ctx.fillStyle = T('--color-grid-bar'); ctx.fillRect(x, top, g, Rh - top - g); for (let q = 1; q < 4; q++) ctx.fillRect(Math.round(x + (q * ppb) / 4), Rh - tick - g, g, tick);
     }
   }
   function drawLoopBand(ctx, lx, lw, Rh, on) {
-    const bh = N('--size-loop-band'), y = Rh - bh - 2, r = bh / 2, e = N('--border-1');
+    const bh = N('--size-loop-band'), s1 = N('--space-1'), s2 = N('--space-2'), y = Rh - bh - s1, r = bh / 2, e = N('--border-1'), b2 = N('--border-2');
     if (on) {
-      ctx.fillStyle = T('--color-loop-edge'); rr(ctx, lx + 1 - e, y - e, lw - 2 + 2 * e, bh + 2 * e, r + e); ctx.fill();
-      ctx.fillStyle = T('--color-loop'); rr(ctx, lx + 1, y, lw - 2, bh, r); ctx.fill();
-      ctx.fillStyle = T('--color-on-loop'); ctx.fillRect(lx + 4, y + 2, N('--border-2'), bh - 4); ctx.fillRect(lx + lw - 4 - N('--border-2'), y + 2, N('--border-2'), bh - 4);
-    } else { ctx.lineWidth = N('--border-2'); ctx.strokeStyle = T('--color-loop-off'); rr(ctx, lx + 2, y + 1, lw - 4, bh - 2, r - 1); ctx.stroke(); }
+      ctx.fillStyle = T('--color-loop-edge'); rr(ctx, lx, y - e, lw, bh + 2 * e, r + e); ctx.fill();
+      ctx.fillStyle = T('--color-loop'); rr(ctx, lx + e, y, lw - 2 * e, bh, r); ctx.fill();
+      // the two ends are marked by a bar each, so the band's extent reads without its colour
+      ctx.fillStyle = T('--color-on-loop'); ctx.fillRect(lx + s2, y + s1, b2, bh - 2 * s1); ctx.fillRect(lx + lw - s2 - b2, y + s1, b2, bh - 2 * s1);
+    } else { ctx.lineWidth = b2; ctx.strokeStyle = T('--color-loop-off'); rr(ctx, lx + b2, y + b2 / 2, lw - 2 * b2, bh - b2, r - b2 / 2); ctx.stroke(); }
   }
   function drawTimeline(ctx, W, H, st) {
     const ppb = st.ppb, Rh = N('--size-ruler'), Th = N('--size-track'), ins = N('--size-clip-inset');
@@ -1389,38 +1619,36 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
     drawRulerMarks(ctx, W, Rh, ppb, st.loop, st.looping !== false);
     // loop band: a thin bar along the ruler's foot; solid when looping, an outline when not
     drawLoopBand(ctx, bx(st.loop[0]), bx(st.loop[1]) - bx(st.loop[0]), Rh, st.looping !== false);
-    // clips
-    clips.forEach((c) => {
+    // clips: bodies first; their labels go on after the playheads (draw order in the notes)
+    const os = clips.map((c) => {
       const t = tracks[c.row], beats = c.l * 4, w = c.l * ppb;
-      const o = {
+      return {
         x: bx(c.s) + 1, y: Rh + c.row * Th + ins, w: w - 2, h: Th - ins * 2 - 1, track: t.colour, name: c.name, kind: c.kind, beats, seed: c.seed,
         selected: c.selected, missing: c.missing, muted: t.muted, ghost: c.ghost,
         fadeIn: c.fadeInBeats ? (c.fadeInBeats * ppb) / 4 : 0, fadeOut: c.fadeOutBeats ? (c.fadeOutBeats * ppb) / 4 : 0, gainDb: c.gainDb,
         by: c.by ? THEO : undefined,
         lit: st.lit && !t.muted && !c.missing && !c.ghost && st.beat >= (c.s - 1) * 4 && st.beat < (c.s - 1 + c.l) * 4,
       };
-      drawClip(ctx, o);
     });
-    // Theo's pointer on the clip he drags, tagged, below the name band
-    drawPointer(ctx, bx(6) + 18, Rh + 2 * Th + 30, 'Theo', THEO.colour, THEO.on);
-    // Ana's playhead: dashed, her colour, ink-cased, tag on the ruler
+    os.forEach((o) => drawClip(ctx, o, 'body'));
+    // Ana's playhead: dashed, her colour, ink-cased
     const ax = Math.round((st.anaBeat / 4) * ppb);
     vline(ctx, ax, Rh, Rh + lanesH, ANA.colour, true);
-    drawTag(ctx, ax - 1, 4, 'Ana', ANA.colour, ANA.on);
-    // our playhead: solid white, ink-cased, with a block head on the ruler
+    // our playhead: solid, ink-cased, with a block head on the ruler
     const px = Math.round((st.beat / 4) * ppb);
     vline(ctx, px, Rh - 2, Rh + lanesH, T('--color-playhead'));
     playheadHead(ctx, px, st.kick || 0);
+    // the overlay: names, tabs, handles and the gain plate sit above every playhead
+    os.forEach((o) => drawClip(ctx, o, 'labels'));
+    // Theo's pointer on the clip he drags, tagged, below the name band; then name tags on the ruler
+    drawPointer(ctx, bx(6) + 18, Rh + 2 * Th + 30, 'Theo', THEO.colour, THEO.on);
+    drawTag(ctx, ax - 1, 4, 'Ana', ANA.colour, ANA.on);
     // below the last track: empty ground with a drop hint
     setFont(ctx, 'medium', N('--text-sm')); ctx.fillStyle = T('--color-text-3');
-    ctx.fillText('Drop audio here for a new track', 16, Rh + lanesH + 34);
+    ctx.fillText('Drop audio here for a new track', N('--space-6'), Rh + lanesH + N('--space-8'));
   }
 
   // hero animation: the playhead runs in the loop, readout and meters follow
-  const heroBbt = document.querySelector('#hero-transport [data-bbt]');
-  const heroClock = document.querySelector('#hero-transport [data-clock]');
-  const heroBeat = document.querySelectorAll('#hero-transport [data-beat] i');
-  const headerEls = hh.querySelectorAll('.th');
   const peaks = tracks.map(() => ({ v: 0, t: 0 }));
   let last = performance.now(), heroBeatPos = hero.beat;
   function heroFrame(now) {
@@ -1428,138 +1656,204 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
     heroBeatPos += (dt * BPM) / 60;
     const lo = (hero.loop[0] - 1) * 4, hi = (hero.loop[1] - 1) * 4;
     if (heroBeatPos >= hi) heroBeatPos = lo + (heroBeatPos - hi);
-    const frac = heroBeatPos % 1, kick = reduced() ? 0 : Math.max(0, 3 * (1 - frac * 5));
+    const frac = heroBeatPos % 1, kick = reduced() ? 0 : Math.max(0, N('--size-playhead-kick') * (1 - frac * 5));
     drawTimeline(tctx, TLW, TLH, { ppb: hero.ppb, loop: hero.loop, beat: heroBeatPos, anaBeat: hero.anaBeat, kick, lit: !reduced() });
     heroBbt.textContent = bbt(heroBeatPos); heroClock.textContent = clock(heroBeatPos);
     const bi = Math.floor(heroBeatPos % 4); heroBeat.forEach((el, i) => { el.className = i === bi ? 'on' + (i === 0 ? ' down' : '') : ''; });
     headerEls.forEach((el, i) => {
       const t = tracks[i]; const env = Math.exp(-frac * (i === 0 ? 6 : 2));
       const lvl = Math.min(1, t.level * (0.7 + 0.35 * env) + 0.04 * Math.sin(now / 90 + i));
-      const p = peaks[i]; if (lvl >= p.v || now - p.t > 600) { p.v = lvl; p.t = now; }
+      const p = peaks[i]; if (lvl >= p.v || now - p.t > N('--motion-peak-hold')) { p.v = lvl; p.t = now; }
       setMeter(el, lvl, p.v);
     });
     requestAnimationFrame(heroFrame);
   }
-
-  // ---------------- token section ----------------
-  // Read a set of tokens under a theme. The light skin lives on :root[data-theme='light'], so the page
-  // sets the attribute, reads, and puts it back; getComputedStyle answers synchronously.
-  function readTheme(theme, names) {
-    const was = root.dataset.theme;
-    if (theme === 'light') root.dataset.theme = 'light'; else delete root.dataset.theme;
-    const out = {}; names.forEach((n) => { out[n] = T(n); });
-    if (was) root.dataset.theme = was; else delete root.dataset.theme;
-    return out;
-  }
-  const prim = ['--p-ink-00', '--p-ink-05', '--p-ink-08', '--p-ink-10', '--p-ink-20', '--p-ink-30', '--p-ink-40', '--p-ink-50', '--p-ink-60',
-    '--p-chalk-100', '--p-chalk-70', '--p-chalk-55', '--p-chalk-35', '--p-white', '--p-paper-00', '--p-paper-05', '--p-paper-10', '--p-paper-30', '--p-paper-40', '--p-paper-60', '--p-paper-70', '--p-paper-80',
-    '--p-signal', '--p-signal-hi', '--p-signal-lo', '--p-signal-deep', '--p-red',
-    '--p-orange', '--p-iris', '--p-lime', '--p-bubble', '--p-teal', '--p-orchid', '--p-sand', '--p-clay',
-    '--p-cut-orange', '--p-cut-iris', '--p-cut-lime', '--p-cut-bubble', '--p-cut-teal', '--p-cut-orchid', '--p-cut-sand', '--p-cut-clay',
-    '--p-magenta', '--p-cyan', '--p-green', '--p-rose'];
-  document.getElementById('sw-prim').innerHTML = prim.map((p) => {
-    const v = T(p);
-    return `<div class="sw-card"><div class="chip" style="background:var(${p}); color:${onFor(v)}">${p.replace('--p-', '')}</div><div class="meta"><code>${p}</code><span>${toHex(v)}</span></div></div>`;
-  }).join('');
-
-  const sem = [
-    ['--color-text', '--color-bg', 4.5, 'Body and labels'], ['--color-text', '--color-surface-1', 4.5, 'On panels and headers'], ['--color-text', '--color-surface-3', 4.5, 'On selected header, toasts'],
-    ['--color-text-2', '--color-surface-1', 4.5, 'Secondary text'], ['--color-text-2', '--color-surface-3', 4.5, 'Secondary on raised'], ['--color-text-2', '--color-lane-a', 4.5, 'Captions on the timeline'],
-    ['--color-text-3', '--color-bg', 4.5, 'Hint on empty ground'], ['--color-text-3', '--color-lane-a', 4.5, 'Hints on a lane'], ['--color-text-3', '--color-lane-b', 4.5, 'Hints on the other lane'],
-    ['--color-text-disabled', '--color-surface-1', 0, 'Disabled: exempt, and dashed'],
-    ['--color-on-accent', '--color-accent', 4.5, 'Primary button label'], ['--color-accent-edge', '--color-surface-1', 3, 'Edge of a yellow control (play, solo, loop)'],
-    ['--color-focus', '--color-focus-gap', 3, 'Focus ring on its own gap'], ['--color-focus', '--color-surface-1', 3, 'Focus ring on panels'], ['--color-focus', '--color-surface-3', 3, 'Focus ring on raised'],
-    ['--color-line-strong', '--color-surface-1', 3, 'Control and field boundary'], ['--color-line-strong', '--color-surface-2', 3, 'Secondary button boundary'], ['--color-line-strong', '--color-surface-3', 3, 'Secondary hover, M S on selected header'], ['--color-line-strong', '--color-inset', 3, 'Tempo field boundary'],
-    ['--color-danger', '--color-surface-1', 3, 'Danger as a shape'], ['--color-on-danger', '--color-danger', 4.5, 'Danger badge text'],
-    ['--color-warning', '--color-surface-1', 3, 'Warning glyph'], ['--color-on-warning', '--color-warning', 3, 'Mark inside the warning glyph'], ['--color-unsaved', '--color-surface-1', 3, 'Unsaved dot'],
-    ['--color-playhead', '--color-line-casing', 3, 'Playhead on its casing'], ['--color-line-casing', '--color-lane-a', 1, 'Casing on a lane (blends in, by design)'], ['--color-selection', '--color-lane-a', 3, 'Selection ring on a lane'],
-    ['--color-loop-edge', '--color-surface-1', 3, 'Loop band on the ruler'], ['--color-loop-off', '--color-surface-1', 3, 'Loop band when off (outline)'],
-    ['--color-handle', '--color-handle-edge', 3, 'Handle on its own edge'], ['--color-on-plate', '--color-plate', 4.5, 'Gain value on its plate'],
-    ['--color-muted-label', '--color-lane-a', 4.5, 'Muted clip name, muted chip number'], ['--color-fade-line', '--color-line-casing', 3, 'Fade curve on its casing'], ['--color-wave-muted', '--color-lane-a', 3, 'Muted waveform on a lane'], ['--color-wave-muted', '--color-lane-b', 3, 'Muted waveform, other lane'], ['--color-ghost', '--color-lane-a', 3, 'Ghost outline where a dragged clip was'],
-    ['--color-missing-edge', '--color-lane-a', 3, 'Missing clip edge'], ['--color-text', '--color-missing-hatch', 4.5, 'Missing clip name on its hatch'], ['--color-text-2', '--color-missing-hatch', 4.5, '“Not on this machine” on hatch'],
-    ['--color-meter', '--color-surface-1', 3, 'Meter segment'], ['--color-meter-hot', '--color-surface-1', 3, 'Meter, hot'], ['--color-meter-clip', '--color-surface-1', 3, 'Meter, clipping'],
-  ];
-  const semNames = [...new Set(sem.flatMap(([a, b]) => [a, b]))];
-  const DARK = readTheme('dark', semNames), LIGHT = readTheme('light', semNames);
-  const lightFails = [];
-  document.getElementById('sem-table').innerHTML = `<tr><th>Token</th><th>Dark</th><th>Sample</th><th>On</th><th>Dark</th><th>Light</th><th>Needs</th><th>Use</th></tr>` + sem.map(([fg, bg, min, use]) => {
-    const d = contrast(DARK[fg], DARK[bg]), l = contrast(LIGHT[fg], LIGHT[bg]);
-    if (min && l < min) lightFails.push(`${fg} on ${bg} ${l.toFixed(2)}`);
-    const v = (r) => (min > 1 ? verdict(r, min) : r.toFixed(2) + ':1');
-    return `<tr><td><code>${fg}</code></td><td><code>${toHex(DARK[fg])}</code></td><td><span class="pair" style="background:var(${bg}); color:var(${fg}); border:1px solid var(--color-line)">Aa 12</span></td><td><code>${bg}</code></td><td>${v(d)}</td><td>${v(l)}</td><td>${min > 1 ? min + ':1' : '—'}</td><td style="color:var(--color-text-2)">${use}</td></tr>`;
-  }).join('');
-
-  const trackNames = ['Orange', 'Iris', 'Lime', 'Bubble', 'Teal', 'Orchid', 'Sand', 'Clay'];
-  document.getElementById('sw-tracks').innerHTML = trackNames.map((n, i) => {
-    const k = i + 1, f = T('--color-track-' + k), on = T('--color-on-track-' + k), cut = T('--color-wave-track-' + k);
-    return `<div class="sw-card"><div class="chip" style="background:var(--color-track-${k}); color:var(--color-on-track-${k}); height:64px; flex-direction:column; align-items:flex-start; justify-content:space-between; position:relative"><span style="font-stretch:var(--stretch-readout)">0${k}</span><span>${n}</span><i style="position:absolute; right:var(--space-4); bottom:var(--space-3); width:28px; height:28px; border-radius:var(--radius-xs); background:var(--color-wave-track-${k})" title="wave cut"></i></div>
-      <div class="meta"><code>--color-track-${k}</code><span>${toHex(f)} · cut ${toHex(cut)}</span><span>text ${verdict(contrast(on, f), 4.5)}</span><span>cut ${verdict(contrast(cut, f), 3)}</span><span>edge ${verdict(contrast(f, T('--color-lane-a')), 3)}</span></div></div>`;
-  }).join('');
-
-  // Every pair drawn on a clip, per track. The name band is never shaded, so the shaded-name column is the
-  // pair the band rule avoids; it is listed to show why the rule exists.
-  (function timelinePairs() {
-    const lightLane = readTheme('light', ['--color-lane-a', '--color-clip-edge', '--size-clip-edge']);
-    const ink = T('--p-ink-00'), shadeOver = (f) => { const a = parse(f), b = parse(ink); return `rgb(${a.map((v, i) => Math.round(v * 0.5 + b[i] * 0.5)).join(',')})`; };
-    const rows = trackNames.map((n, i) => {
-      const k = i + 1, f = T('--color-track-' + k), on = T('--color-on-track-' + k), cut = T('--color-wave-track-' + k);
-      const lightEdge = parseFloat(lightLane['--size-clip-edge']) > 0 ? contrast(lightLane['--color-clip-edge'], lightLane['--color-lane-a']) : contrast(f, lightLane['--color-lane-a']);
-      return `<tr><td><span class="pair" style="background:var(--color-track-${k}); color:var(--color-on-track-${k}); min-width:96px">${n}</span></td><td>${verdict(contrast(on, f), 4.5)}</td><td>${verdict(contrast(cut, f), 3)}</td><td>${verdict(contrast(T('--color-clip-lit'), f), 3)}</td><td>${verdict(contrast(T('--color-line-casing'), f), 3)}</td><td>${verdict(contrast(T('--color-handle-edge'), f), 3)}</td><td>${verdict(contrast(f, T('--color-lane-a')), 3)}</td><td>${verdict(lightEdge, 3)}</td><td style="color:var(--color-text-2)">${contrast(on, shadeOver(f)).toFixed(2)}:1 (never drawn)</td></tr>`;
-    }).join('');
-    document.getElementById('tl-table').innerHTML = `<tr><th>Track</th><th>Name on fill</th><th>Wave cut on fill</th><th>Lit band</th><th>Line casing</th><th>Handle edge</th><th>Fill on lane</th><th>Edge, light skin</th><th>Name under fade shade</th></tr>` + rows;
-  })();
-
-  // Presence: four defaults, and one a member picked themselves (dark), to show --on-presence switching.
-  const presSw = [1, 2, 3, 4].map((k) => ['--color-presence-' + k, T('--color-presence-' + k), ['THEO', 'ANA', 'MIA', 'JO'][k - 1]]).concat([['picked by a member', '#3d4dff', 'KAI']]);
-  document.getElementById('sw-presence').innerHTML = presSw.map(([name, v, who]) => {
-    const on = onFor(v);
-    return `<div class="sw-card"><div class="chip" style="background:${v}; color:${on}">${who}</div><div class="meta"><code>${name}</code><span>${toHex(v)} · text ${toHex(on) === toHex(T('--p-ink-00')) ? 'ink' : 'chalk'}</span><span>tag ${verdict(contrast(on, v), 4.5)}</span><span>on lane ${verdict(contrast(v, T('--color-lane-a')), 3)}</span></div></div>`;
-  }).join('');
-
-  (function cvd() {
-    const tr = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => ['t' + k, T('--color-track-' + k)]);
-    const pr = [1, 2, 3, 4].map((k) => ['p' + k, T('--color-presence-' + k)]);
-    const ui = [['playhead', T('--color-playhead')], ['loop', T('--color-loop')], ['danger', T('--color-danger')]];
-    const worst = (A, B, k) => { let w = [1e9]; A.forEach(([a, x]) => B.forEach(([b, y]) => { if (a === b || (A === B && a > b)) return; const d = dE(x, y, k); if (d < w[0]) w = [d, a, b]; })); return w; };
-    const cell = (w) => `<b class="num">${w[0].toFixed(1)}</b> <span style="color:var(--color-text-2)">${w[1]} · ${w[2]}</span>`;
-    document.getElementById('cvd-table').innerHTML = `<tr><th>Vision</th><th>Track · track</th><th>Track · presence</th><th>Track · playhead, loop, danger</th><th>Presence · presence</th><th>Presence · playhead, loop, danger</th></tr>` +
-      Object.keys(CVD).map((k) => `<tr><td>${k}</td><td>${cell(worst(tr, tr, k))}</td><td>${cell(worst(tr, pr, k))}</td><td>${cell(worst(tr, ui, k))}</td><td>${cell(worst(pr, pr, k))}</td><td>${cell(worst(pr, ui, k))}</td></tr>`).join('');
-  })();
-
-  const typeScale = [
-    ['--text-display', 'black 900 · 125%', 'Block', 'display', 900, 125],
-    ['--text-3xl', 'black 900 · 125%', 'Night Bus', 'h', 900, 125],
-    ['--text-2xl', 'black 900 · 125%', 'Section title', 'h', 900, 125],
-    ['--text-xl', 'black 900 · 112%', 'Save changes before opening?', 'h', 900, 112],
-    ['--text-lg', 'heavy 820 · 112% · tnum', '5.2.240  124.00', 'num', 820, 112],
-    ['--text-md', 'bold 700 · 100%', 'Track name: Vox chop', 'ui', 700, 100],
-    ['--text-md', 'regular 420 · 100%', 'Body text for panels and dialogs.', 'ui', 420, 100],
-    ['--text-sm', 'bold 700 · 100%', 'Button label · Import audio', 'ui', 700, 100],
-    ['--text-xs', 'heavy 820 · 100% (canvas labels)', 'Clip name · Drum loop A', 'ui', 820, 100],
-    ['--text-xs', 'regular 420 · 100%', 'Secondary text · 3.1 of 5.0 MB', 'ui', 420, 100],
-    ['--text-xs', 'heavy 820 · caps · 0.07em', 'SECTION LABEL · BPM', 'caps', 820, 100],
-    ['--text-xs', 'JetBrains Mono 400', 'sha256 3f9a…c21e', 'mono', 400, 100],
-  ];
-  document.getElementById('type-rows').innerHTML = typeScale.map(([tok, desc, sample, kind, w, st]) => {
-    const style = `font-size:var(${tok}); font-weight:${w}; font-stretch:${st}%; ${kind === 'num' ? 'font-variant-numeric:tabular-nums;' : ''}${kind === 'caps' ? 'letter-spacing:var(--tracking-caps);' : ''}${kind === 'display' || kind === 'h' ? 'letter-spacing:var(--tracking-display); line-height:1;' : 'line-height:1.25;'}${kind === 'mono' ? 'font-family:var(--font-mono);' : ''}`;
-    return `<div class="type-row" style="grid-template-columns: 210px 1fr"><div><code>${tok}</code><br><span>${T(tok)} · ${desc}</span></div><div style="${style}">${sample}</div></div>`;
-  }).join('');
-
-  document.getElementById('space-rows').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((k) => `<div class="space-row"><code>--space-${k}</code><span>${T('--space-' + k)}</span><i style="width:var(--space-${k})"></i></div>`).join('');
-  document.getElementById('radius-tiles').innerHTML = ['2xs', 'xs', 'sm', 'md', 'lg', 'xl', 'clip', 'pill'].map((k) => `<div><i style="border-radius:var(--radius-${k})"></i><code>--radius-${k}</code><span>${T('--radius-' + k)}${{ '2xs': ' · meters', xs: ' · tags', sm: ' · M S R, avatars', md: ' · buttons, fields', lg: ' · panels, toasts', xl: ' · dialogs', clip: ' · clips', pill: ' · dots' }[k]}</span></div>`).join('');
 
   const sizes = [
     ['--size-transport', 'transport bar'], ['--size-ruler', 'ruler'], ['--size-track', 'track row'], ['--size-header', 'track header width'], ['--size-dock', 'dock (collapsible)'], ['--size-dialog', 'dialog width'],
     ['--size-control', 'button'], ['--size-control-sm', 'M S R, small button'], ['--size-field', 'readout, tempo field'], ['--size-transport-btn', 'stop, record'], ['--size-play', 'play'], ['--size-chip', 'track number chip'],
     ['--size-avatar', 'member block'], ['--size-avatar-sm', 'member block in lists'], ['--size-icon', 'icon'], ['--size-tag', 'name tag, loop chip, gain plate'], ['--size-meter', 'meter height'], ['--size-dot', 'unsaved dot, small glyphs'],
     ['--size-activity', '“acting now” square on a member'], ['--size-selected-bar', 'selected header bar'], ['--size-focus', 'focus ring'], ['--size-focus-gap', 'ink gap inside it'],
-    ['--size-clip-inset', 'clip inset in its row'], ['--size-clip-name', 'clip name band (never shaded)'], ['--size-clip-edge', 'clip edge (light skin only)'], ['--size-clip-lit', 'lit band while sounding'],
+    ['--size-clip-inset', 'clip inset in its row'], ['--size-clip-name', 'clip name band (never shaded)'], ['--size-clip-edge', 'clip edge (Paper skin only)'], ['--size-clip-lit', 'lit band while sounding'],
     ['--size-line', 'playhead, fade curve'], ['--size-line-casing', 'ink casing under every line'], ['--size-playhead-head-w', 'playhead head'], ['--size-playhead-head-h', 'playhead head'],
     ['--size-handle', 'fade and gain handles (drawn)'], ['--size-handle-hit', 'handle hit target'], ['--size-trim-bar-w', 'trim bar (drawn)'], ['--size-trim-bar-h', 'trim bar (drawn)'], ['--size-trim-zone', 'trim grab zone at each end'],
     ['--size-ring-offset', 'selection gap'], ['--size-ring', 'selection ring'], ['--size-presence-ring', 'presence ring (inside)'], ['--size-loop-band', 'loop band on the ruler'],
     ['--size-hatch', 'hatch pitch'], ['--size-hatch-line', 'hatch stroke'], ['--dash-presence-on', 'another member’s playhead'], ['--dash-presence-off', ''], ['--dash-edge-on', 'missing edge, ghost'], ['--dash-edge-off', ''], ['--alpha-hatch', 'arriving hatch'],
   ];
-  document.getElementById('size-rows').innerHTML = sizes.map(([t, use]) => `<div class="space-row"><code>${t}</code><span>${T(t)}</span><span>${use}</span></div>`).join('');
+
+  // ---------------- skins ----------------
+  // A skin is a block of token values on :root[data-skin]. The buttons in the page header carry each
+  // skin's id, name and one-line description; nothing else in the page knows which skins exist.
+  const SKINS = [...document.querySelectorAll('[data-skin-id]')].map((b) => ({ id: b.dataset.skinId, name: b.textContent.trim(), desc: b.dataset.desc, btn: b }));
+  const currentSkin = () => root.dataset.skin || SKINS[0].id;
+  // Read a set of tokens under a skin: set the attribute, read, put it back. getComputedStyle answers synchronously.
+  function readSkin(id, names) {
+    const was = root.dataset.skin;
+    root.dataset.skin = id;
+    const out = {}; names.forEach((n) => { out[n] = T(n); });
+    if (was) root.dataset.skin = was; else delete root.dataset.skin;
+    return out;
+  }
+  const alphaOf = (c) => { const m = c.match(/[\d.]+/g); return /^rgba/.test(c.trim()) && m && m.length > 3 ? +m[3] : 1; };
+  const over = (top, under) => { const a = alphaOf(top), t = parse(top), u = parse(under); return `rgb(${t.map((v, i) => Math.round(v * a + u[i] * (1 - a))).join(',')})`; };
+  const unquote = (v) => v.replace(/^['"]|['"]$/g, '');
+
+  // ---------------- token section ----------------
+  const prim = ['--p-ink-00', '--p-ink-05', '--p-ink-08', '--p-ink-10', '--p-ink-20', '--p-ink-30', '--p-ink-40', '--p-ink-50', '--p-ink-60',
+    '--p-chalk-100', '--p-chalk-70', '--p-chalk-55', '--p-chalk-35', '--p-white', '--p-paper-00', '--p-paper-05', '--p-paper-10', '--p-paper-30', '--p-paper-40', '--p-paper-60', '--p-paper-70', '--p-paper-80',
+    '--p-signal', '--p-signal-hi', '--p-signal-lo', '--p-signal-deep', '--p-red', '--p-red-hi', '--p-red-deep',
+    '--p-orange', '--p-iris', '--p-lime', '--p-bubble', '--p-teal', '--p-orchid', '--p-sand', '--p-clay',
+    '--p-cut-orange', '--p-cut-iris', '--p-cut-lime', '--p-cut-bubble', '--p-cut-teal', '--p-cut-orchid', '--p-cut-sand', '--p-cut-clay',
+    '--p-magenta', '--p-cyan', '--p-green', '--p-rose',
+    '--p-loam-00', '--p-loam-05', '--p-loam-08', '--p-loam-10', '--p-loam-20', '--p-loam-30', '--p-loam-40', '--p-loam-50', '--p-loam-60',
+    '--p-bone-100', '--p-bone-70', '--p-bone-55', '--p-bone-35', '--p-brass', '--p-brass-hi', '--p-brass-lo', '--p-ember',
+    '--p-earth-terracotta', '--p-earth-ochre', '--p-earth-moss', '--p-earth-sage', '--p-earth-slate', '--p-earth-heather', '--p-earth-rose', '--p-earth-mauve',
+    '--p-cut-terracotta', '--p-cut-ochre', '--p-cut-moss', '--p-cut-sage', '--p-cut-slate', '--p-cut-heather', '--p-cut-rose', '--p-cut-mauve'];
+
+  const sem = [
+    ['--color-text', '--color-bg', 4.5, 'Body and labels'], ['--color-text', '--color-surface-1', 4.5, 'On panels and headers'], ['--color-text', '--color-surface-3', 4.5, 'On selected header, toasts'],
+    ['--color-text-2', '--color-surface-1', 4.5, 'Secondary text'], ['--color-text-2', '--color-surface-3', 4.5, 'Secondary on raised'], ['--color-text-2', '--color-lane-a', 4.5, 'Captions on the timeline'],
+    ['--color-text-3', '--color-bg', 4.5, 'Hint on empty ground'], ['--color-text-3', '--color-lane-a', 4.5, 'Hints on a lane'], ['--color-text-3', '--color-lane-b', 4.5, 'Hints on the other lane'],
+    ['--color-text-disabled', '--color-surface-1', 0, 'Disabled: exempt, and dashed'],
+    ['--color-on-accent', '--color-accent', 4.5, 'Primary button label'], ['--color-accent-edge', '--color-surface-1', 3, 'Edge of a signal control (play, solo, loop)'],
+    ['--color-accent-mark', '--color-bg', 4.5, 'Signal as text: section numbers'], ['--color-accent-mark', '--color-surface-1', 4.5, 'Signal as text on panels: principle numbers'], ['--color-accent-mark', '--color-inset', 3, 'Down-beat block in the readout'],
+    ['--color-focus', '--color-focus-gap', 3, 'Focus ring on its own gap'], ['--color-focus', '--color-surface-1', 3, 'Focus ring on panels'], ['--color-focus', '--color-surface-3', 3, 'Focus ring on raised'],
+    ['--color-line-strong', '--color-surface-1', 3, 'Control and field boundary'], ['--color-line-strong', '--color-surface-2', 3, 'Secondary button boundary'], ['--color-line-strong', '--color-surface-3', 3, 'Secondary hover, M S on selected header'], ['--color-line-strong', '--color-inset', 3, 'Tempo field boundary'],
+    ['--color-danger', '--color-surface-1', 3, 'Danger as a shape'], ['--color-on-danger', '--color-danger', 4.5, 'Danger badge text'], ['--color-danger-text', '--color-surface-1', 4.5, 'Danger as text: a failed check'],
+    ['--color-warning', '--color-surface-1', 3, 'Warning glyph'], ['--color-on-warning', '--color-warning', 3, 'Mark inside the warning glyph'], ['--color-unsaved', '--color-surface-1', 3, 'Unsaved dot'],
+    ['--color-playhead', '--color-lane-a', 3, 'Playhead on a lane'], ['--color-playhead', '--color-surface-1', 3, 'Playhead head on the ruler'], ['--color-selection', '--color-lane-a', 3, 'Selection ring on a lane'],
+    ['--color-loop-edge', '--color-surface-1', 3, 'Loop band on the ruler'], ['--color-loop-off', '--color-surface-1', 3, 'Loop band when off (outline)'],
+    ['--color-handle', '--color-handle-edge', 3, 'Handle on its own edge'], ['--color-on-plate', '--color-plate', 4.5, 'Gain value on its plate'],
+    ['--color-muted-label', '--color-lane-a', 4.5, 'Muted clip name, muted chip number'], ['--color-fade-line', '--color-line-casing', 3, 'Fade curve on its casing'], ['--color-wave-muted', '--color-lane-a', 3, 'Muted waveform on a lane'], ['--color-wave-muted', '--color-lane-b', 3, 'Muted waveform, other lane'], ['--color-ghost', '--color-lane-a', 3, 'Ghost outline where a dragged clip was'],
+    ['--color-missing-edge', '--color-lane-a', 3, 'Missing clip edge'], ['--color-text', '--color-missing-hatch', 4.5, 'Missing clip name on its hatch'], ['--color-text-2', '--color-missing-hatch', 4.5, '“Not on this machine” on hatch'],
+    ['--color-meter', '--color-surface-1', 3, 'Meter segment'], ['--color-meter', '--color-meter-off', 3, 'Lit meter segment against an unlit one'], ['--color-meter-hot', '--color-surface-1', 3, 'Meter, hot'], ['--color-meter-clip', '--color-surface-1', 3, 'Meter, clipping'],
+    ['--color-on-presence', '--color-presence-1', 4.5, 'Default presence tag text'],
+  ];
+  const semNames = [...new Set(sem.flatMap(([a, b]) => [a, b]))];
+  const K = [1, 2, 3, 4, 5, 6, 7, 8];
+  // Every line that crosses the timeline (your playhead, the fade curve, other members' playheads and pointers in the
+  // presence defaults) sits on the casing, so a line holds on a surface when its core or its casing reaches 3:1 there.
+  const LINES = [['--color-playhead', 'playhead'], ['--color-fade-line', 'fade curve'], ['--color-presence-1', 'p1'], ['--color-presence-2', 'p2'], ['--color-presence-3', 'p3'], ['--color-presence-4', 'p4']];
+  const casedOn = (get, line, surface) => Math.max(contrast(get(line), surface), contrast(get('--color-line-casing'), surface));
+  function worstLine(get, surface) {
+    let w = [1e9, ''];
+    LINES.forEach(([t, n]) => { const r = casedOn(get, t, surface); if (r < w[0]) w = [r, n]; });
+    return w;
+  }
+  // Every pair drawn on a clip, for one track, from a token reader (live, or one skin's values).
+  function trackPairs(get, k) {
+    const f = get('--color-track-' + k), lane = get('--color-lane-a'), edge = parseFloat(get('--size-clip-edge')) > 0;
+    const wl = worstLine(get, f);
+    return {
+      name: [contrast(get('--color-on-track-' + k), f), 4.5], cut: [contrast(get('--color-wave-track-' + k), f), 3],
+      lit: [contrast(get('--color-clip-lit'), f), 3], casing: [wl[0], 3, wl[1]], handle: [contrast(get('--color-handle-edge'), f), 3],
+      boundary: [edge ? contrast(get('--color-clip-edge'), lane) : contrast(f, lane), 3],
+      shaded: contrast(get('--color-on-track-' + k), over(get('--color-fade-shade'), f)),
+    };
+  }
+  const PRES = [1, 2, 3, 4].map((k) => '--color-presence-' + k);
+  const trackTokenNames = ['--color-lane-a', '--color-lane-b', '--color-surface-1', '--color-playhead', '--color-fade-line', '--size-clip-edge', '--color-clip-edge', '--color-clip-lit', '--color-line-casing', '--color-handle-edge', '--color-fade-shade', '--color-on-bright', '--color-on-deep']
+    .concat(PRES)
+    .concat(K.flatMap((k) => ['--color-track-' + k, '--color-on-track-' + k, '--color-wave-track-' + k, '--name-track-' + k]));
+  // A member's colour, under one skin: the better of the skin's two text colours on it (the tag), and the colour
+  // on each ground it is drawn on, where its casing counts (it never appears without one).
+  const GROUNDS = [['--color-lane-a', 'lane'], ['--color-lane-b', 'other lane'], ['--color-surface-1', 'ruler and panels']];
+  function presencePairs(get, c) {
+    const a = get('--color-on-bright'), b = get('--color-on-deep'), on = contrast(c, a) >= contrast(c, b) ? a : b;
+    let g = [1e9, ''];
+    GROUNDS.forEach(([t, n]) => { const r = Math.max(contrast(c, get(t)), contrast(get('--color-line-casing'), get(t))); if (r < g[0]) g = [r, n]; });
+    return { on, tag: contrast(on, c), ground: g };
+  }
+  // Everything below its bar under one skin: the semantic pairs, every pair drawn on a clip, every cased line on
+  // both lanes and the ruler, and every member's colour on the page (the four defaults and Kai's own).
+  function skinFailures(id) {
+    const v = readSkin(id, semNames.concat(trackTokenNames)), get = (n) => v[n], out = [];
+    sem.forEach(([fg, bg, min]) => { if (min > 1) { const r = contrast(v[fg], v[bg]); if (r < min) out.push(`${fg} on ${bg} ${r.toFixed(2)}`); } });
+    K.forEach((k) => { const p = trackPairs(get, k); Object.entries(p).forEach(([what, x]) => { if (Array.isArray(x) && x[0] < x[1]) out.push(`${unquote(v['--name-track-' + k])} ${what}${x[2] ? ' (' + x[2] + ')' : ''} ${x[0].toFixed(2)}`); }); });
+    GROUNDS.forEach(([t, n]) => { const w = worstLine(get, v[t]); if (w[0] < 3) out.push(`${w[1]} line on the ${n} ${w[0].toFixed(2)}`); });
+    PRES.map((t) => [t.replace('--color-', ''), v[t]]).concat([['Kai', KAI]]).forEach(([n, c]) => {
+      const p = presencePairs(get, c);
+      if (p.tag < 4.5) out.push(`${n} tag text ${p.tag.toFixed(2)}`);
+      if (p.ground[0] < 3) out.push(`${n} on the ${p.ground[1]}, cased ${p.ground[0].toFixed(2)}`);
+    });
+    return out;
+  }
+
+  function renderTokens() {
+    const shown = currentSkin();
+    // A primitive's chip label takes whichever of the skin's text colours, or pure white or ink, reads best on it.
+    const labelFor = (c) => [T('--color-on-bright'), T('--color-on-deep'), T('--p-white'), T('--p-ink-00')].reduce((a, b) => (contrast(c, b) > contrast(c, a) ? b : a));
+    document.getElementById('sw-prim').innerHTML = prim.map((p) => {
+      const v = T(p);
+      return `<div class="sw-card"><div class="chip" style="background:var(${p}); color:${labelFor(v)}">${p.replace('--p-', '')}</div><div class="meta"><code>${p}</code><span>${toHex(v)}</span></div></div>`;
+    }).join('');
+
+    const per = SKINS.map((s) => readSkin(s.id, semNames));
+    document.getElementById('sem-table').innerHTML = `<tr><th>Token</th><th>Value</th><th>Sample</th><th>On</th>${SKINS.map((s) => `<th>${s.name}${s.id === shown ? ' · shown' : ''}</th>`).join('')}<th>Needs</th><th>Use</th></tr>` + sem.map(([fg, bg, min, use]) => {
+      const v = (r) => (min > 1 ? verdict(r, min) : r.toFixed(2) + ':1');
+      return `<tr><td><code>${fg}</code></td><td><code>${toHex(T(fg))}</code></td><td><span class="pair" style="background:var(${bg}); color:var(${fg}); border:var(--border-1) solid var(--color-line)">${min === 3 || min === 1 ? '<i style="display:block; width:var(--size-control); height:var(--size-meter); border-radius:var(--radius-2xs); background:currentColor" title="a shape, not text: needs 3:1"></i>' : 'Aa 12'}</span></td><td><code>${bg}</code></td>${per.map((x) => `<td>${v(contrast(x[fg], x[bg]))}</td>`).join('')}<td>${min > 1 ? min + ':1' : '—'}</td><td style="color:var(--color-text-2)">${use}</td></tr>`;
+    }).join('');
+
+    document.getElementById('sw-tracks').innerHTML = K.map((k) => {
+      const f = T('--color-track-' + k), on = T('--color-on-track-' + k), cut = T('--color-wave-track-' + k), n = unquote(T('--name-track-' + k));
+      return `<div class="sw-card"><div class="chip" style="background:var(--color-track-${k}); color:var(--color-on-track-${k}); height:64px; flex-direction:column; align-items:flex-start; justify-content:space-between; position:relative"><span style="font-stretch:var(--stretch-readout)">0${k}</span><span>${n}</span><i style="position:absolute; right:var(--space-4); bottom:var(--space-3); width:28px; height:28px; border-radius:var(--radius-xs); background:var(--color-wave-track-${k})" title="wave cut"></i></div>
+        <div class="meta"><code>--color-track-${k}</code><span>${toHex(f)} · cut ${toHex(cut)}</span><span>text ${verdict(contrast(on, f), 4.5)}</span><span>cut ${verdict(contrast(cut, f), 3)}</span><span>${N('--size-clip-edge') > 0 ? 'ink edge' : 'edge'} ${verdict(trackPairs(T, k).boundary[0], 3)}</span></div></div>`;
+    }).join('');
+
+    // Every pair drawn on a clip, per track, for the skin shown. The name band is never shaded, so the
+    // shaded-name column is the pair the band rule avoids; it is listed to show why the rule exists.
+    const edged = N('--size-clip-edge') > 0;
+    document.getElementById('tl-table').innerHTML = `<tr><th>Track</th><th>Name on fill</th><th>Wave cut on fill</th><th>Lit band</th><th>Cased lines, worst</th><th>Handle edge</th><th>${edged ? 'Clip edge on lane' : 'Fill on lane'}</th><th>Name under fade shade</th></tr>` + K.map((k) => {
+      const p = trackPairs(T, k), c = (x) => verdict(x[0], x[1]);
+      return `<tr><td><span class="pair" style="background:var(--color-track-${k}); color:var(--color-on-track-${k}); min-width:96px">${unquote(T('--name-track-' + k))}</span></td><td>${c(p.name)}</td><td>${c(p.cut)}</td><td>${c(p.lit)}</td><td>${c(p.casing)} <span style="color:var(--color-text-2)">${p.casing[2]}</span></td><td>${c(p.handle)}</td><td>${c(p.boundary)}</td><td style="color:var(--color-text-2)">${p.shaded.toFixed(2)}:1 (never drawn)</td></tr>`;
+    }).join('');
+
+    // Presence: four defaults, and one a member picked themselves (dark), to show --on-presence switching.
+    const presSw = [1, 2, 3, 4].map((k) => ['--color-presence-' + k, T('--color-presence-' + k), ['THEO', 'ANA', 'MIA', 'JO'][k - 1]]).concat([['picked by a member', KAI, 'KAI']]);
+    document.getElementById('sw-presence').innerHTML = presSw.map(([name, v, who]) => {
+      const p = presencePairs(T, v), bare = contrast(v, T('--color-lane-a'));
+      return `<div class="sw-card"><div class="chip" style="background:${v}; color:${p.on}; box-shadow: inset 0 0 0 var(--size-presence-casing) var(--color-line-casing)">${who}</div><div class="meta"><code>${name}</code><span>${toHex(v)} · ${toHex(p.on) === toHex(T('--color-on-bright')) ? 'dark' : 'light'} text</span><span>tag ${verdict(p.tag, 4.5)}</span><span>cased, worst ground ${verdict(p.ground[0], 3)}</span><span>bare on lane ${bare.toFixed(2)}:1</span></div></div>`;
+    }).join('');
+
+    const tr = K.map((k) => [unquote(T('--name-track-' + k)).toLowerCase(), T('--color-track-' + k)]);
+    const pr = [1, 2, 3, 4].map((k) => ['p' + k, T('--color-presence-' + k)]);
+    const ui = [['playhead', T('--color-playhead')], ['loop', T('--color-loop')], ['danger', T('--color-danger')]];
+    const worst = (A, B, k) => { let w = [1e9]; A.forEach(([a, x]) => B.forEach(([b, y]) => { if (a === b || (A === B && a > b)) return; const d = dE(x, y, k); if (d < w[0]) w = [d, a, b]; })); return w; };
+    const cell = (w) => `<b class="num">${w[0].toFixed(1)}</b> <span style="color:var(--color-text-2)">${w[1]} · ${w[2]}</span>`;
+    document.getElementById('cvd-table').innerHTML = `<tr><th>Vision</th><th>Track · track</th><th>Track · presence</th><th>Track · playhead, loop, danger</th><th>Presence · presence</th><th>Presence · playhead, loop, danger</th></tr>` +
+      Object.keys(CVD).map((k) => `<tr><td>${k}</td><td>${cell(worst(tr, tr, k))}</td><td>${cell(worst(tr, pr, k))}</td><td>${cell(worst(tr, ui, k))}</td><td>${cell(worst(pr, pr, k))}</td><td>${cell(worst(pr, ui, k))}</td></tr>`).join('');
+
+    // Type: every value in a row comes from a token, so a skin that changed type would show here.
+    const typeScale = [
+      ['--text-display', '--weight-black', '--stretch-display', 'Block', 'display'],
+      ['--text-3xl', '--weight-black', '--stretch-display', 'Night Bus', 'h'],
+      ['--text-2xl', '--weight-black', '--stretch-display', 'Section title', 'h'],
+      ['--text-xl', '--weight-black', '--stretch-readout', 'Save changes before opening?', 'h'],
+      ['--text-lg', '--weight-heavy', '--stretch-readout', '5.2.240  124.00', 'num'],
+      ['--text-md', '--weight-bold', '--stretch-ui', 'Track name: Vox chop', 'ui'],
+      ['--text-md', '--weight-regular', '--stretch-ui', 'Body text for panels and dialogs.', 'ui'],
+      ['--text-sm', '--weight-bold', '--stretch-ui', 'Button label · Import audio', 'ui'],
+      ['--text-xs', '--weight-heavy', '--stretch-canvas', 'Clip name · Drum loop A', 'canvas'],
+      ['--text-xs', '--weight-regular', '--stretch-ui', 'Secondary text · 3.1 of 5.0 MB', 'ui'],
+      ['--text-xs', '--weight-heavy', '--stretch-ui', 'SECTION LABEL · BPM', 'caps'],
+      ['--text-xs', '--weight-regular', '--stretch-ui', 'sha256 3f9a…c21e', 'mono'],
+    ];
+    document.getElementById('type-rows').innerHTML = typeScale.map(([tok, wt, st, sample, kind]) => {
+      const style = `font-size:var(${tok}); font-weight:var(${wt}); font-stretch:var(${st}); ${kind === 'num' ? 'font-variant-numeric:tabular-nums;' : ''}${kind === 'caps' ? 'letter-spacing:var(--tracking-caps);' : ''}${kind === 'display' || kind === 'h' ? 'letter-spacing:var(--tracking-display); line-height:var(--leading-tight);' : 'line-height:var(--leading-ui);'}${kind === 'mono' ? 'font-family:var(--font-mono);' : ''}`;
+      const desc = `${kind === 'mono' ? 'mono · ' : ''}${wt.replace('--weight-', '')} ${T(wt)} · ${T(st)}${kind === 'num' ? ' · tnum' : ''}${kind === 'caps' ? ' · caps · ' + T('--tracking-caps') : ''}${kind === 'canvas' ? ' (canvas labels)' : ''}`;
+      return `<div class="type-row" style="grid-template-columns: 210px 1fr"><div><code>${tok}</code><br><span>${T(tok)} · ${desc}</span></div><div style="${style}">${sample}</div></div>`;
+    }).join('');
+
+    document.getElementById('space-rows').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((k) => `<div class="space-row"><code>--space-${k}</code><span>${T('--space-' + k)}</span><i style="width:var(--space-${k})"></i></div>`).join('');
+    document.getElementById('radius-tiles').innerHTML = ['2xs', 'xs', 'sm', 'md', 'lg', 'xl', 'clip', 'pill'].map((k) => `<div><i style="border-radius:var(--radius-${k})"></i><code>--radius-${k}</code><span>${T('--radius-' + k)}${{ '2xs': ' · meters', xs: ' · tags', sm: ' · M S R, avatars', md: ' · buttons, fields', lg: ' · panels, toasts', xl: ' · dialogs', clip: ' · clips', pill: ' · dots' }[k]}</span></div>`).join('');
+    document.getElementById('size-rows').innerHTML = sizes.map(([t, use]) => `<div class="space-row"><code>${t}</code><span>${T(t)}</span><span>${use}</span></div>`).join('');
+
+    document.getElementById('skin-results').innerHTML = SKINS.map((s) => {
+      const f = skinFailures(s.id);
+      return `<b>${s.name}${s.id === shown ? ' (shown)' : ''}:</b> ${f.length ? `${f.length} pair${f.length > 1 ? 's' : ''} below the bar: ${f.join('; ')}.` : 'every semantic pair, every pair drawn on a clip, every cased line and every member colour on this page meets its bar.'}`;
+    }).join('<br>');
+  }
+  const KAI = '#4656ff'; // a colour a member picked: passed in, not a token. It passes the picker's check in every skin.
 
   const motion = [
     ['--motion-instant', '--ease-out', 'press, 1 px drop'], ['--motion-fast', '--ease-out', 'hover fill, toggle'], ['--motion-medium', '--ease-out', 'toast in, panel'],
@@ -1575,24 +1869,22 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
   rmBtn.addEventListener('click', () => { const on = root.dataset.motion !== 'reduce'; if (on) root.dataset.motion = 'reduce'; else delete root.dataset.motion; rmBtn.setAttribute('aria-pressed', String(on)); showRm(); });
   showRm();
 
-  // light skin: one attribute on :root swaps every semantic token for the chrome and the canvas alike
-  const themeBtn = document.getElementById('theme-toggle');
-  themeBtn.addEventListener('click', () => { const on = root.dataset.theme !== 'light'; if (on) root.dataset.theme = 'light'; else delete root.dataset.theme; themeBtn.setAttribute('aria-pressed', String(on)); });
-  document.getElementById('light-state').innerHTML = lightFails.length ? `Light skin: ${lightFails.length} pair${lightFails.length > 1 ? 's' : ''} below the bar: ${lightFails.join('; ')}.` : 'Light skin: every pair in the table above meets its bar.';
-
   // ---------------- components ----------------
   const thStates = [
     ['Normal', { name: 'Drums', colour: 1 }, 0.55, ''],
-    ['Selected', { name: 'Vox chop', colour: 4, selected: true }, 0.6, 'Raised fill and a white bar on the edge that meets the lane.'],
+    ['Selected', { name: 'Vox chop', colour: 4, selected: true }, 0.6, 'Raised fill and a bar in the selection colour on the edge that meets the lane.'],
     ['Muted', { name: 'FX riser', colour: 6, muted: true }, 0.4, 'M fills; the colour chip goes hollow, like its clips.'],
-    ['Soloed', { name: 'Bass', colour: 2, solo: true }, 0.8, 'S fills yellow; other tracks do not dim (they are not muted).'],
+    ['Soloed', { name: 'Bass', colour: 2, solo: true }, 0.8, 'S fills with the signal; other tracks do not dim (they are not muted).'],
     ['Arm, disabled', { name: 'Keys', colour: 3 }, 0.35, 'Record arm is drawn dashed until recording exists.'],
     ['With presence', { name: 'Pad', colour: 5, by: ANA }, 0.5, 'Ana is editing this track: her tag, in her colour.'],
     ['Long name, presence', { name: 'Rhodes chords (doubled)', colour: 7, by: THEO }, 0.45, 'The name truncates; the tag never does.'],
-    ['Keyboard focus on M', { name: 'Drums', colour: 1, focusM: true }, 0.55, 'Focus is a chalk ring with an ink gap, on any fill.'],
+    ['Keyboard focus on M', { name: 'Drums', colour: 1, focusM: true }, 0.55, 'Focus is a ring in the focus colour with a gap, on any fill.'],
   ];
-  document.getElementById('th-states').innerHTML = thStates.map(([label, t, lvl, note], i) => `<div class="state"><span class="label">${label}</span><div class="th-demo">${headerHTML(t, i)}</div><span class="note" style="max-width:184px">${note}</span></div>`).join('');
+  function renderComponents() {
+  document.getElementById('th-states').innerHTML = thStates.map(([label, t, lvl, note], i) => `<div class="state"><span class="label">${label}</span><div class="th-demo">${headerHTML(t, i)}</div><span class="note" style="max-width:var(--size-header)">${note}</span></div>`).join('');
   document.querySelectorAll('#th-states .th').forEach((el, i) => setMeter(el, thStates[i][2], thStates[i][2] + 0.15));
+  renderTransports();
+  }
 
   const clipStates = [
     ['Normal', { track: 1, name: 'Drum loop A', kind: 'drums', beats: 8, seed: 11 }, ''],
@@ -1603,7 +1895,7 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
     ['Held by another member', { track: 3, name: 'Rhodes chords', kind: 'keys', beats: 8, seed: 31, by: THEO }, 'Their colour as an ink-cased ring inside, their name as a tab.'],
     ['Selected and held', { track: 2, name: 'Sub bass', kind: 'bass', beats: 8, seed: 21, selected: true, by: ANA, fadeIn: 0, fadeOut: 0, gainDb: 0 }, 'Yours outside, theirs inside: both stay visible.'],
     ['Missing sample', { track: 5, name: 'Pad_texture_04', kind: 'pad', beats: 8, seed: 52, missing: true }, 'Hatched, dashed edge, warning glyph. No waveform: no peaks.'],
-    ['On a muted track', { track: 6, name: 'Riser up', kind: 'riser', beats: 8, seed: 61, muted: true }, 'Hollow: a track-colour outline, a grey name and a grey waveform at 3:1.'],
+    ['On a muted track', { track: 6, name: 'Riser up', kind: 'riser', beats: 8, seed: 61, muted: true }, 'Hollow: a track-colour outline, a muted name and a muted waveform at 3:1.'],
     ['Too short for a name', { track: 4, name: 'V', kind: 'vox', beats: 1, seed: 42, w: 30 }, 'Under 40 px a clip keeps its waveform and drops the name.'],
     ['Arriving', { track: 2, name: 'kick_round_02', kind: 'drums', beats: 8, seed: 71, progress: 0.62, by: ANA }, 'Sender’s hatch; peaks fill in as bytes arrive. The percentage is in the panel.'],
   ];
@@ -1621,13 +1913,15 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
   }
 
   const ts = document.getElementById('transport-states');
-  const crowd = MEMBERS.concat([{ name: 'Jo', colour: T('--color-presence-4'), title: 'Jo' }, { name: 'Kai', colour: '#3d4dff', title: 'Kai (picked a dark colour)' }]);
+  function renderTransports() {
+  const crowd = MEMBERS.concat([{ name: 'Jo', colour: T('--color-presence-4'), title: 'Jo' }, { name: 'Kai', colour: KAI, title: 'Kai (picked a dark colour)' }]);
   ts.innerHTML = [
-    ['Stopped', { playing: false, looping: false, unsaved: false, bbt: '1.1.000', clock: '0:00.000', beat: 0, members: false }, 'Play is the one yellow block. Readout at rest; beat blocks empty.'],
+    ['Stopped', { playing: false, looping: false, unsaved: false, bbt: '1.1.000', clock: '0:00.000', beat: 0, members: false }, 'Play is the one signal block. Readout at rest; beat blocks empty.'],
     ['Playing', { playing: true, looping: false, unsaved: true, metro: true, bbt: '3.4.480', clock: '0:05.323', beat: 3, members: false }, 'Play turns to pause (a shape change, and its label changes to Pause), the beat blocks step, the metronome is on (filled).'],
-    ['Looping', { playing: true, looping: true, unsaved: true, bbt: '6.1.000', clock: '0:09.677', beat: 0 }, 'Loop fills yellow, the readout carries the range, the ruler shows a thin loop band.'],
+    ['Looping', { playing: true, looping: true, unsaved: true, bbt: '6.1.000', clock: '0:09.677', beat: 0 }, 'Loop fills with the loop colour, the readout carries the range, the ruler shows a thin loop band.'],
     ['Narrow window, five members', { playing: true, looping: true, unsaved: true, bbt: '6.1.000', clock: '0:09.677', beat: 0, narrow: 1040, project: 'Night Bus (alternate mix, late)', people: crowd }, 'Overflow order: the project name truncates first, then members collapse into +N, then Import and Add track lose their labels. Readout, tempo and play never shrink.'],
   ].map(([l, s, n]) => `<div class="state" style="justify-items:stretch"><span class="label">${l}</span><div class="transport-demo"${s.narrow ? ' style="width:auto; justify-self:start"' : ''}>${transportHTML(s)}</div><span class="note">${n}</span></div>`).join('');
+  }
 
   // ---------------- motion demos ----------------
   // 1. join
@@ -1645,7 +1939,11 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
       const t = (now - joinT) / 1000, dur = N('--motion-slow') / 1000;
       const col = THEO.colour;
       if (reduced()) { if (t < 1) { ctx.fillStyle = col; ctx.fillRect(0, Rh - N('--size-clip-lit') - 1, JW, N('--size-clip-lit')); } }
-      else if (t < dur + 0.3) { const p = Math.min(1, t / dur); const w = 120; const x = -w + p * (JW + w); ctx.fillStyle = col; rr(ctx, x, 3, w, Rh - 6, N('--radius-sm')); ctx.fill(); setFont(ctx, 'black', N('--text-xs')); ctx.fillStyle = THEO.on; ctx.fillText('Theo', x + 10, 18); }
+      else if (t < dur + 0.3) {
+        const p = Math.min(1, t / dur), w = N('--size-join-wipe'), x = -w + p * (JW + w), inset = N('--space-2'), bh = Rh - 2 * inset;
+        ctx.fillStyle = col; rr(ctx, x, inset, w, bh, N('--radius-sm')); ctx.fill();
+        setFont(ctx, 'black', N('--text-xs')); ctx.fillStyle = THEO.on; ctx.fillText('Theo', x + 2 * N('--size-tag-pad'), inset + (bh + N('--text-xs')) / 2 - N('--border-1'));
+      }
       if (t > (reduced() ? 0 : dur * 0.8)) drawPointer(ctx, 196, Rh + 88, 'Theo', col, THEO.on);
     }
   }
@@ -1682,20 +1980,22 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
   document.getElementById('audio-run').addEventListener('click', (e) => { aPlaying = !aPlaying; const b = e.currentTarget; b.innerHTML = aPlaying ? icon('pause') + 'Pause demo' : icon('play') + 'Play demo'; });
   function drawAudio(now) {
     const dt = Math.min(0.05, (now - aLast) / 1000); aLast = now; if (aPlaying) aBeat = (aBeat + (dt * BPM) / 60) % 16;
-    const ctx = actx, Rh = 24, ppb = 100; ctx.fillStyle = T('--color-bg'); ctx.fillRect(0, 0, AW, AH);
+    const ctx = actx, Rh = N('--size-ruler'), ppb = 100; ctx.fillStyle = T('--color-bg'); ctx.fillRect(0, 0, AW, AH);
     ctx.fillStyle = T('--color-surface-1'); ctx.fillRect(0, 0, AW, Rh);
     ctx.fillStyle = T('--color-lane-a'); ctx.fillRect(0, Rh, AW - 70, 64); ctx.fillStyle = T('--color-lane-b'); ctx.fillRect(0, Rh + 64, AW - 70, 64);
-    setFont(ctx, 'heavy', N('--text-xs')); ctx.fillStyle = T('--color-text-2'); for (let b = 0; b < 4; b++) ctx.fillText(String(b + 1), b * ppb + 6, 15);
+    drawRulerMarks(ctx, AW - 70, Rh, ppb, [0, 0], false);
     const inA = aBeat < 8, inB = aBeat >= 4 && aBeat < 14;
-    drawClip(ctx, { x: 1, y: Rh + 4, w: 198, h: 55, track: 1, name: 'Drum loop A', kind: 'drums', beats: 8, seed: 11, lit: !reduced() && aPlaying && inA });
-    drawClip(ctx, { x: 101, y: Rh + 68, w: 248, h: 55, track: 4, name: 'Vox chop 3', kind: 'vox', beats: 10, seed: 43, lit: !reduced() && aPlaying && inB });
-    const px = Math.round((aBeat / 4) * ppb), frac = aBeat % 1, kick = reduced() || !aPlaying ? 0 : Math.max(0, 3 * (1 - frac * 5));
+    const aClips = [{ x: 1, y: Rh + 4, w: 198, h: 55, track: 1, name: 'Drum loop A', kind: 'drums', beats: 8, seed: 11, lit: !reduced() && aPlaying && inA },
+      { x: 101, y: Rh + 68, w: 248, h: 55, track: 4, name: 'Vox chop 3', kind: 'vox', beats: 10, seed: 43, lit: !reduced() && aPlaying && inB }];
+    aClips.forEach((o) => drawClip(ctx, o, 'body'));
+    const px = Math.round((aBeat / 4) * ppb), frac = aBeat % 1, kick = reduced() || !aPlaying ? 0 : Math.max(0, N('--size-playhead-kick') * (1 - frac * 5));
     if (px < AW - 70) { vline(ctx, px, Rh - 2, Rh + 128, T('--color-playhead')); playheadHead(ctx, px, kick); }
+    aClips.forEach((o) => drawClip(ctx, o, 'labels'));
     // meters: two segmented columns
     const lv = aPlaying ? [inA ? 0.55 + 0.4 * Math.exp(-frac * 6) : 0.05, inB ? 0.35 + 0.45 * Math.exp(-((aBeat * 2) % 1) * 3) : 0.05] : [0, 0];
     const segs = 14, mx = AW - 56, my = Rh + 4, segH = N('--size-meter'), gap = 1;
     lv.forEach((l, i) => {
-      const pk = aPeaks[i]; if (l >= pk.v || now - pk.t > 600) { pk.v = l; pk.t = now; }
+      const pk = aPeaks[i]; if (l >= pk.v || now - pk.t > N('--motion-peak-hold')) { pk.v = l; pk.t = now; }
       const on = Math.round(l * segs), p = Math.round(pk.v * segs) - 1;
       for (let s = 0; s < segs; s++) {
         const y = my + (segs - 1 - s) * (segH + gap), x = mx + i * 22;
@@ -1709,7 +2009,29 @@ table.t td code { font-family: var(--font-mono); font-size: var(--text-xs); }
 
   function loop(now) { drawJoin(now); drawXfer(now); drawAudio(now); drawClipStates(reduced() ? 0 : now / 45); requestAnimationFrame(loop); }
 
-  const start = () => { drawClipStates(0); requestAnimationFrame(heroFrame); requestAnimationFrame(loop); };
+  // ---------------- skin switching ----------------
+  // Everything built from token values is built again; the canvases read tokens on every frame anyway,
+  // and are drawn once here so a still screenshot is right straight away.
+  const skinCap = document.getElementById('skin-cap');
+  function applySkin(id, fromHash) {
+    const skin = SKINS.find((s) => s.id === id) || SKINS[0];
+    root.dataset.skin = skin.id;
+    SKINS.forEach((s) => s.btn.setAttribute('aria-pressed', String(s === skin)));
+    skinCap.textContent = skin.desc;
+    // A click writes the hash; a hash that names no skin is corrected to the one shown.
+    if (location.hash !== '#skin-' + skin.id && (!fromHash || /^#skin-/.test(location.hash))) history.replaceState(null, '', '#skin-' + skin.id);
+    readPresence(); renderHero(); renderTokens(); renderComponents();
+    // the joined member's block in the join demo carries the text colour picked for this skin
+    document.querySelectorAll('#join-members .join').forEach((el) => { el.style.setProperty('--presence', THEO.colour); el.style.setProperty('--on-presence', THEO.on); });
+    const now = performance.now();
+    drawTimeline(tctx, TLW, TLH, { ppb: hero.ppb, loop: hero.loop, beat: heroBeatPos, anaBeat: hero.anaBeat, kick: 0, lit: !reduced() });
+    drawClipStates(0); drawJoin(now); drawXfer(now); drawAudio(now);
+  }
+  const hashSkin = () => { const m = location.hash.match(/^#skin-([\w-]+)$/); return m ? m[1] : null; };
+  SKINS.forEach((s) => s.btn.addEventListener('click', () => applySkin(s.id)));
+  window.addEventListener('hashchange', () => { const id = hashSkin(); if (id) applySkin(id, true); });
+
+  const start = () => { applySkin(hashSkin() || SKINS[0].id, true); requestAnimationFrame(heroFrame); requestAnimationFrame(loop); };
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(start); else start();
 })();
 </script>
