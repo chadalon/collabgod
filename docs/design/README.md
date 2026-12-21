@@ -184,3 +184,20 @@ These are judgement calls from the pages and screenshots, not measurements. No r
 | Signal | 2 | **3** | The tokens are complete and Daylight works, but only by giving up the glowing-people idea, and Velvet barely moved. |
 | Draft | 4 | **4** | The easiest to reskin, since hairlines and type carry it. Galley's track colours and the lowered presence floors still need review. |
 | Block | 5 | **5** | The blocks hold on any ground, and Loam recolours them convincingly. Shared presence colours limit future skins (Loam's colour-blind nits). |
+
+## Presence colours across skins: a prototype on Signal
+
+The question: does a member's colour stay the same in every skin? The session stores one `#rrggbb` per member, shared with everyone (`docs/project-format.md`), and two people may use different skins. A single fixed colour fights at least one skin. Separate palettes per skin, as Console's Phosphor and Signal's first Daylight had, make one person different colours to different people.
+
+Prototyped on `signal.html` (section 6, "One colour, three rooms", 2026-12-21): each skin derives what it draws from the stored colour. It keeps the colour's OKLCH hue, takes lightness and chroma from the skin's tokens, reduces chroma at constant lightness and hue until sRGB can show it, and moves lightness until the colour meets the skin's contrast floor on lanes and clips. The text colour on a tag is whichever of two tokens reads better. The project file does not change. An independent audit checked the page's colour maths against culori 4.0.1 on the page's colours and 200 random ones, and found no difference beyond rounding.
+
+What it showed:
+
+- Theo's stored pink is pink on Ink and Velvet and magenta on Daylight. He reads as the same person in all three.
+- Holding contrast in three skins turns Signal's people from full neon into bright pastels on Ink.
+- Five default colours fit all three skins with every pair distinct, colour-blind simulation included. Warm hues land on danger or the selection colour, so there is no sixth.
+- People's colours overlap track colours in every skin. Shape (ring, tag, outline, halo) carries the difference.
+- A grey has no hue and is drawn at a fixed violet, which a deutan cannot tell from the blue default.
+- Colours with a similar hue but different lightness, such as navy and sky, collapse. A picker would need stored hues at least 40° apart plus a ΔE check in each skin.
+
+This is a candidate rule, not a decision. If it is kept, it needs an ADR with the chosen direction.

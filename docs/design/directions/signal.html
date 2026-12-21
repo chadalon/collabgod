@@ -51,12 +51,6 @@
   --hue-terracotta: #b26c57;
   --hue-cobalt: #4d7ebe;
 
-  /* ---- Primitives: neon (people, full chroma, every one >= 8:1 on lanes) ---- */
-  --neon-cyan: #2ee6ff;
-  --neon-pink: #ff72dc;
-  --neon-mint: #33f691;
-  --neon-orange: #ff8a3d;
-
   /* ---- Semantic: surfaces ---- */
   --color-bg: var(--ink-0);
   --color-surface-0: var(--ink-1);        /* timeline lanes */
@@ -112,18 +106,35 @@
   --color-track-7: var(--hue-terracotta);
   --color-track-8: var(--hue-cobalt);
 
-  /* ---- Semantic: presence 1-4. Defaults the app may hand out; a member's colour is
-          passed in per element as --presence, with --on-presence computed for it ---- */
-  --color-presence-1: var(--neon-cyan);
-  --color-presence-2: var(--neon-pink);
-  --color-presence-3: var(--neon-mint);
-  --color-presence-4: var(--neon-orange);
-  /* Text on a member's colour: the app picks whichever of these two reads better on it and passes it in
-     per member as --on-presence. They do not flip with the room: they depend on the member's colour. */
+  /* ---- Presence: the rule, not a palette. The session stores ONE #rrggbb per member, shared by
+          everyone; it is their identity in every skin. Each skin derives what it draws from it
+          (derivePresence in the script): keep the stored OKLCH hue, put it at its most vivid lightness
+          (the sRGB gamut cusp) clamped into [--presence-l-min, --presence-l-max], ask for --presence-c,
+          and let the sRGB edge lower chroma at constant L and h (a binary search, never clipping).
+          Then move L by --presence-l-step in --presence-l-dir until the colour reaches
+          --presence-contrast on both lanes and every clip body, and one of the two on-colours reaches
+          --on-presence-contrast on it. The app sets the result per element as --presence and
+          --on-presence, and per instance in the shader as an ordinary RGB attribute. ---- */
+  --presence-l-min: 0.74;                 /* OKLCH lightness band */
+  --presence-l-max: 0.85;
+  --presence-c: 0.22;                     /* chroma asked for; blue and cyan get less, sRGB has no more at this L */
+  --presence-contrast: 6;                 /* floor on lanes and clip bodies; dark rooms keep people the brightest marks */
+  --presence-l-dir: 1;                    /* the way L moves to meet a floor: +1 lighter (dark room), -1 darker (light room) */
+  --presence-l-step: 0.01;
+  --presence-c-neutral: 0.02;             /* a stored colour at or under this OKLCH chroma has no hue (greys, black, white)... */
+  --presence-h-neutral: 298;              /* ...and is drawn at this hue. Never set by a skin: identity must not change with the room */
+  --presence-c-hued: 0.03;
+  --presence-text-line: none;             /* a light room sets this and --presence-text, see Daylight */                /* at or over this chroma it keeps its own hue; in between the hue turns from neutral to its own */
+  --presence-h-gap: 40;                   /* defaults and the picker: OKLCH hue degrees between any two members */
+  --on-presence-contrast: 4.5;            /* tag text on the derived colour */
+  /* Text on a member's colour: the rule picks whichever of these two reads better on the derived colour. */
   --color-on-presence-dark: var(--ink-1);
   --color-on-presence-light: var(--fog-1);
   --color-on-presence: var(--color-on-presence-dark); /* fallback only, before the app has computed one */
-  --check-presence-lanes: 8;              /* documentation floor: presence against lanes, checked below; not drawn */
+  /* Documentation floors (CIEDE2000, after Machado 2009 simulation in linear RGB) for members against each other and
+     against selection, playhead, danger and tracks. Checked in "One colour, three rooms"; not drawn. */
+  --check-presence-de: 12;
+  --check-presence-de-cvd: 6;
 
   /* ---- Alphas: HTML layer opacities and timeline shader uniforms ---- */
   --alpha-clip-body: 0.18;
@@ -325,7 +336,8 @@
 
 /* Velvet: an aubergine listening room. Every surface, line and text grey is tinted plum
    (OKLCH hue 325, chroma 0.04-0.08: lanes sit about CIEDE2000 12 from Ink's), with rounder
-   corners and wider, deeper halos. The people's colours and the track hues are Ink's values;
+   corners and wider, deeper halos. The track hues are Ink's values; people are derived from the
+   same stored colours with a lower lightness cap and chroma, so they glow softer in a softer room;
    the clip strip is a little denser (--alpha-clip-strip 0.5), because a tinted ground pulls
    the track colours toward each other and the colour-vision floors need the extra hue. */
 :root[data-skin='velvet'] {
@@ -358,13 +370,16 @@
   --radius-md: 8px;
   --radius-lg: 14px;
   --radius-clip: 6px;
+  --presence-l-max: 0.82;
+  --presence-c: 0.18;
 }
 
 /* Daylight: a light room. Light cannot glow on paper, so every halo and the level glow
    are off, and presence is carried by thicker rings, a flat tinted band, solid tags with
-   an ink casing and darker, deeper member colours. Track hues, member colours, selection
-   and danger were searched together for paper, scored as the notes' table scores them: every
-   colour-vision floor in the notes' table, danger included, is met. */
+   an ink casing and darker member colours. Track hues, selection and danger were searched
+   together for paper. Member colours are derived from the same stored colours as in Ink, in a
+   lower lightness band and a 3:1 floor (graphics on paper), darkening when they miss it; avatar
+   letters use text, since a 3:1 colour is not a 4.5:1 letter. */
 :root[data-skin='daylight'] {
   --ink-0: #e3e6eb;
   --ink-1: #f8f9fb;
@@ -391,10 +406,6 @@
   --hue-teal: #217e7c;
   --hue-terracotta: #6b332e;
   --hue-cobalt: #1b09e7;
-  --neon-cyan: #006c91;
-  --neon-pink: #b51b92;
-  --neon-mint: #007252;
-  --neon-orange: #a54b01;
   --color-loop: #4d5566;
   --color-scheme: light;
   --color-shade: #14171d;
@@ -402,7 +413,12 @@
   --color-avatar-bg: var(--color-surface-0);
   --color-on-presence-dark: #0b0d12;
   --color-on-presence-light: #ffffff;
-  --check-presence-lanes: 4.5;
+  --presence-l-min: 0.40;
+  --presence-l-max: 0.52;
+  --presence-contrast: 3;
+  --presence-l-dir: -1;
+  --presence-text: var(--color-text);     /* a member's colour used as text: 3:1 colours are not 4.5:1 text */
+  --presence-text-line: underline;        /* so such text still carries their colour, as a mark under it */
   --alpha-clip-body: 0.12;
   --alpha-clip-strip: 0.3;
   --color-on-selection: #14171d;
@@ -503,8 +519,12 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 }
 .masthead h1 .mark { width: 52px; height: 52px; color: var(--color-text); }
 .masthead .premise { font-size: var(--text-xl); line-height: 1.35; font-weight: var(--weight-medium); max-width: 640px; margin: var(--space-5) 0 0; }
-.masthead .premise em { font-style: normal; color: var(--color-presence-1); }
-.masthead .premise b { font-weight: var(--weight-medium); color: var(--color-presence-2); }
+.masthead .premise em, .masthead .premise b {
+  font-style: normal; font-weight: var(--weight-medium); color: var(--presence-text, var(--presence));
+  /* A member's colour as text: in a light room it is text colour underlined in theirs (3:1 is not 4.5:1 text) */
+  text-decoration-line: var(--presence-text-line, none); text-decoration-color: var(--presence);
+  text-decoration-thickness: var(--size-presence-edge); text-underline-offset: 0.2em;
+}
 .principles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); counter-reset: p; }
 .principles li {
   counter-increment: p;
@@ -644,14 +664,15 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-xs); }
 .transport[data-state='offline'] .members .avatar:not(.is-you)::before { opacity: 1; background: transparent; inset: var(--size-clip-inset); border: var(--size-line) dashed var(--color-line-strong); }
 .transport[data-state='offline'] .members .avatar:not(.is-you) .pip { display: none; }
 
-/* Avatars: the member's colour comes in as --presence (and --on-presence, computed for it) */
+/* Avatars: the member's derived colour comes in as --presence (and --on-presence). The letter is in
+   their colour unless the skin sets --presence-text (a light room, where 3:1 colours are not 4.5:1 text). */
 .members { display: flex; align-items: center; gap: var(--space-1); }
 .avatar {
   position: relative; isolation: isolate;
   width: var(--size-avatar); height: var(--size-avatar); border-radius: var(--radius-pill);
   display: inline-flex; align-items: center; justify-content: center;
   font: var(--weight-heavy) var(--text-xs)/1 var(--font-ui);
-  color: var(--presence);
+  color: var(--presence-text, var(--presence));
   background: var(--color-avatar-bg);
   box-shadow: inset 0 0 0 var(--size-presence-edge) var(--presence);
   flex: none;
@@ -954,6 +975,40 @@ ul.risks b { color: var(--color-text); }
 .ph-frame .label b { color: var(--color-text); font-weight: var(--weight-bold); }
 .ph-frame.is-current canvas { box-shadow: 0 0 0 var(--size-focus-gap) var(--color-focus-gap), 0 0 0 calc(var(--size-focus-gap) + var(--size-ring)) var(--color-text-2); }
 .pick { display: inline-block; margin-left: var(--space-1); padding: 0 var(--space-1); border-radius: var(--radius-xs); border: var(--size-line) solid var(--color-line-strong); font: var(--weight-bold) var(--text-2xs)/1.4 var(--font-ui); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-text); }
+/* One colour, three rooms */
+#presence h3 small { font-weight: var(--weight-regular); color: var(--color-text-3); font-size: var(--text-xs); margin-left: var(--space-2); }
+.pc-check .ratio, .pc-num .ratio, #pc-collide .ratio { white-space: nowrap; }
+.pc-steps { margin: 0 0 var(--space-3); padding-left: var(--space-5); color: var(--color-text-2); font-size: var(--text-sm); }
+.pc-steps li { margin-bottom: var(--space-1); }
+.pc-steps b { color: var(--color-text); }
+.pc-grid { display: grid; gap: var(--space-2); }
+.pc-row { display: grid; grid-template-columns: 196px repeat(3, 1fr); gap: var(--space-4); align-items: start; padding: var(--space-3) 0; border-top: var(--size-line) solid var(--color-line-faint); }
+.pc-head { font: var(--weight-bold) var(--text-2xs)/1.4 var(--font-ui); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-text-3); border-top: 0; padding-bottom: 0; }
+.pc-sep { font: var(--weight-bold) var(--text-2xs)/1 var(--font-ui); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--color-text-3); padding-top: var(--space-4); }
+.pc-stored { display: flex; gap: var(--space-3); align-items: flex-start; font-size: var(--text-xs); color: var(--color-text-2); }
+.pc-stored b { color: var(--color-text); font-weight: var(--weight-bold); }
+.pc-chip { display: inline-block; width: var(--size-control); height: var(--size-control); border-radius: var(--radius-sm); box-shadow: inset 0 0 0 var(--size-line) var(--color-line-strong); flex: none; vertical-align: middle; }
+.pc-cell canvas { display: block; border: var(--size-line) solid var(--color-line); border-radius: var(--radius-sm); }
+.pc-num { margin-top: var(--space-2); font-size: var(--text-xs); line-height: 1.7; color: var(--color-text-2); }
+.pc-num b { color: var(--color-text); font-weight: var(--weight-medium); }
+.pc-try { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-2); }
+.pc-field { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--color-text-2); }
+.pc-field input { width: calc(2 * var(--size-control)); height: var(--size-control); padding: 0; border: var(--size-line) solid var(--color-line-strong); border-radius: var(--radius-sm); background: var(--color-surface-0); cursor: pointer; }
+.pc-hexin { width: 10ch; height: var(--size-control); padding: 0 var(--space-2); color: var(--color-text); background: var(--color-surface-0); border: var(--size-line) solid var(--color-line-strong); border-radius: var(--radius-sm); }
+.pc-hexin[aria-invalid] { border-color: var(--color-danger); }
+.pc-dot { display: inline-block; width: var(--size-icon-sm); height: var(--size-icon-sm); border-radius: 50%; box-shadow: inset 0 0 0 var(--size-line) var(--color-line-strong); margin-right: var(--space-1); vertical-align: -2px; }
+.pc-sw { display: inline-flex; align-items: center; gap: var(--space-1); margin-right: var(--space-2); }
+.pc-sw .pc-chip { width: var(--size-control-sm); height: var(--size-control-sm); }
+.pc-checks { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
+.pc-check { min-width: 0; }
+.pc-check h4 { margin: 0 0 var(--space-2); font-size: var(--text-md); }
+.pc-check h4 span { font: var(--weight-regular) var(--text-xs)/1 var(--font-mono); margin-left: var(--space-1); }
+.pc-check table { margin-bottom: var(--space-3); }
+.pc-check table.spec td, .pc-check table.spec th { padding-right: var(--space-2); }
+.pc-check td:first-child { white-space: normal !important; }
+.pc-under, .pc-verdict { color: var(--color-text-2); }
+.pc-under b, .pc-verdict b { color: var(--color-text); }
+.pc-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); }
 </style>
 </head>
 <body>
@@ -982,7 +1037,7 @@ ul.risks b { color: var(--color-text); }
 <header class="doc-head">
 <nav class="doc-nav" aria-label="Sections">
   <b style="color:var(--color-text)">Signal</b>
-  <a href="#hero">App</a><a href="#tokens">Tokens</a><a href="#components">Components</a><a href="#playhead">Playhead</a><a href="#motion">Motion</a><a href="#notes">Notes</a>
+  <a href="#hero">App</a><a href="#tokens">Tokens</a><a href="#components">Components</a><a href="#playhead">Playhead</a><a href="#motion">Motion</a><a href="#presence">Presence</a><a href="#notes">Notes</a>
   <span class="grow"></span>
   <div class="seg" role="group" aria-labelledby="skin-label" aria-describedby="skin-caption">
     <span class="seg-label" id="skin-label">Skin</span>
@@ -1002,10 +1057,10 @@ ul.risks b { color: var(--color-text); }
   <div>
     <div class="eyebrow">CollabGod design direction · #33 · option</div>
     <h1><svg class="mark" aria-hidden="true"><use href="#i-logo"/></svg>Signal</h1>
-    <p class="premise">An ink-black room where the only vivid colours are <em>the people</em> in it and <b>the sound</b> they make: quiet chrome, luminous presence, and light that moves only when something real happens.</p>
+    <p class="premise">An ink-black room where the only vivid colours are <em data-presence-of="ana">the people</em> in it and <b data-presence-of="theo">the sound</b> they make: quiet chrome, luminous presence, and light that moves only when something real happens.</p>
   </div>
   <ol class="principles">
-    <li><span><b>People are the only saturated light on screen.</b> Presence colours are full-chroma neon and carry a soft halo even at rest. Chrome stays greyscale, and nothing on it is brighter than a light grey.</span></li>
+    <li><span><b>People are the only saturated light on screen.</b> Presence colours are each member's own hue, as vivid as sRGB allows in a band of lightness above the content's, and carry a soft halo even at rest. Chrome stays greyscale, and nothing on it is brighter than a light grey.</span></li>
     <li><span><b>Colour is information.</b> Tracks get mid-chroma content hues, chrome is greyscale, and the one chrome hue is signal yellow for <i>your</i> selection. Keyboard focus is a light ring with an ink gap: a shape, not a hue.</span></li>
     <li><span><b>Light means a person or an event.</b> Besides the people's halos, a glow appears only for audio, a join, an upload or a drag, then fades.</span></li>
     <li><span><b>Every pixel on the timeline is a shader term.</b> Flat fills, rounded-rect and circle SDFs, linear gradients and one exponential glow. No images, no blur.</span></li>
@@ -1036,13 +1091,13 @@ ul.risks b { color: var(--color-text); }
         <button class="btn btn--icon btn--xs dock-toggle" id="dock-toggle" aria-expanded="true" aria-controls="hero-room" aria-label="Collapse the room" title="Collapse the room (opens again on a join, an upload or a missing sample)"><svg class="icon" aria-hidden="true"><use href="#i-chevron"/></svg></button>
         <div>
           <h4>In the room <span class="count">2 of 3 members</span></h4>
-          <div class="who-row"><span class="avatar is-you" style="--presence:var(--color-presence-1)">A</span><div><b>Ana</b> <span class="what">· you · Rhodes chords selected</span></div></div>
-          <div class="who-row"><span class="avatar" style="--presence:var(--color-presence-2)">T<span class="pip"></span></span><div><b>Theo</b> <span class="what">· moving Vox chop 02 · listening at bar 12</span></div></div>
-          <div class="who-row"><span class="avatar is-away" style="--presence:var(--color-presence-4)">K</span><div><b style="color:var(--color-text-2)">Kai</b> <span class="what">· member, not here · seen 2 d ago</span></div></div>
+          <div class="who-row"><span class="avatar is-you" data-presence-of="ana">A</span><div><b>Ana</b> <span class="what">· you · Rhodes chords selected</span></div></div>
+          <div class="who-row"><span class="avatar" data-presence-of="theo">T<span class="pip"></span></span><div><b>Theo</b> <span class="what">· moving Vox chop 02 · listening at bar 12</span></div></div>
+          <div class="who-row"><span class="avatar is-away" data-presence-of="kai">K</span><div><b style="color:var(--color-text-2)">Kai</b> <span class="what">· member, not here · seen 2 d ago</span></div></div>
         </div>
         <div>
           <h4>Samples <span class="count">1 arriving · 1 missing</span></h4>
-          <div class="xfer" style="--presence:var(--color-presence-2);--p:0.62">
+          <div class="xfer" data-presence-of="theo" style="--p:0.62">
             <span class="from"><span class="dot"></span><span class="name">Impact.wav</span><span class="sub">from Theo</span></span>
             <span class="num">62% · 3.1 MB/s · 4 s</span>
             <span class="bar"><i></i></span>
@@ -1055,14 +1110,14 @@ ul.risks b { color: var(--color-text); }
         <div>
           <h4>Activity</h4>
           <ul class="feed">
-            <li style="--presence:var(--color-presence-2)"><time>12:41</time><span class="d"></span><span><b>Theo</b> is moving Vox chop 02</span></li>
-            <li style="--presence:var(--color-presence-1)"><time>12:40</time><span class="d"></span><span><b>Ana</b> shortened the fade out on Rhodes chords</span></li>
-            <li style="--presence:var(--color-presence-2)"><time>12:38</time><span class="d"></span><span><b>Theo</b> imported Impact.wav</span></li>
-            <li style="--presence:var(--color-presence-2)"><time>12:36</time><span class="d"></span><span><b>Theo</b> joined</span></li>
+            <li data-presence-of="theo"><time>12:41</time><span class="d"></span><span><b>Theo</b> is moving Vox chop 02</span></li>
+            <li data-presence-of="ana"><time>12:40</time><span class="d"></span><span><b>Ana</b> shortened the fade out on Rhodes chords</span></li>
+            <li data-presence-of="theo"><time>12:38</time><span class="d"></span><span><b>Theo</b> imported Impact.wav</span></li>
+            <li data-presence-of="theo"><time>12:36</time><span class="d"></span><span><b>Theo</b> joined</span></li>
           </ul>
         </div>
         <div class="room-summary" aria-live="polite">
-          <span class="members"><span class="avatar" style="--presence:var(--color-presence-1)">A</span><span class="avatar" style="--presence:var(--color-presence-2)">T</span></span>
+          <span class="members"><span class="avatar" data-presence-of="ana">A</span><span class="avatar" data-presence-of="theo">T</span></span>
           <span><b>Theo</b> is moving Vox chop 02</span>
           <span>Samples <span class="num">1</span> arriving · <span class="num">1</span> missing</span>
           <span class="num">12:41</span>
@@ -1158,8 +1213,8 @@ ul.risks b { color: var(--color-text); }
     <div class="card">
       <h3>Notice and toast</h3>
       <div style="display:grid; gap:var(--space-3)">
-        <div class="toast" style="--presence:var(--color-presence-3)"><span class="avatar avatar--sm">M</span><div><b>Mira joined</b><div class="sub">Member since today · 41 ms to the relay</div></div></div>
-        <div class="toast" style="--presence:var(--color-presence-2)"><svg class="icon"><use href="#i-down"/></svg><div><b>Impact.wav arrived from Theo</b><div class="sub">2.8 MB · now playable on this machine</div></div></div>
+        <div class="toast" data-presence-of="mira"><span class="avatar avatar--sm">M</span><div><b>Mira joined</b><div class="sub">Member since today · 41 ms to the relay</div></div></div>
+        <div class="toast" data-presence-of="theo"><svg class="icon"><use href="#i-down"/></svg><div><b>Impact.wav arrived from Theo</b><div class="sub">2.8 MB · now playable on this machine</div></div></div>
         <div class="toast toast--danger"><svg class="icon"><use href="#i-warn"/></svg><div><b>Couldn't move the clip</b><div class="sub">Theo deleted Vox chop 02 a moment before.</div></div><button class="btn btn--ghost btn--xs">Dismiss</button></div>
         <div class="toast toast--danger"><svg class="icon"><use href="#i-warn"/></svg><div><b>Lost the relay. Reconnecting…</b><div class="sub">Your edits are kept and sent when it is back. Others see you as away.</div></div><button class="btn btn--ghost btn--xs">Retry now</button></div>
       </div>
@@ -1193,12 +1248,12 @@ ul.risks b { color: var(--color-text); }
       <div class="demo-stage" id="join-stage">
         <div class="demo-top">
           <div class="members" id="join-members">
-            <span class="avatar" style="--presence:var(--color-presence-1)">A</span>
-            <span class="avatar" style="--presence:var(--color-presence-2)">T</span>
+            <span class="avatar" data-presence-of="ana">A</span>
+            <span class="avatar" data-presence-of="theo">T</span>
           </div>
         </div>
         <canvas id="join-canvas"></canvas>
-        <div class="demo-toast-slot" id="join-toast"><div class="toast" data-member="mira" data-name="Mira" style="--presence:var(--color-presence-3)"><span class="avatar avatar--sm">M</span><div><b>Mira joined</b></div></div></div>
+        <div class="demo-toast-slot" id="join-toast"><div class="toast" data-presence-of="mira"><span class="avatar avatar--sm">M</span><div><b>Mira joined</b></div></div></div>
       </div>
       <div class="demo-body">
         <h3>A member joins</h3>
@@ -1211,8 +1266,8 @@ ul.risks b { color: var(--color-text); }
       <div class="demo-stage" id="xfer-stage">
         <div class="demo-top">
           <div class="members">
-            <span class="avatar" style="--presence:var(--color-presence-1)">A</span>
-            <span class="avatar sending" id="xfer-avatar" style="--presence:var(--color-presence-2)">T<span class="pip"></span></span>
+            <span class="avatar" data-presence-of="ana">A</span>
+            <span class="avatar sending" id="xfer-avatar" data-presence-of="theo">T<span class="pip"></span></span>
           </div>
           <span class="tp-grow"></span>
           <span class="mono muted" id="xfer-label">Impact.wav · 0%</span>
@@ -1241,10 +1296,69 @@ ul.risks b { color: var(--color-text); }
   </div>
 </section>
 
-<!-- 6. Notes -->
+<!-- 6. Presence across skins -->
+<section id="presence" class="section">
+  <div class="eyebrow">6 · Presence across skins</div>
+  <h2>One colour, three rooms</h2>
+  <p class="lede">The session stores one colour per member, a lowercase <code>#rrggbb</code> that everyone shares, and two people may be in different skins. So the stored colour is the person, and no skin swaps it for a palette entry: each skin derives what it draws from it with one rule and its own tokens. Theo is the pink one in Ink, in Velvet and on paper. Everything below is computed live in this page from each skin's tokens, whichever skin the page is showing.</p>
+
+  <div class="grid" style="grid-template-columns: 1fr 1fr; gap: var(--space-4)">
+    <div class="card">
+      <h3>The rule <small>derivePresence(stored, skin) in this page's script; pure, with no cache, so the app, a test and a browser get the same answer whatever they asked before</small></h3>
+      <ol class="pc-steps">
+        <li>Convert the stored hex to OKLCH (Ottosson's OKLab, sRGB transfer functions). Keep its <b>hue</b>; that is the identity.</li>
+        <li>If its chroma is at most <code>--presence-c-neutral</code> it has no hue (a grey, black, white): use <code>--presence-h-neutral</code> instead. Up to <code>--presence-c-hued</code> the hue turns from that one to its own as chroma rises, so stored colours a hair apart are never two people. The neutral hue sits in the widest gap between the defaults, but to a deutan it is close to the blue default in every skin (and to a protan in Ink and Velvet): see the grey row in the checks.</li>
+        <li><b>Lightness</b>: where that hue is most vivid in sRGB (the gamut cusp, found on the RGB cube's rim; across a 0.15° fold just before pure blue, where the true cusp jumps, it blends), clamped into the skin's band <code>--presence-l-min</code> to <code>-l-max</code>.</li>
+        <li><b>Chroma</b>: ask for <code>--presence-c</code>; if sRGB cannot show it at that L and h, binary-search the largest chroma it can. L and h never move for the gamut, and no channel is clipped.</li>
+        <li><b>Floors</b>: while the colour is under <code>--presence-contrast</code> on either lane or any track's clip body, or neither on-colour reaches <code>--on-presence-contrast</code> on it, move L by <code>--presence-l-step</code> in <code>--presence-l-dir</code> and repeat 4. Name strips and waveform cores are not held to this floor: a mark crossing them is carried by its halo or band and ink keyline (the checks show how low it gets).</li>
+        <li><b>Tag text</b>: <code>--color-on-presence-dark</code> or <code>-light</code>, whichever has more contrast on the result.</li>
+      </ol>
+      <p class="muted small">The result goes to HTML as <code>--presence</code> and <code>--on-presence</code> on each element that names the member, and to the timeline shader as an ordinary per-instance RGB attribute, computed once per member when the skin or their colour changes. The shader never sees the stored colour or the rule.</p>
+      <p class="small pc-under" id="pc-pure"></p>
+    </div>
+    <div class="card">
+      <h3>The rule's tokens <small>read from each skin's block; the hue, gap and check floors are never set by a skin</small></h3>
+      <div id="pc-tokens"></div>
+    </div>
+  </div>
+
+  <div class="card tok-group" style="margin-top:var(--space-4)">
+    <h3>Stored colour, and what each skin draws <small>a clip they are moving (ring, ink keyline, halo or band, tag in the strip), a 2 px line in their colour across lane and clip, their tag on a bare lane. The clip is the track whose body is worst for that colour. Ratios: the darker-contrast lane, that clip body, tag text.</small></h3>
+    <div class="pc-grid" id="pc-grid"></div>
+    <p class="muted small" style="margin:var(--space-4) 0 0">Every edge case gets a colour that meets the floors, but some of them are not a good choice, and the picker below says why: the beige and the pure yellow keep their yellow hue and land on your selection colour; the brown becomes an orange 13° from the orange default; the grey and the near-black become the same violet (so would white). Daylight cannot make a vivid yellow at its lightness, so its yellows are olive.</p>
+  </div>
+
+  <div class="card tok-group">
+    <h3>Try a stored colour <small>type or pick any colour for Sam, a fifth person joining Ana, Theo, Mira and Kai; the picker checks it against them in all three skins</small></h3>
+    <div class="pc-try">
+      <label class="pc-field">Stored colour <input type="color" id="pc-pick" value="#7dd3fc" aria-label="Pick a stored colour" /></label>
+      <input class="pc-hexin mono" type="text" id="pc-hex" value="#7dd3fc" maxlength="7" spellcheck="false" aria-label="Stored colour as hex" />
+      <span class="muted small">Try</span>
+      <button class="btn btn--xs" type="button" data-try="#7dd3fc">sky</button>
+      <button class="btn btn--xs" type="button" data-try="#808080">grey</button>
+      <button class="btn btn--xs" type="button" data-try="#ffff00">yellow</button>
+      <button class="btn btn--xs" type="button" data-try="#b388ff">violet</button>
+      <button class="btn btn--xs" type="button" data-try="#e11d48">red</button>
+    </div>
+    <div class="pc-grid" id="pc-try-row"></div>
+    <div id="pc-try-verdict"></div>
+  </div>
+
+  <div class="card tok-group">
+    <h3>Checks, per skin <small>the five defaults as each skin derives them. Contrast is WCAG 2.x; separation is CIEDE2000 after Machado 2009 simulation at severity 1.0, applied to linear RGB (a library that applies the same matrices to gamma-encoded sRGB gives different numbers). Hover a ΔE for its pair.</small></h3>
+    <div class="pc-checks" id="pc-checks"></div>
+  </div>
+
+  <div class="card tok-group">
+    <h3>Near-collision: navy and sky <small>similar hue, different lightness</small></h3>
+    <div id="pc-collide"></div>
+  </div>
+</section>
+
+<!-- 7. Notes -->
 <section id="notes" class="section">
-  <div class="eyebrow">6 · Notes</div>
-  <h2>Fonts, colour vision, shader plan and open questions</h2>
+  <div class="eyebrow">7 · Notes</div>
+  <h2>Fonts, colour vision, presence, shader plan and open questions</h2>
   <div class="notes-grid">
     <div class="card">
       <h3>Fonts</h3>
@@ -1257,7 +1371,7 @@ ul.risks b { color: var(--color-text); }
       <p class="muted small">Both are loaded from Google Fonts in this mockup. The app would ship the two WOFF2 files with their OFL text in <code>THIRD_PARTY.md</code>. Canvas labels (ADR-0021 decision 4) are rasterised after <code>document.fonts.ready</code>. Nothing is smaller than 11 px. <code>-webkit-font-smoothing</code> does nothing on Windows, where weight 500 renders lighter than in these screenshots, so the 11 px caps and mono labels use 600-700 and need a look in WebView2 at 100% and 125% scale.</p>
 
       <h3 style="margin-top:var(--space-5)">Track colours under colour-vision deficiency</h3>
-      <p class="muted small" style="margin-top:0">The eight track hues were found by a search over OKLCH that scores the colours <i>as drawn</i>, not the raw tokens: the name strip composite, the lifted waveform core and the full-colour edge. It uses CIEDE2000 after Machado 2009 simulation at severity 1.0, with floors of 10 in normal vision and 6 under protan and deutan between tracks, and 12 / 6 against presence, selection and playhead. Hues now cover the wheel: sky, ochre, orchid, leaf, raspberry, teal, terracotta, cobalt, ordered so neighbours differ most. The table below is computed live from the loaded tokens (hover a cell for the pair), and the line under it lists every pair below its floor in the skin shown, not only the closest one. Danger joins the people's group, so a member's colour can never pass for the relay-lost red. The earlier claim of "ΔE 13.9" was CIE76 on raw hex values and is withdrawn.</p>
+      <p class="muted small" style="margin-top:0">The eight track hues were found by a search over OKLCH that scores the colours <i>as drawn</i>, not the raw tokens: the name strip composite, the lifted waveform core and the full-colour edge. It uses CIEDE2000 after Machado 2009 simulation at severity 1.0, applied to linear RGB, with floors of 10 in normal vision and 6 under protan and deutan between tracks, and 12 / 6 against presence, selection and playhead. Hues now cover the wheel: sky, ochre, orchid, leaf, raspberry, teal, terracotta, cobalt, ordered so neighbours differ most. The table below is computed live from the loaded tokens (hover a cell for the pair), and the line under it lists every pair below its floor in the skin shown, not only the closest one. Danger joins the people's group, so a member's colour can never pass for the relay-lost red. The earlier claim of "ΔE 13.9" was CIE76 on raw hex values and is withdrawn. The presence rows now use the five defaults as this skin derives them, not a hand-picked palette, and the row against tracks fails in every skin: see People against tracks below.</p>
       <table class="spec cvd" id="cvd-table"></table>
       <p class="muted small" id="cvd-under" aria-live="polite"></p>
       <p class="muted small">Tritan floors are not enforced (tritanopia is rare); its worst pairs are shown for information. Presence marks never rest on hue alone: every one has an ink keyline, a name tag or initial, and a steady halo (a flat tinted band in Daylight).</p>
@@ -1273,7 +1387,7 @@ ul.risks b { color: var(--color-text); }
         <tr><td>Waveform</td><td>Filled between low and high peaks from the RG8 texture; a vertical gradient from the track colour at the edge to the core, lifted toward <code>--color-wave-lift</code> by <code>alpha-wave-lift</code>.</td></tr>
         <tr><td>Fades</td><td>Per pixel: fade gain at x scales the waveform; above the curve is shaded; the curve is a 1 px distance band, 2 px with a hit band and a bend point (circle SDF) on hover.</td></tr>
         <tr><td>Selection, focus</td><td>Selection: 1.5 px yellow SDF band flush outside, trim bands, square and circle handles with an ink keyline. Focus: a second band 2 px further out in <code>--color-focus</code> with an ink gap. Different shape, different colour.</td></tr>
-        <tr><td>Presence</td><td>Per-instance colour and text colour, as the app passes them in. Ink keyline band (<code>--color-keyline</code>), a <code>--size-presence-ring</code> band in their colour, then <code>--alpha-halo · exp(-d / r)</code> outside the SDF: r = <code>--size-halo</code> at rest, <code>--size-glow</code> while dragging. Where glows cannot read, a flat band <code>--size-presence-band</code> wide at <code>--alpha-presence-band</code>: the same distance term, a step instead of an exp. The name tag is a pill from the label texture, drawn inside the clip's strip.</td></tr>
+        <tr><td>Presence</td><td>Per-instance colour and text colour as two ordinary RGB attributes: the member's colour <i>derived for this skin</i> on the CPU (<code>derivePresence</code>, once per member when the skin or their stored colour changes). The shader never sees the stored colour or the rule. Ink keyline band (<code>--color-keyline</code>), a <code>--size-presence-ring</code> band in their colour, then <code>--alpha-halo · exp(-d / r)</code> outside the SDF: r = <code>--size-halo</code> at rest, <code>--size-glow</code> while dragging. Where glows cannot read, a flat band <code>--size-presence-band</code> wide at <code>--alpha-presence-band</code>: the same distance term, a step instead of an exp. The name tag is a pill from the label texture, drawn inside the clip's strip.</td></tr>
         <tr><td>Playheads</td><td>Own: 2 px line and, only while sound plays, an <code>exp(-|dx| / r)</code> glow in the lanes, r and strength scaled by <code>u_level</code>. Its top is one branch on <code>u_top</code>: A circle SDF plus two annulus-segment arcs (the original), B a rounded-rect SDF with top corners only, flush with the ruler's bottom (the default), C a wider rect over the loop band, D three half-plane tests. Others: 1 px in their colour with the steady halo (or band), and a flag (rounded rect + initial glyph) at the ruler's top.</td></tr>
         <tr><td>Pointer</td><td>One glyph in the label texture, tinted per instance, keyline baked in. No polygon in the shader.</td></tr>
         <tr><td>Numbers</td><td>Clip names and member names are label-texture entries (stable). Upload percent is whole numbers from an 11-glyph digit strip in the texture. A gain readout during a drag changes on every pointer move, so it is one HTML element over the canvas, not a texture entry.</td></tr>
@@ -1282,17 +1396,30 @@ ul.risks b { color: var(--color-text); }
       </table>
     </div>
     <div class="card" style="grid-column: 1 / -1">
+      <h3>Presence colour: one stored colour, a rule per skin</h3>
+      <table class="spec">
+        <tr><th>Question</th><th>Decision</th></tr>
+        <tr><td>The rule</td><td>The stored <code>#rrggbb</code> is the member. Each skin keeps its OKLCH hue and replaces lightness and chroma: L is the hue's gamut cusp (the lightness of its most chromatic sRGB colour, found on the RGB cube's rim and blended across the 0.15° fold just before pure blue where the true cusp jumps, with no cache, so the answer never depends on what was asked before; the page checks this on load) clamped into the skin's band, chroma is the skin's target lowered to the sRGB edge at constant L and h (binary search, no clipping), then L steps until the colour meets the skin's floor on both lanes and on every track's clip body, and one of the two tag-text colours reaches 4.5:1 on it. Tag text is whichever of <code>--color-on-presence-dark</code> and <code>-light</code> has more contrast. The functions are <code>hexToOklch</code>, <code>oklchToHex</code> (with the gamut mapping) and <code>derivePresence</code> in this page's script; they use no CSS colour functions, so Safari 15.4 runs them.</td></tr>
+        <tr><td>Tokens</td><td>Per skin: <code>--presence-l-min</code>, <code>--presence-l-max</code>, <code>--presence-c</code>, <code>--presence-contrast</code>, <code>--presence-l-dir</code>, and <code>--presence-text</code> with <code>--presence-text-line</code> where a 3:1 colour cannot be 4.5:1 text (Daylight: avatar letters and the masthead's words are text colour, the masthead's underlined in the member's colour). Ink 0.74-0.85, chroma 0.22, 6:1, lighter; Velvet 0.74-0.82, 0.18, 6:1, lighter; Daylight 0.40-0.52, 0.22, 3:1, darker. Shared, never set by a skin: <code>--presence-l-step</code> 0.01, <code>--presence-c-neutral</code> 0.02, <code>--presence-c-hued</code> 0.03, <code>--presence-h-neutral</code> 298°, <code>--presence-h-gap</code> 40°, <code>--on-presence-contrast</code> 4.5, and the check floors <code>--check-presence-de</code> 12 and <code>--check-presence-de-cvd</code> 6. The per-skin presence palettes and the neon primitives are gone.</td></tr>
+        <tr><td>No hue</td><td>A stored colour at or under OKLCH chroma 0.02 (greys, near-black, white) has no hue to keep, so it is drawn at the fixed hue 298°, a violet, with the skin's usual lightness and chroma. Keeping it grey was the alternative, and in Signal it is wrong: grey is chrome here. Your own playhead is a light grey line with a glow, muted clips are grey, the focus ring is light grey, so a grey member's playhead and ring would read as yours or as muted. 298° sits in the widest gap between the defaults, and it is the same in every skin so the member is the same colour everywhere. All greys meet at that one violet. <b>Its cost:</b> to a deutan that violet and the blue default are nearly one colour in every skin (ΔE2000 1.5 in Ink, 2.7 in Velvet, 4.1 in Daylight, floor 6; to a protan 3.5 and 2.7 in Ink and Velvet), so a grey and a blue in one room are told apart by name and tag only, and old files or other versions can put them together whatever the picker says. No hue is free of that in all three skins (88-118° fail the selection, 286-312° fail against blue), so this is a trade-off, not an oversight. Between chroma 0.02 and <code>--presence-c-hued</code> 0.03 the hue turns from 298° to the colour's own along the shorter arc as chroma rises, so warm and cool greys a hair apart (<code>#8e807a</code>, <code>#8f807a</code>) are not two different people. A ring of chroma cannot be mapped onto the hue circle without a seam somewhere; this rule's one seam is at 118°, the hue opposite 298°, among the yellow-greens the picker already refuses for the selection. The picker refuses stored colours inside that band (a grey or more colour, please), counts a grey as 298° for the gap rule, and suggests from the hue the rule keeps. Pale colours with a hue (beige, chroma 0.033) keep it and come out vivid.</td></tr>
+        <tr><td>Collisions</td><td>The rule removes lightness, so two stored colours that differed mostly in lightness meet: navy <code>#1e3a8a</code> and sky <code>#7dd3fc</code> are ΔE2000 55 apart stored and under 1 for a deutan in Ink. Two rules stop it in the picker and in the defaults: stored hues at least <code>--presence-h-gap</code> apart, then, in every skin, the derived colours at least ΔE2000 12 apart in normal vision and 6 under protan and deutan, and as far from that skin's selection, playhead and danger. The gap alone is not enough: some confusion lines span more than 50° (the blue default and the violet a grey becomes, 54° apart, are ΔE2000 1.5 for a deutan in Ink).</td></tr>
+        <tr><td>The shader</td><td>Receives the derived colour and its text colour as ordinary per-instance RGB attributes, the same as before. No uniform or program changes.</td></tr>
+        <tr><td>The session</td><td>No format change. Each member still has exactly one lowercase <code>#rrggbb</code>, changed only by <code>member.recolour</code>. A skin is local and personal, like the transport: it changes what this machine draws, never what is stored or sent. The picker's refusals are a rule of the app's interface; a colour that arrives from another version or an old file is still drawn by the rule, whatever it is.</td></tr>
+      </table>
+    </div>
+    <div class="card" style="grid-column: 1 / -1">
       <h3>Risks and open questions</h3>
       <ul class="risks">
         <li><b>Glow cost in WKWebView.</b> ADR-0021 found the Mac spends half of its 6-11 ms page work per pixel. Halos are now on at rest, but only around presence marks: a few clips, one line per other member, a pointer and a flag. Glows are evaluated only inside the quad plus <code>--size-glow</code> and only for clips that are lifted or under the playhead. #171 must measure the halo and playhead glow on the Intel Mac before it ships.</li>
-        <li><b>Neon on cheap panels.</b> Full-chroma cyan and pink can bloom on low-quality laptop screens. Presence colours are only lines, halos and 16 px tags, never large fills.</li>
-        <li><b>Presence colour choice.</b> The palette offers four defaults. If a member picks their own colour, the app must reject one under the skin's <code>--check-presence-lanes</code> floor on lanes (8:1 in Ink and Velvet, 4.5:1 in Daylight), or closer than ΔE2000 12 (normal) or 6 (protan, deutan) to selection, playhead, danger, another member present or any track's waveform core. Tag text picks ink or light per colour.</li>
+        <li><b>Vivid colour on cheap panels.</b> Cyan and pink at the sRGB edge can bloom on low-quality laptop screens. Presence colours are only lines, halos and 16 px tags, never large fills.</li>
+        <li><b>Presence colour choice.</b> Five defaults, one list for every skin, stored as Ink draws them and 40° or more apart in hue: cyan <code>#00e8f9</code>, pink <code>#ff8dbe</code>, mint <code>#00f39a</code>, orange <code>#ff9460</code>, blue <code>#60b9ff</code>. Five is the most that pass every member-to-member and chrome floor in all three skins: the search found no sixth hue: hues 4-36° fall on danger and 62-154° on the selection in at least one skin, 186-194° fall on Ink's playhead under protan, and the one 40° slot left, 286-312°, is one colour with the blue default to a deutan (the orange default sits in 38-60°, which passes). A sixth member gets whatever the picker accepts against who is in the room. A member's own colour goes through the picker in "One colour, three rooms": the hue gap first, then every skin's ΔE floors; on a refusal it offers the nearest hue that passes.</li>
+        <li><b>People against tracks.</b> No colour rule can keep every member ΔE2000 12 (6 under protan and deutan) from every track: eight track hues and any hue a person picks share one wheel, and in Daylight tracks and people are about equally dark. The checks show it failing in every skin: in Ink, blue against the sky track in normal vision and for a deutan, orange against the ochre track for a protan; in Velvet, blue against the sky track, and for a deutan pink against the teal track's core; in Daylight, cyan against the teal track and mint against the leaf track. Presence is told from content by its shape, not hue alone: an ink keyline, a ring outside the clip, a name tag, a halo or band. If Chad wants the colour to carry it too, the next step is to derive the track colours away from the people in the room, which this page does not try.</li>
         <li><b>Surfaces on laptop panels.</b> The ink ramp now steps 1.07-1.19 in contrast from lanes up (the outer background sits 1.03 below lanes), odd lanes are 1.05 against even, and the selected header now carries a filled number badge, but raised blacks on IPS panels in a bright room still need a look on the maintainers' own screens.</li>
         <li><b>Track colours are quieter than people's colours by design.</b> A "vivid tracks" skin could raise chroma, at the cost of presence standing out less.</li>
-        <li><b>Daylight is a different promise.</b> Signal's idea is light in a dark room, and on paper nothing glows. Daylight keeps who is where and what is moving: thicker rings (<code>--size-presence-ring</code> 2.5 px, <code>--size-presence-edge</code> 3 px), a flat tinted band where the halo was, solid tags with an ink casing, and the arrival front and bar. It loses the halo at rest, the drag glow, the arrival flash's glow, the playhead's level glow and the sense that people are the only light: member colours must reach 4.5:1 on paper, so they are deeper and less vivid than the neon, and the tracks, at 3:1, are about as dark as the people, so presence stands out by its shape (ring, band, tag) more than by its colour. Track hues, the four member defaults, the selection amber (<code>#ac7515</code>, a stronger amber than the first try so your selection still reads as the one chrome hue) and danger were searched together for paper, and every colour-vision floor in the table is met. The price is that Daylight's tracks are not Ink's tracks darkened: sky becomes a vivid blue, cobalt an ultramarine, orchid a violet, so a project looks different in each skin. Halos off also takes away the cheap way to tell a member's mark from a track edge of a similar hue; the ink casing and the name tag carry that now.</li>
+        <li><b>Daylight is a different promise.</b> Signal's idea is light in a dark room, and on paper nothing glows. Daylight keeps who is where and what is moving: thicker rings (<code>--size-presence-ring</code> 2.5 px, <code>--size-presence-edge</code> 3 px), a flat tinted band where the halo was, solid tags with an ink casing, and the arrival front and bar. It loses the halo at rest, the drag glow, the arrival flash's glow, the playhead's level glow and the sense that people are the only light: member colours are derived for paper in a lower band (OKLCH L 0.40 to 0.52) with a 3:1 floor on lanes and clip bodies, so they are deeper and less vivid than Ink's, avatar letters and the masthead's words use text colour instead (the masthead's underlined in the member's colour), and the tracks, at 3:1, are about as dark as the people, so presence stands out by its shape (ring, band, tag) more than by its colour. Track hues, the selection amber (<code>#ac7515</code>, a stronger amber than the first try so your selection still reads as the one chrome hue) and danger were searched together for paper, and every floor between them is met; members against tracks are not (see People against tracks). The price is that Daylight's tracks are not Ink's tracks darkened: sky becomes a vivid blue, cobalt an ultramarine, orchid a violet, so a project looks different in each skin. Halos off also takes away the cheap way to tell a member's mark from a track edge of a similar hue; the ink casing and the name tag carry that now.</li>
         <li><b>Playhead top.</b> B is my pick: other members' flags sit at the ruler's top, so your own head sitting at its bottom edge means the two are never confused, and a flat tab is the same rounded-rect SDF the clips use, so nothing new enters the shader. The level arcs are removed in B, C and D, kept only in A for comparison: they were decoration repeating what the glow and the waveform lift already say. The glow stays in the lanes and off the ruler, so chrome stays quiet. D is the safe conventional choice if B feels unfamiliar.</li>
-        <li><b>Skins prove the token set.</b> Ink, Velvet and Daylight are only values in <code>:root[data-skin]</code> blocks. Making them found values that were still written into the sketch: the clip, ruler, playhead, tag, pointer and flag geometry, the hover lift, the loop-off alphas, the join sweep width, then (in a second pass) the name tag radius, which ignored <code>--radius-tag</code>; demo clip heights that baked in Ink's 3 px inset; the level-of-detail widths at which a clip drops its strip, name, handles and percent; the transfer, flash, toast and peak-hold times; and a join sweep that borrowed two unrelated alphas. They are tokens now. It also found a real bug: the sketch kept <code>--color-line</code> and <code>--size-line</code> under one key, so grid bar lines and the ruler's bottom line were drawn in whichever colour came before them. Tokens added for skins: <code>--color-keyline</code>, <code>--color-avatar-bg</code>, <code>--color-on-presence-dark</code> / <code>-light</code>, <code>--color-scheme</code>, <code>--alpha-presence-band</code>, <code>--alpha-ripple</code>, <code>--size-presence-ring</code>, <code>--size-presence-edge</code>, <code>--size-presence-band</code>, <code>--size-lod-*</code>, <code>--motion-flash</code>, <code>--motion-toast</code>, <code>--motion-peak-hold</code>, <code>--motion-transfer-demo</code> and <code>--check-presence-lanes</code>. The HTML halos on header tags now take <code>--alpha-halo</code> too, through a pseudo-element, so a skin's halo strength reaches both layers.</li>
-        <li><b>Velvet is a room, not a product.</b> It changes surfaces, lines and text greys (all tinted plum, OKLCH hue 325), the signal colours, radii, halo size and one clip alpha. The people and track colours are Ink's values and every check passes. The tinted ground pulls track colours toward each other: with Ink's 0.42 strip alpha, three track pairs fell under the colour-vision floors, so Velvet's strip is 0.5. That is the kind of knock-on a person picking their own room colour would cause, and why a skin is checked, not just chosen. A room skin like this is what a person would choose; Daylight is closer to a second product.</li>
+        <li><b>Skins prove the token set.</b> Ink, Velvet and Daylight are only values in <code>:root[data-skin]</code> blocks. Making them found values that were still written into the sketch: the clip, ruler, playhead, tag, pointer and flag geometry, the hover lift, the loop-off alphas, the join sweep width, then (in a second pass) the name tag radius, which ignored <code>--radius-tag</code>; demo clip heights that baked in Ink's 3 px inset; the level-of-detail widths at which a clip drops its strip, name, handles and percent; the transfer, flash, toast and peak-hold times; and a join sweep that borrowed two unrelated alphas. They are tokens now. It also found a real bug: the sketch kept <code>--color-line</code> and <code>--size-line</code> under one key, so grid bar lines and the ruler's bottom line were drawn in whichever colour came before them. Tokens added for skins: <code>--color-keyline</code>, <code>--color-avatar-bg</code>, <code>--color-on-presence-dark</code> / <code>-light</code>, <code>--color-scheme</code>, <code>--alpha-presence-band</code>, <code>--alpha-ripple</code>, <code>--size-presence-ring</code>, <code>--size-presence-edge</code>, <code>--size-presence-band</code>, <code>--size-lod-*</code>, <code>--motion-flash</code>, <code>--motion-toast</code>, <code>--motion-peak-hold</code>, <code>--motion-transfer-demo</code> and <code>--check-presence-lanes</code> (since replaced by the presence rule's <code>--presence-*</code> tokens, see the presence note). The HTML halos on header tags now take <code>--alpha-halo</code> too, through a pseudo-element, so a skin's halo strength reaches both layers.</li>
+        <li><b>Velvet is a room, not a product.</b> It changes surfaces, lines and text greys (all tinted plum, OKLCH hue 325), the signal colours, radii, halo size and one clip alpha. The track colours are Ink's values; the people are derived from the same stored colours with a lower lightness cap (0.82) and chroma (0.18), so they glow a little softer. The tinted ground pulls track colours toward each other: with Ink's 0.42 strip alpha, three track pairs fell under the colour-vision floors, so Velvet's strip is 0.5. That is the kind of knock-on a person picking their own room colour would cause, and why a skin is checked, not just chosen. A room skin like this is what a person would choose; Daylight is closer to a second product.</li>
         <li><b>Not verified on a real display.</b> This page was checked in headless Chromium only, not in WKWebView on macOS 12 or WebView2, and the motion was judged from screenshots, not watched.</li>
       </ul>
     </div>
@@ -1331,7 +1458,7 @@ ul.risks b { color: var(--color-text); }
   // The sketch's clock for decoration (the arrival sweep). ?freeze=1 pins it so screenshots are repeatable.
   let NOW = 0;
 
-  // CIEDE2000 after Machado 2009 simulation (severity 1.0), used by the colour-vision table in the notes
+  // CIEDE2000 after Machado 2009 simulation (severity 1.0, applied to linear RGB, as the paper does), used by the colour-vision table in the notes
   const CVDM = {
     protan: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
     deutan: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
@@ -1342,18 +1469,159 @@ ul.risks b { color: var(--color-text); }
   function de2000(a, b) { const [L1, a1, b1] = a, [L2, a2, b2] = b; const rad = Math.PI / 180; const C1 = Math.hypot(a1, b1), C2 = Math.hypot(a2, b2), Cb = (C1 + C2) / 2; const G = 0.5 * (1 - Math.sqrt(Cb ** 7 / (Cb ** 7 + 25 ** 7))); const a1p = a1 * (1 + G), a2p = a2 * (1 + G); const C1p = Math.hypot(a1p, b1), C2p = Math.hypot(a2p, b2); const h = (x, y) => { if (x === 0 && y === 0) return 0; const v = Math.atan2(y, x) / rad; return v < 0 ? v + 360 : v; }; const h1p = h(a1p, b1), h2p = h(a2p, b2); const dL = L2 - L1, dC = C2p - C1p; let dh = 0; if (C1p * C2p) { dh = h2p - h1p; if (dh > 180) dh -= 360; else if (dh < -180) dh += 360; } const dH = 2 * Math.sqrt(C1p * C2p) * Math.sin(dh / 2 * rad); const Lb = (L1 + L2) / 2, Cbp = (C1p + C2p) / 2; let hb = h1p + h2p; if (C1p * C2p) { if (Math.abs(h1p - h2p) > 180) hb += (h1p + h2p < 360) ? 360 : -360; hb /= 2; } const T = 1 - 0.17 * Math.cos((hb - 30) * rad) + 0.24 * Math.cos(2 * hb * rad) + 0.32 * Math.cos((3 * hb + 6) * rad) - 0.2 * Math.cos((4 * hb - 63) * rad); const dth = 30 * Math.exp(-(((hb - 275) / 25) ** 2)); const Rc = 2 * Math.sqrt(Cbp ** 7 / (Cbp ** 7 + 25 ** 7)); const Sl = 1 + 0.015 * (Lb - 50) ** 2 / Math.sqrt(20 + (Lb - 50) ** 2), Sc = 1 + 0.045 * Cbp, Sh = 1 + 0.015 * Cbp * T; const Rt = -Math.sin(2 * dth * rad) * Rc; return Math.sqrt((dL / Sl) ** 2 + (dC / Sc) ** 2 + (dH / Sh) ** 2 + Rt * (dC / Sc) * (dH / Sh)); }
   const dE = (a, b, k) => de2000(lab(sim(a, k)), lab(sim(b, k)));
 
+  // ---------- presence: one stored colour per member, derived per skin ----------
+  // The session stores ONE #rrggbb per member (member.recolour changes it), shared with everyone. That hex is
+  // the member's identity. A skin never swaps it for a palette entry: it derives what it draws from it, with the
+  // rule below and its own --presence-* tokens. Plain JS maths (OKLab from Björn Ottosson's published matrices),
+  // so nothing relies on CSS oklch() or color-mix(), which Safari 15.4 does not have.
+  function linToOklch(r, g, b) {
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+    const A = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+    const B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+    return { l: L, c: Math.hypot(A, B), h: (Math.atan2(B, A) * 180 / Math.PI + 360) % 360 };
+  }
+  const hexToOklch = (hex) => linToOklch(...rgbOf(hex).map(lin));
+  function oklchToLinear(L, C, h) {
+    const a = C * Math.cos(h * Math.PI / 180), b = C * Math.sin(h * Math.PI / 180);
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s];
+  }
+  const inGamut = (L, C, h) => oklchToLinear(L, C, h).every((v) => v >= -1e-5 && v <= 1 + 1e-5);
+  // The most chroma sRGB can show at this L and h (binary search on chroma)
+  function maxChroma(L, h) { let lo = 0, hi = 0.37; for (let i = 0; i < 22; i++) { const mid = (lo + hi) / 2; if (inGamut(L, mid, h)) lo = mid; else hi = mid; } return lo; }
+  // Gamut mapping: keep L and h exactly and lower chroma until sRGB can show it. Never clips a channel, which
+  // would shift hue and lightness. Returns the hex and the chroma it got.
+  function oklchToHex(L, C, h) {
+    L = Math.min(1, Math.max(0, L));
+    const c = inGamut(L, C, h) ? C : Math.min(C, maxChroma(L, h));
+    return { hex: hexStr(oklchToLinear(L, c, h).map(gam)), c };
+  }
+  // The lightness at which a hue is most vivid in sRGB (its cusp). The most chromatic sRGB colour of any hue has
+  // one channel at 1 and one at 0, so it lies on the rim of the RGB cube: red, yellow, green, cyan, blue, magenta
+  // and back. OKLCH hue rises along that rim except for a fold just before pure blue, where it turns back for
+  // 0.15 degrees, so a hue near 264.1 is found three times on the rim. The rim is split once, at load, into runs
+  // where hue only rises or only falls, and cuspL bisects the runs that hold the hue. No cache and no assumption
+  // about the shape of chroma against L: the same h gives the same L whatever was asked before. Inside the fold
+  // the true cusp jumps (from a blue with some green at L 0.49 to pure blue at L 0.45); there, and only there, L
+  // blends from the rising run below the fold to the one above it, by the hue's place across the fold, so L is
+  // continuous in hue. It is still steep: the fold is narrower than one 8-bit step of a stored blue, so two
+  // neighbouring stored blues (ΔE2000 0.45) can be drawn up to 5.8 apart in Daylight, whose band holds L 0.45-0.49.
+  const RIM = [[1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 1, 1], [0, 0, 1], [1, 0, 1]];
+  const rimAt = (s) => { const i = Math.floor(s), f = s - i, a = RIM[i % 6], b = RIM[(i + 1) % 6]; return a.map((v, j) => v + (b[j] - v) * f); };
+  const RIM_H0 = linToOklch(1, 0, 0).h;
+  const relHue = (h) => (((h - RIM_H0) % 360) + 360) % 360;   // hue measured from red's, so the rim runs 0 to 360
+  const rimHue = (s) => (s >= 6 ? 360 : relHue(linToOklch(...rimAt(s)).h));
+  const RIM_RUNS = (() => {
+    const N = 12000, ends = [0];
+    let prev = rimHue(0), dir = 1;
+    for (let i = 1; i < N; i++) {
+      const s = 6 * i / N, v = rimHue(s), d = Math.sign(v - prev);
+      if (d && d !== dir) {   // hue turned: refine the turning point by ternary search on the hue
+        let lo = 6 * (i - 2) / N, hi = s;
+        for (let j = 0; j < 60; j++) { const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3; if ((rimHue(a) < rimHue(b)) === (dir > 0)) lo = a; else hi = b; }
+        ends.push((lo + hi) / 2); dir = d;
+      }
+      prev = v;
+    }
+    ends.push(6);
+    return ends.slice(1).map((b, i) => [ends[i], b]);
+  })();
+  function cuspL(h) {
+    const t = relHue(h), hits = [];
+    for (const [a, b] of RIM_RUNS) {
+      const ha = rimHue(a), hb = rimHue(b), up = hb > ha, lo = Math.min(ha, hb), hi = Math.max(ha, hb);
+      if (t < lo || t > hi) continue;
+      let x = a, y = b;
+      for (let i = 0; i < 52; i++) { const m = (x + y) / 2; if ((rimHue(m) < t) === up) x = m; else y = m; }
+      hits.push({ l: linToOklch(...rimAt((x + y) / 2)).l, up, lo, hi });
+    }
+    const rising = hits.filter((x) => x.up), fold = hits.find((x) => !x.up);
+    if (rising.length < 2 || !fold) return (rising[0] || hits[0]).l;
+    rising.sort((p, q) => p.lo - q.lo);   // [the run that reaches below the fold, the run that goes on above it]
+    const w = (t - fold.lo) / (fold.hi - fold.lo);
+    return rising[0].l * (1 - w) + rising[1].l * w;
+  }
+  const hueDist = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
+  // The hue a stored colour keeps. Its own when its chroma is --presence-c-hued or more. None under
+  // --presence-c-neutral (greys, black, white): the neutral hue. In between, the hue turns from the neutral hue to
+  // its own along the shorter arc as chroma rises, so two stored colours a hair apart are never two people.
+  // A map from a ring of chroma to the hue circle cannot be continuous everywhere; the one seam is the hue
+  // opposite the neutral one (118 degrees, a yellow-green), where the shorter arc changes side.
+  function identityHue(o, k) {
+    if (o.c <= k.cNeutral) return k.hNeutral;
+    if (o.c >= k.cHued) return o.h;
+    const t = (o.c - k.cNeutral) / (k.cHued - k.cNeutral);
+    const d = ((((o.h - k.hNeutral) % 360) + 540) % 360) - 180;   // signed shorter arc, -180 to 180
+    return (((k.hNeutral + t * d) % 360) + 360) % 360;
+  }
+  // A skin's presence tokens, as plain numbers and RGB arrays, from a theme snapshot (see readTheme)
+  function presenceTokens(t) {
+    const s1 = rgbOf(t.surface1);
+    return {
+      lMin: t.presLMin, lMax: t.presLMax, c: t.presC, contrast: t.presContrast, lDir: t.presLDir, lStep: t.presLStep,
+      cNeutral: t.presCNeutral, cHued: t.presCHued, hNeutral: t.presHNeutral, onContrast: t.onContrast,
+      onDark: rgbOf(t.onDark), onLight: rgbOf(t.onLight),
+      lanes: t.lane.map(rgbOf), bodies: t.track.map((c) => overArr(rgbOf(c), t.aBody, s1)),
+    };
+  }
+  // The rule. storedHex: the member's one stored colour. k: presenceTokens(skin). Pure: same input, same output,
+  // whatever was computed before (checked on load, see checkPurity).
+  // Returns the colour to draw, the text colour for it, and how it got there (for the checks and the picker).
+  function derivePresence(storedHex, k) {
+    const o = hexToOklch(storedHex);
+    const achromatic = o.c <= k.cNeutral;          // no hue to keep: greys, black, white
+    const turned = !achromatic && o.c < k.cHued;    // a little hue: turned part way to the neutral hue
+    const h = identityHue(o, k);
+    const l0 = Math.min(k.lMax, Math.max(k.lMin, cuspL(h)));
+    let out = null;
+    for (let i = 0; i <= 60; i++) {
+      const L = l0 + k.lDir * k.lStep * i;
+      if (L < 0 || L > 1) break;
+      const g = oklchToHex(L, k.c, h), rgb = rgbOf(g.hex);
+      const lane = Math.min(...k.lanes.map((b) => ratio(rgb, b))), body = Math.min(...k.bodies.map((b) => ratio(rgb, b)));
+      const tDark = ratio(k.onDark, rgb), tLight = ratio(k.onLight, rgb);
+      out = {
+        colour: g.hex, onColour: hexStr(tDark >= tLight ? k.onDark : k.onLight), text: Math.max(tDark, tLight),
+        stored: storedHex, storedOklch: o, l: L, c: g.c, h, achromatic, turned, gamutCut: g.c < k.c - 1e-4, steps: i,
+        lane, body, worstBody: k.bodies.findIndex((b) => ratio(rgb, b) === body),
+      };
+      if (Math.min(lane, body) >= k.contrast && out.text >= k.onContrast) break;
+    }
+    return out;
+  }
+
+  // Members are data: one stored colour each, as the session holds it. Defaults are one list for every skin,
+  // stored as Ink draws them, hues 40 degrees or more apart (cyan, pink, mint, orange, blue).
+  const PRESENCE_DEFAULTS = ['#00e8f9', '#ff8dbe', '#00f39a', '#ff9460', '#60b9ff'];
+  const DEFAULT_NAMES = ['cyan', 'pink', 'mint', 'orange', 'blue'];
+  const STORED = {
+    ana: { name: 'Ana', colour: PRESENCE_DEFAULTS[0] },
+    theo: { name: 'Theo', colour: PRESENCE_DEFAULTS[1] },
+    mira: { name: 'Mira', colour: PRESENCE_DEFAULTS[2] },
+    kai: { name: 'Kai', colour: PRESENCE_DEFAULTS[3] },
+  };
+
   // ---------- theme snapshot, read from tokens at draw time (never cached across a skin change) ----------
   let T = null;
   function readTheme() {
     const n = (k) => parseFloat(tok(k));
     T = {
       lane: [tok('--color-lane-even'), tok('--color-lane-odd')],
-      surface1: tok('--color-surface-1'), surface0: tok('--color-surface-0'), surface3: tok('--color-surface-3'),
+      surface1: tok('--color-surface-1'), bg: tok('--color-bg'), surface0: tok('--color-surface-0'), surface3: tok('--color-surface-3'),
       lineFaint: tok('--color-line-faint'), lineC: tok('--color-line'), lineStrong: tok('--color-line-strong'),
       text: tok('--color-text'), text2: tok('--color-text-2'), text3: tok('--color-text-3'), textDisabled: tok('--color-text-disabled'),
       shade: tok('--color-shade'), keylineC: tok('--color-keyline'), onSelection: tok('--color-on-selection'), focus: tok('--color-focus'), focusGap: tok('--color-focus-gap'),
       selection: tok('--color-selection'), playhead: tok('--color-playhead'), loop: tok('--color-loop'), missing: tok('--color-missing'), danger: tok('--color-danger'),
-      waveLift: tok('--color-wave-lift'),
+      waveLift: tok('--color-wave-lift'), surface2: tok('--color-surface-2'),
+      // presence: the rule's tokens (see derivePresence) and what its checks read
+      presLMin: n('--presence-l-min'), presLMax: n('--presence-l-max'), presC: n('--presence-c'), presContrast: n('--presence-contrast'),
+      presLDir: n('--presence-l-dir'), presLStep: n('--presence-l-step'), presCNeutral: n('--presence-c-neutral'), presCHued: n('--presence-c-hued'), presHNeutral: n('--presence-h-neutral'),
+      presHGap: n('--presence-h-gap'), onContrast: n('--on-presence-contrast'), onDark: tok('--color-on-presence-dark'), onLight: tok('--color-on-presence-light'),
+      checkDe: n('--check-presence-de'), checkDeCvd: n('--check-presence-de-cvd'),
+      aAvatarTint: n('--alpha-avatar-tint'), avatarBg: tok('--color-avatar-bg'), presText: tok('--presence-text'),
       track: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => tok('--color-track-' + i)),
       aBody: n('--alpha-clip-body'), aStrip: n('--alpha-clip-strip'), aEdge: n('--alpha-clip-edge'), aWaveEdge: n('--alpha-wave-edge'), aWaveLift: n('--alpha-wave-lift'),
       aMuted: n('--alpha-muted'), aMutedWave: n('--alpha-muted-wave'), aHatch: n('--alpha-hatch'),
@@ -1393,24 +1661,33 @@ ul.risks b { color: var(--color-text); }
   }
   // A clip's height inside its lane: the lane less the inset above and below and the lane seam
   const clipH = () => T.track_h - 2 * T.inset - T.lineW;
-  // Members: each person's colour, and the text colour for it, are values the app hands in per element
-  // (style="--presence: ...; --on-presence: ..."), never a palette index. The sketch reads both from there.
+  // Every skin's theme snapshot and presence tokens. The comparison and the checks show all three skins at once,
+  // whichever is on the page, so each is read once by switching data-skin and reading the computed tokens.
+  const SKIN_IDS = ['ink', 'velvet', 'daylight'];
+  const SKIN_T = {}, PK = {};
+  function readAllSkins() {
+    const cur = root.dataset.skin;
+    SKIN_IDS.forEach((id) => { root.dataset.skin = id; readTheme(); SKIN_T[id] = T; PK[id] = presenceTokens(T); });
+    root.dataset.skin = cur; readTheme();
+  }
+  // Draw with another skin's tokens (the comparison canvases), then put the shown skin's back
+  function withSkin(id, fn) { const saved = T; T = SKIN_T[id]; try { fn(); } finally { T = saved; } }
+  // Members as the sketch draws them in the skin shown: { name, colour, on, stored }. Recomputed on a skin switch.
   const MEMBERS = {};
-  function readMembers() {
-    Object.keys(MEMBERS).forEach((k) => delete MEMBERS[k]);
-    document.querySelectorAll('[data-member]').forEach((el) => {
-      if (MEMBERS[el.dataset.member]) return;
-      const cs = getComputedStyle(el);
-      const colour = cs.getPropertyValue('--presence').trim();
-      const on = cs.getPropertyValue('--on-presence').trim() || onColour(colour);
-      MEMBERS[el.dataset.member] = { name: el.dataset.name, colour, on };
+  function deriveMembers() {
+    const k = PK[root.dataset.skin] || presenceTokens(T);
+    Object.keys(STORED).forEach((id) => {
+      const d = derivePresence(STORED[id].colour, k);
+      MEMBERS[id] = { name: STORED[id].name, colour: d.colour, on: d.onColour, stored: STORED[id].colour };
     });
   }
-  // The app's side of that contract: every element handed a --presence gets --on-presence computed for it
-  function applyOnPresence(scope) {
-    (scope || document).querySelectorAll('[style*="--presence"]').forEach((el) => {
-      const c = getComputedStyle(el).getPropertyValue('--presence').trim();
-      if (c) el.style.setProperty('--on-presence', onColour(c));
+  // The HTML side: every element that shows a member names them (data-presence-of) and gets their derived colour
+  function applyPresence(scope) {
+    (scope || document).querySelectorAll('[data-presence-of]').forEach((el) => {
+      const m = MEMBERS[el.dataset.presenceOf];
+      if (!m) return;
+      el.style.setProperty('--presence', m.colour);
+      el.style.setProperty('--on-presence', m.on);
     });
   }
 
@@ -1907,7 +2184,7 @@ ul.risks b { color: var(--color-text); }
 
   // ---------- transport + header templates ----------
   const ic = (id, cls) => `<svg class="icon ${cls || ''}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
-  const pres = (i) => `--presence:var(--color-presence-${i})`;
+  const pres = (id) => `data-presence-of="${id}"`;
   function transportHTML(state, opts) {
     opts = opts || {};
     const playing = state === 'playing' || state === 'looping';
@@ -1946,9 +2223,9 @@ ul.risks b { color: var(--color-text); }
       <div class="tp-grow"></div>
       <span class="conn" role="status">${ic('warn', 'icon--sm')}Relay lost <span class="num">3 s</span></span>
       <div class="members" aria-label="Members">
-        <span class="avatar is-you" data-member="ana" data-name="Ana" style="${pres(1)}" title="Ana (you)">A</span>
-        <span class="avatar" data-member="theo" data-name="Theo" style="${pres(2)}" title="Theo, moving a clip">T<span class="pip"></span></span>
-        <span class="avatar is-away" data-member="kai" data-name="Kai" style="${pres(4)}" title="Kai, not here">K</span>
+        <span class="avatar is-you" ${pres('ana')} title="Ana (you)">A</span>
+        <span class="avatar" ${pres('theo')} title="Theo, moving a clip">T<span class="pip"></span></span>
+        <span class="avatar is-away" ${pres('kai')} title="Kai, not here">K</span>
       </div>
       <div class="tp-sep"></div>
       <div class="tp-group" style="gap:var(--space-2)">
@@ -1961,9 +2238,9 @@ ul.risks b { color: var(--color-text); }
   function headerHTML(t) {
     const attrs = [t.selected ? 'data-selected' : '', t.muted ? 'data-muted' : '', t.presence ? 'data-presence' : '', t.implied ? 'data-implied' : ''].join(' ');
     const cls = ['th', t.hover ? 'is-hover' : '', t.focus ? 'is-focus' : ''].join(' ');
-    const style = `--track:var(--color-track-${t.colour});${t.presence ? pres(t.presence) : ''}`;
+    const style = `--track:var(--color-track-${t.colour});`;
     const tail = t.implied ? `<span class="th-note">Silent: solo on Bass</span>` : `<span class="meter" aria-hidden="true"><i style="--lvl:${t.l ?? 0};--pk:${t.pk ?? 0}"></i><i style="--lvl:${t.r ?? 0};--pk:${t.pk ?? 0}"></i></span>`;
-    return `<div class="${cls}" ${attrs} style="${style}" data-row="${t.row ?? ''}" tabindex="-1">
+    return `<div class="${cls}" ${attrs} ${t.presence ? pres(t.presence) : ''} style="${style}" data-row="${t.row ?? ''}" tabindex="-1">
       <span class="th-bar"></span>
       <div class="th-top"><span class="th-num">${String(t.n).padStart(2, '0')}</span><span class="th-name">${t.name}</span>${t.presence ? `<span class="th-who">${t.who}</span>` : ''}</div>
       <div class="th-bottom">
@@ -1982,7 +2259,7 @@ ul.risks b { color: var(--color-text); }
     { name: 'Drums', colour: 1, kind: 'drums', clips: [[1, 4, 'Drums loop A'], [5, 4, 'Drums loop A'], [9, 1, 'Fill', 'fill'], [10, 4, 'Drums loop B'], [14, 2, 'Rimshot fill', null, { missing: true }]] },
     { name: 'Bass', colour: 2, kind: 'bass', clips: [[1, 8, 'Sub bass'], [9, 4, 'Sub bass'], [13, 0.25, 'Slide'], [13.5, 3.5, 'Sub bass']] },
     { name: 'Keys', colour: 3, kind: 'keys', selected: true, clips: [[3, 6, 'Rhodes chords', null, { selected: true, fadeIn: 0.75, fadeOut: 1, gain: 0.84, gainDb: '−1.5 dB', hot: { gain: 'active' } }], [11, 4, 'Rhodes chords']] },
-    { name: 'Vox chop', colour: 4, kind: 'vox', presence: 2, who: 'Theo', clips: [[5, 2, 'Vox chop 01'], [10.5, 2, 'Vox chop 02', null, { drag: true, ghost: 9 }], [13.5, 1.5, 'Vox chop 03']] },
+    { name: 'Vox chop', colour: 4, kind: 'vox', presence: 'theo', who: 'Theo', clips: [[5, 2, 'Vox chop 01'], [10.5, 2, 'Vox chop 02', null, { drag: true, ghost: 9 }], [13.5, 1.5, 'Vox chop 03']] },
     { name: 'Pad', colour: 5, kind: 'pad', muted: true, clips: [[1, 8, 'Warm pad', null, { fadeIn: 2 }], [9, 8, 'Warm pad']] },
     { name: 'FX riser', colour: 6, kind: 'riser', clips: [[1, 2, 'Downlifter', 'down'], [9, 4, 'Riser 8 bar'], [13, 1.5, 'Impact', 'impact', { progress: 0.62 }]] },
   ];
@@ -2127,7 +2404,7 @@ ul.risks b { color: var(--color-text); }
       ['Soloed', 'Bass', { colour: 2, soloed: true, l: 0.7, r: 0.66, pk: 0.78 }],
       ['Silenced by a solo elsewhere: dashed M, dimmed', 'FX riser', { colour: 6, implied: true }],
       ['Record arm, disabled in v1', 'FX riser', { colour: 6, showArm: true, l: 0.2, r: 0.18, pk: 0.3 }],
-      ['With presence (Theo editing)', 'Vox chop', { colour: 4, presence: 2, who: 'Theo', l: 0.8, r: 0.74, pk: 0.92 }],
+      ['With presence (Theo editing)', 'Vox chop', { colour: 4, presence: 'theo', who: 'Theo', l: 0.8, r: 0.74, pk: 0.92 }],
     ];
     document.getElementById('th-specimens').innerHTML = specs.map(([label, name, t], i) =>
       `<div class="th-frame">${headerHTML({ ...t, name, n: i + 1 })}<span class="label"><b>${label}</b></span></div>`).join('');
@@ -2220,14 +2497,16 @@ ul.risks b { color: var(--color-text); }
   // [token, role, checks: [label, fg (rgb), bg (rgb), minimum or 0 for info]]
   function swatchGroups() {
     const s = (n) => C(n);
-    const text = (n) => [['lanes', s(n), s('--color-surface-0'), 4.5], ['surface-2', s(n), s('--color-surface-2'), 4.5], ['surface-4', s(n), s('--color-surface-4'), 4.5]];
+    // 'lanes': measured against whichever of the even and odd lane colours gives the lower ratio
+    const lanes = (fg) => [s('--color-lane-even'), s('--color-lane-odd')].reduce((w, b) => (ratio(fg, b) < ratio(fg, w) ? b : w));
+    const text = (n) => [['lanes', s(n), lanes(s(n)), 4.5], ['surface-2', s(n), s('--color-surface-2'), 4.5], ['surface-4', s(n), s('--color-surface-4'), 4.5]];
     return [
       ['Surfaces, lines and text (semantic tokens; each skin points them at its own primitives)', [
         ['--color-bg', 'app background', []], ['--color-surface-0', 'lanes', [['vs bg', s('--color-surface-0'), s('--color-bg'), 0]]], ['--color-surface-1', 'headers, ruler', [['vs lanes', s('--color-surface-1'), s('--color-surface-0'), 0]]],
         ['--color-surface-2', 'transport, panels', [['vs surface-1', s('--color-surface-2'), s('--color-surface-1'), 0]]], ['--color-surface-3', 'raised, selected', [['vs surface-2', s('--color-surface-3'), s('--color-surface-2'), 0]]], ['--color-surface-4', 'hover, toggles on', [['vs surface-3', s('--color-surface-4'), s('--color-surface-3'), 0]]],
         ['--color-lane-odd', 'odd lanes', [['vs even lane', s('--color-lane-odd'), s('--color-lane-even'), 0]]],
-        ['--color-line-faint', 'decorative: beats', [['on lanes', s('--color-line-faint'), s('--color-surface-0'), 0]]], ['--color-line', 'decorative: bars, dividers', [['on lanes', s('--color-line'), s('--color-surface-0'), 0]]],
-        ['--color-line-strong', 'control edge', [['lanes', s('--color-line-strong'), s('--color-surface-0'), 3], ['surface-3', s('--color-line-strong'), s('--color-surface-3'), 3], ['surface-4', s('--color-line-strong'), s('--color-surface-4'), 3]]],
+        ['--color-line-faint', 'decorative: beats', [['on lanes', s('--color-line-faint'), lanes(s('--color-line-faint')), 0]]], ['--color-line', 'decorative: bars, dividers', [['on lanes', s('--color-line'), lanes(s('--color-line')), 0]]],
+        ['--color-line-strong', 'control edge', [['lanes', s('--color-line-strong'), lanes(s('--color-line-strong')), 3], ['surface-3', s('--color-line-strong'), s('--color-surface-3'), 3], ['surface-4', s('--color-line-strong'), s('--color-surface-4'), 3]]],
         ['--color-text', 'text', text('--color-text')], ['--color-text-2', 'text-2', text('--color-text-2')], ['--color-text-3', 'text-3', text('--color-text-3')],
         ['--color-text-disabled', 'disabled (exempt)', [['surface-2', s('--color-text-disabled'), s('--color-surface-2'), 0]]],
       ]],
@@ -2235,8 +2514,8 @@ ul.risks b { color: var(--color-text); }
         ['--color-accent', 'primary fill', [['ink text on it', s('--color-on-accent'), s('--color-accent'), 4.5]]],
         ['--color-toggle-on', 'toggle on fill', [['icon on it', s('--color-text'), s('--color-toggle-on'), 4.5], ['bar on it', s('--color-toggle-bar'), s('--color-toggle-on'), 3]]],
         ['--color-focus', 'focus ring (with ink gap)', [['ring on gap', s('--color-focus'), s('--color-focus-gap'), 3], ['surface-4', s('--color-focus'), s('--color-surface-4'), 3]]],
-        ['--color-selection', 'your selection', [['lanes', s('--color-selection'), s('--color-surface-0'), 3], ['surface-2', s('--color-selection'), s('--color-surface-2'), 3], ['text on it', s('--color-on-selection'), s('--color-selection'), 4.5]]],
-        ['--color-playhead', 'your playhead', [['lanes', s('--color-playhead'), s('--color-surface-0'), 3]]],
+        ['--color-selection', 'your selection', [['lanes', s('--color-selection'), lanes(s('--color-selection')), 3], ['surface-2', s('--color-selection'), s('--color-surface-2'), 3], ['text on it', s('--color-on-selection'), s('--color-selection'), 4.5]]],
+        ['--color-playhead', 'your playhead', [['lanes', s('--color-playhead'), lanes(s('--color-playhead')), 3]]],
         ['--color-loop', 'loop band ends', [['ruler', s('--color-loop'), s('--color-surface-1'), 3]]],
         ['--color-danger', 'errors, relay lost', [['surface-2', s('--color-danger'), s('--color-surface-2'), 4.5], ['surface-3', s('--color-danger'), s('--color-surface-3'), 4.5]]],
         ['--color-ok', 'status only', [['surface-1', s('--color-ok'), s('--color-surface-1'), 3]]],
@@ -2245,32 +2524,32 @@ ul.risks b { color: var(--color-text); }
       ['Semantic: tracks 1-8 (content hues, mid chroma). Checked as drawn: edge on lanes, waveform edge on clip body, clip name on strip', [1, 2, 3, 4, 5, 6, 7, 8].map((i) => {
         const p = clipParts(i);
         return ['--color-track-' + i, ['sky', 'ochre', 'orchid', 'leaf', 'raspberry', 'teal', 'terracotta', 'cobalt'][i - 1],
-          [['edge', p.t, s('--color-surface-0'), 3], ['wave', p.t, p.body, 3], ['name', s('--color-text'), p.strip, 4.5]]];
+          [['edge', p.t, lanes(p.t), 3], ['wave', p.t, p.body, 3], ['name', s('--color-text'), p.strip, 4.5]]];
       })],
-      [`Semantic: presence 1-4 (people; defaults, a member\'s own colour is passed in). Floor on lanes for this skin: ${tok('--check-presence-lanes')}:1`, [1, 2, 3, 4].map((i) => {
-        const p = s('--color-presence-' + i), floor = parseFloat(tok('--check-presence-lanes')) || 3;
-        const letterBg = overArr(p, parseFloat(tok('--alpha-avatar-tint')), s('--color-avatar-bg'));
-        return ['--color-presence-' + i, 'member default ' + i, [['lanes', p, s('--color-surface-0'), floor], ['tag text', rgbOf(onColour(tok('--color-presence-' + i))), p, 4.5], ['avatar letter', p, letterBg, 4.5]]];
+      [`Presence: no palette. The five default stored colours as this skin derives them (floor on lanes and clip bodies: ${T.presContrast}:1; see "One colour, three rooms")`, PRESENCE_DEFAULTS.map((hex, i) => {
+        const d = derivePresence(hex, PK[root.dataset.skin]), p = rgbOf(d.colour);
+        const letter = T.presText ? rgbOf(T.presText) : p, letterBg = overArr(p, T.aAvatarTint, rgbOf(T.avatarBg));
+        return [d.colour, `default ${i + 1} · stored ${hex}`, [['lanes', p, lanes(p), T.presContrast], ['tag text', rgbOf(d.onColour), p, T.onContrast], ['avatar letter', letter, letterBg, 4.5], ['as text on page', letter, s('--color-bg'), 4.5]]];
       })],
     ];
   }
   function buildSwatches() {
     const host = document.getElementById('token-swatches');
     host.innerHTML = swatchGroups().map(([title, items]) => `<div class="tok-group"><h3>${title}</h3><div class="swatches">${items.map(([name, role, checks]) => {
-      const hex = hexStr(C(name));
+      const isHex = name[0] === '#', hex = isHex ? name : hexStr(C(name));
       const r = checks.map(([label, fg, bg, min]) => { const v = ratio(fg, bg); return `<span class="ratio ${min ? (v >= min ? 'pass' : 'fail') : 'na'}">${fmt(v)} ${label}</span>`; }).join('<br>');
-      return `<div class="sw"><div class="chip" style="background:var(${name});color:${onColour(hex)}">${hex}</div><div class="meta"><b>${role}</b>${name}${r ? '<br>' + r : ''}</div></div>`;
+      return `<div class="sw"><div class="chip" style="background:${isHex ? hex : `var(${name})`};color:${onColour(hex)}">${hex}</div><div class="meta"><b>${role}</b>${isHex ? 'derived' : name}${r ? '<br>' + r : ''}</div></div>`;
     }).join('')}</div></div>`).join('');
     const legend = document.getElementById('hue-legend');
     legend.innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `<span style="--c:var(--color-track-${i})"><i></i>track ${i}</span>`).join('') +
-      [1, 2, 3, 4].map((i) => `<span style="--c:var(--color-presence-${i})"><i></i>presence ${i}</span>`).join('') +
+      PRESENCE_DEFAULTS.map((hex, i) => `<span style="--c:${derivePresence(hex, PK[root.dataset.skin]).colour}"><i></i>member default ${i + 1}</span>`).join('') +
       `<span style="--c:var(--color-playhead)"><i></i>playhead</span><span style="--c:var(--color-selection)"><i></i>selection</span>`;
   }
   // Smallest CIEDE2000 distance per group, after simulation, on the colours as drawn
   function buildCvdTable() {
     const tracks = [1, 2, 3, 4, 5, 6, 7, 8].map(clipParts);
     // Danger sits with the people: a member's colour must never read as the relay-lost red
-    const people = [1, 2, 3, 4].map((i) => ['presence-' + i, C('--color-presence-' + i)]).concat([['selection', C('--color-selection')], ['playhead', C('--color-playhead')]]);
+    const people = PRESENCE_DEFAULTS.map((hex, i) => ['presence-' + (i + 1), rgbOf(derivePresence(hex, PK[root.dataset.skin]).colour)]).concat([['selection', C('--color-selection')], ['playhead', C('--color-playhead')]]);
     const peopleAndDanger = people.concat([['danger', C('--color-danger')]]);
     const groups = [
       ['Track vs track, name strip', 10, 6, (k) => pairs(tracks.map((t, i) => ['track-' + (i + 1), t.strip]), k)],
@@ -2364,8 +2643,8 @@ ul.risks b { color: var(--color-text); }
     mem.querySelectorAll('.joined').forEach((n) => n.remove());
     const a = document.createElement('span');
     a.className = 'avatar joined' + (reduced() ? '' : ' enter');
-    a.style.cssText = pres(3); a.innerHTML = 'M<span class="ring"></span>';
-    mem.appendChild(a);
+    a.dataset.presenceOf = 'mira'; a.innerHTML = 'M<span class="ring"></span>';
+    mem.appendChild(a); applyPresence(mem);
     const toast = document.getElementById('join-toast');
     toast.classList.remove('show'); void toast.offsetWidth; toast.classList.add('show');
     clearTimeout(runJoin.t); runJoin.t = setTimeout(() => toast.classList.remove('show'), T.motionToast);
@@ -2443,13 +2722,257 @@ ul.risks b { color: var(--color-text); }
     requestAnimationFrame(frame);
   }
 
+  // ---------- "One colour, three rooms": the stored colour, and what each skin draws from it ----------
+  const SKIN_NAME = { ink: 'Ink', velvet: 'Velvet', daylight: 'Daylight' };
+  const VISION = ['normal', 'protan', 'deutan', 'tritan'];
+  const floorFor = (t, v) => (v === 'normal' ? t.checkDe : v === 'tritan' ? 0 : t.checkDeCvd);
+  const r1 = (v) => v.toFixed(1), r2 = (v) => v.toFixed(2);
+  const okSpan = (v, floor, text) => `<span class="ratio ${floor ? (v >= floor ? 'pass' : 'fail') : 'na'}">${text}</span>`;
+  const EDGE_CASES = [
+    ['#808080', 'mid grey'], ['#1b1b1b', 'very dark'], ['#f5f5dc', 'pale (beige)'], ['#ffff00', 'pure yellow'],
+    ['#7c4a1e', 'brown'], ['#1e3a8a', 'navy'], ['#7dd3fc', 'sky'],
+  ];
+  // One skin's drawing of one derived colour: a clip it is moving (ring, keyline, halo or band, tag in the strip),
+  // a 2 px line (--size-progress, the arrival bar's width) across lane and clip, and its tag on the bare lane.
+  function drawPresenceCell(cv, id, d, name) {
+    withSkin(id, () => {
+      const W = 328, H = T.track_h + 2 * T.space4;
+      const ctx = setupCanvas(cv, W, H);
+      ctx.fillStyle = T.lane[0]; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = T.lineFaint; ctx.fillRect(0, H - T.lineW, W, T.lineW);
+      const m = { name, colour: d.colour, on: d.onColour, dragging: false };
+      const clip = { x: 14, y: T.space4 + T.inset, w: 188, h: clipH(), colour: T.track[d.worstBody], kind: 'keys', name: 'Clip', startBeat: 0, pxPerBeat: 18, seed: 7, drag: m };
+      drawClip(ctx, clip);
+      ctx.fillStyle = d.colour; ctx.fillRect(166, 0, T.progressH, H);
+      tag(ctx, 226, (H - T.tagH) / 2, name, d.colour, d.onColour);
+    });
+  }
+  function storedCell(hex, label) {
+    const o = hexToOklch(hex);
+    return `<div class="pc-stored"><span class="pc-chip" style="background:${hex}"></span><div><b>${label}</b><br><span class="mono">${hex}</span><br><span class="mono muted" style="white-space:nowrap">L ${r2(o.l)} C ${o.c.toFixed(3)} h ${o.c <= SKIN_T.ink.presCNeutral ? '—' : Math.round(o.h) + '°'}</span></div></div>`;
+  }
+  function skinCell(id, d) {
+    const k = PK[id], notes = [];
+    if (d.achromatic) notes.push(`no hue: drawn at ${k.hNeutral}°`);
+    if (d.turned) notes.push(`little hue: turned to ${Math.round(d.h)}°`);
+    if (d.gamutCut) notes.push(`chroma ${d.c.toFixed(3)} (sRGB edge)`);
+    if (d.steps) notes.push(`L moved ${d.steps} step${d.steps > 1 ? 's' : ''}`);
+    return `<div class="pc-cell"><canvas></canvas><div class="pc-num"><span class="mono"><b>${d.colour}</b> · L ${r2(d.l)} C ${d.c.toFixed(3)} h ${Math.round(d.h)}°</span><br>` +
+      `${okSpan(d.lane, k.contrast, r2(d.lane) + ' lane')} ${okSpan(d.body, k.contrast, r2(d.body) + ' body t' + (d.worstBody + 1))} ${okSpan(d.text, k.onContrast, r2(d.text) + ' text')}` +
+      (notes.length ? `<br><span class="muted">${notes.join(' · ')}</span>` : '') + '</div></div>';
+  }
+  function presenceRow(hex, label, name) {
+    const ds = SKIN_IDS.map((id) => derivePresence(hex, PK[id]));
+    const html = `<div class="pc-row">${storedCell(hex, label)}${ds.map((d, i) => skinCell(SKIN_IDS[i], d)).join('')}</div>`;
+    return { html, draw: (rowEl) => rowEl.querySelectorAll('canvas').forEach((cv, i) => drawPresenceCell(cv, SKIN_IDS[i], ds[i], name)) };
+  }
+  function buildPresenceGrid() {
+    const rows = PRESENCE_DEFAULTS.map((hex, i) => [hex, `default ${i + 1} · ${DEFAULT_NAMES[i]}`, ['Ana', 'Theo', 'Mira', 'Kai', 'Sam'][i]])
+      .concat(EDGE_CASES.map(([hex, label]) => [hex, label, 'Sam']));
+    const head = `<div class="pc-row pc-head"><span>Stored (the session's value)</span>${SKIN_IDS.map((id) => `<span>${SKIN_NAME[id]} draws</span>`).join('')}</div>`;
+    const built = rows.map(([hex, label, name], i) => ({ ...presenceRow(hex, label, name), sep: i === PRESENCE_DEFAULTS.length }));
+    const host = document.getElementById('pc-grid');
+    host.innerHTML = head + built.map((b) => (b.sep ? '<div class="pc-sep">Edge cases</div>' : '') + b.html).join('');
+    host.querySelectorAll('.pc-row:not(.pc-head)').forEach((el, i) => built[i].draw(el));
+  }
+  function buildPresenceTokens() {
+    const rows = [
+      ['--presence-l-min / -l-max', (t) => `${t.presLMin} – ${t.presLMax}`],
+      ['--presence-c', (t) => t.presC],
+      ['--presence-contrast', (t) => `${t.presContrast}:1`],
+      ['--presence-l-dir, -l-step', (t) => `${t.presLDir > 0 ? '+' : '−'}${t.presLStep}`],
+      ['--presence-c-neutral, -h-neutral', (t) => `${t.presCNeutral}, ${t.presHNeutral}°`],
+      ['--on-presence-contrast', (t) => `${t.onContrast}:1 with ${t.onDark} or ${t.onLight}`],
+      ['--presence-h-gap', (t) => `${t.presHGap}°`],
+      ['--presence-text', (t) => t.presText ? `${t.presText}, underlined in theirs` : 'unset: the member\u2019s colour'],
+      ['--presence-c-hued', (t) => t.presCHued],
+    ];
+    document.getElementById('pc-tokens').innerHTML = `<table class="spec cvd"><tr><th>Token</th>${SKIN_IDS.map((id) => `<th>${SKIN_NAME[id]}</th>`).join('')}</tr>` +
+      rows.map(([n, f]) => `<tr><td><code>${n}</code></td>${SKIN_IDS.map((id) => `<td>${f(SKIN_T[id])}</td>`).join('')}</tr>`).join('') + '</table>';
+  }
+
+  // ---------- the checks, per skin, from that skin's tokens ----------
+  function presenceChecks(id) {
+    const t = SKIN_T[id], k = PK[id];
+    const ds = PRESENCE_DEFAULTS.map((hex) => derivePresence(hex, k));
+    const s2 = rgbOf(t.surface2), avBg = rgbOf(t.avatarBg), bg = rgbOf(t.bg), s1 = rgbOf(t.surface1), lift = rgbOf(t.waveLift);
+    // What a mark crosses inside a clip besides its body: the name strip and the waveform's lifted core.
+    const inner = t.track.map((c, j) => { const tr = rgbOf(c), body = overArr(tr, t.aBody, s1); return [[`t${j + 1} core`, mixArr(tr, lift, t.aWaveLift)], [`t${j + 1} strip`, overArr(tr, t.aStrip, body)]]; }).flat();
+    const contrast = ds.map((d, i) => {
+      const p = rgbOf(d.colour), letter = t.presText ? rgbOf(t.presText) : p;
+      let over = [1e9, ''];
+      inner.forEach(([n, c]) => { const r = ratio(p, c); if (r < over[0]) over = [r, n]; });
+      return { i, d, avatar: Math.min(ratio(letter, overArr(p, t.aAvatarTint, avBg)), ratio(letter, bg)), dock: ratio(p, s2), over };
+    });
+    const tracks = t.track.map((c, i) => { const tr = rgbOf(c); return [[`t${i + 1} core`, mixArr(tr, rgbOf(t.waveLift), t.aWaveLift)], [`t${i + 1} edge`, tr]]; }).flat();
+    const mem = ds.map((d, i) => [`d${i + 1}`, rgbOf(d.colour)]);
+    const grey = derivePresence('#808080', k);
+    const groups = [
+      ['Members (defaults) vs each other', (v) => pairsMin(mem, v)],
+      ['vs your selection', (v) => crossMin(mem, [['selection', rgbOf(t.selection)]], v)],
+      ['vs your playhead', (v) => crossMin(mem, [['playhead', rgbOf(t.playhead)]], v)],
+      ['vs danger', (v) => crossMin(mem, [['danger', rgbOf(t.danger)]], v)],
+      ['vs tracks (waveform core, edge)', (v) => crossMin(mem, tracks, v)],
+      [`A grey member (no hue, ${k.hNeutral}°) vs defaults`, (v) => crossMin([['grey', rgbOf(grey.colour)]], mem, v)],
+    ];
+    const sep = groups.map(([label, f]) => [label, VISION.map((v) => ({ v, floor: floorFor(t, v), r: f(v) }))]);
+    let gap = [999];
+    PRESENCE_DEFAULTS.forEach((a, i) => PRESENCE_DEFAULTS.forEach((b, j) => { if (j > i) { const g = hueDist(hexToOklch(a).h, hexToOklch(b).h); if (g < gap[0]) gap = [g, `d${i + 1} / d${j + 1}`]; } }));
+    return { t, k, ds, contrast, sep, gap };
+    function pairsMin(list, v) { let m = [1e9]; for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const e = dE(list[i][1], list[j][1], v); if (e < m[0]) m = [e, `${list[i][0]} / ${list[j][0]}`]; } return m; }
+    function crossMin(a, b, v) { let m = [1e9]; for (const x of a) for (const y of b) { const e = dE(x[1], y[1], v); if (e < m[0]) m = [e, `${x[0]} / ${y[0]}`]; } return m; }
+  }
+  function buildPresenceChecks() {
+    const host = document.getElementById('pc-checks');
+    host.innerHTML = SKIN_IDS.map((id) => {
+      const c = presenceChecks(id), t = c.t, k = c.k;
+      const fails = [];
+      let over = [1e9, ''];
+      const cr = c.contrast.map(({ i, d, avatar, dock, over: o }) => {
+        if (o[0] < over[0]) over = [o[0], `d${i + 1} on ${o[1]}`];
+        [[d.lane, k.contrast, 'lane'], [d.body, k.contrast, 'body'], [d.text, k.onContrast, 'tag text'], [avatar, 4.5, 'as text'], [dock, 3, 'dock']].forEach(([v, f, n]) => { if (v < f) fails.push(`d${i + 1} ${n} ${r2(v)} < ${f}`); });
+        return `<tr><td><span class="pc-dot" style="background:${d.colour}"></span>d${i + 1}</td><td>${d.colour}</td><td>${okSpan(d.lane, k.contrast, r2(d.lane))}</td><td>${okSpan(d.body, k.contrast, r2(d.body))}</td><td>${okSpan(d.text, k.onContrast, r2(d.text))}</td><td>${okSpan(avatar, 4.5, r2(avatar))}</td><td>${okSpan(dock, 3, r2(dock))}</td></tr>`;
+      }).join('');
+      const sr = c.sep.map(([label, cells]) => `<tr><td>${label}</td>${cells.map(({ v, floor, r }) => {
+        if (floor && r[0] < floor) fails.push(`${label}: ${r[1]} ${v} ${r1(r[0])} < ${floor}`);
+        return `<td title="${r[1]}">${okSpan(r[0], floor, r1(r[0]))}<br><span class="muted">${r[1]}</span></td>`;
+      }).join('')}</tr>`).join('');
+      if (c.gap[0] < t.presHGap) fails.push(`hue gap ${c.gap[1]} ${Math.round(c.gap[0])}° < ${t.presHGap}°`);
+      return `<div class="pc-check"><h4>${SKIN_NAME[id]} <span class="muted">L ${t.presLMin}–${t.presLMax} · C ${t.presC} · floor ${t.presContrast}:1</span></h4>
+        <table class="spec cvd"><tr><th>Default</th><th>Draws</th><th>Lane ≥${k.contrast}</th><th>Body ≥${k.contrast}</th><th>Tag ≥${k.onContrast}</th><th title="avatar letter on its tint, and the masthead's text on the page">As text ≥4.5</th><th>Dock ≥3</th></tr>${cr}</table>
+        <p class="small muted">Over name strips and waveform cores (information, no floor): worst ${okSpan(0, 0, r2(over[0]))} (${over[1]}). Other members' playhead lines, the arrival front and the bar cross these; there the halo or band and the ink keyline carry the mark, not the colour.</p>
+        <table class="spec cvd"><tr><th>CIEDE2000 (floor ${t.checkDe} / ${t.checkDeCvd})</th>${VISION.map((v) => `<th>${v}</th>`).join('')}</tr>${sr}</table>
+        <p class="small muted">Smallest hue gap between defaults: ${okSpan(c.gap[0], t.presHGap, Math.round(c.gap[0]) + '°')} (${c.gap[1]}, floor ${t.presHGap}°). Tritan is information only.</p>
+        <p class="small pc-under">${fails.length ? `<b>${fails.length} under the floor:</b> ${fails.join('; ')}.` : '<b>Every check meets its floor.</b>'}</p></div>`;
+    }).join('');
+  }
+
+  // ---------- the picker: hue gap to everyone in the room, then every skin's checks ----------
+  // derivePresence is pure, so the picker can keep what it has worked out (it asks for the same colours a lot)
+  const DERIVED = new WeakMap();
+  function derived(hex, k) { let m = DERIVED.get(k); if (!m) DERIVED.set(k, (m = new Map())); if (!m.has(hex)) m.set(hex, derivePresence(hex, k)); return m.get(hex); }
+  function pickerCheck(stored, room) {
+    const k0 = PK.ink, o = hexToOklch(stored);
+    const hueOf = (hex) => identityHue(hexToOklch(hex), k0);   // the hue the rule keeps, the neutral one for a grey
+    const h = hueOf(stored);
+    // between a grey and a colour, a small change to the stored colour turns its hue a lot: the picker refuses it
+    const turned = o.c > k0.cNeutral && o.c < k0.cHued;
+    const gaps = room.map((m) => ({ name: m.name, d: hueDist(h, hueOf(m.colour)) }));
+    const per = SKIN_IDS.map((id) => {
+      const k = PK[id], t = SKIN_T[id], d = derived(stored, k), p = rgbOf(d.colour);
+      const others = room.map((m) => [m.name, rgbOf(derived(m.colour, k).colour)])
+        .concat([['selection', rgbOf(t.selection)], ['playhead', rgbOf(t.playhead)], ['danger', rgbOf(t.danger)]]);
+      const worst = VISION.slice(0, 3).map((v) => { let w = [1e9, '']; others.forEach(([n, c]) => { const e = dE(p, c, v); if (e < w[0]) w = [e, n]; }); return { v, e: w[0], with: w[1], floor: floorFor(t, v) }; });
+      const contrastOk = Math.min(d.lane, d.body) >= k.contrast && d.text >= k.onContrast;
+      return { id, d, worst, contrastOk, ok: contrastOk && worst.every((w) => w.e >= w.floor) };
+    });
+    const gapOk = gaps.every((g) => g.d >= SKIN_T.ink.presHGap);
+    return { o, h, turned, gaps, gapOk, per, ok: !turned && gapOk && per.every((p) => p.ok) };
+  }
+  // The nearest hue that passes, from the hue the rule keeps (the neutral hue for a grey), keeping the stored
+  // lightness and chroma (a grey gets enough chroma to have a hue). It prefers a hue that also stays clear of the
+  // defaults nobody in the room has and of the neutral hue, so the next person to join is not blocked by it;
+  // if none does, it offers the nearest that passes in this room and names what it is close to.
+  function pickerSuggest(stored, room) {
+    const k0 = PK.ink, o = hexToOklch(stored), h0 = identityHue(o, k0);
+    const c = Math.max(o.c, 0.1), L = Math.min(0.9, Math.max(0.35, o.l));
+    const taken = new Set(room.map((m) => m.colour));
+    const spare = PRESENCE_DEFAULTS.map((hex, i) => ({ name: `the ${DEFAULT_NAMES[i]} default`, colour: hex })).filter((m) => !taken.has(m.colour))
+      .concat([{ name: `a grey member (${k0.hNeutral}°)`, colour: '#808080' }]);
+    let loose = null;
+    for (let d = 0; d <= 180; d++) {
+      for (const sgn of d ? [1, -1] : [1]) {
+        const cand = oklchToHex(L, c, (h0 + sgn * d + 360) % 360).hex;
+        if (!pickerCheck(cand, room).ok) continue;
+        const clash = spare.filter((m) => !pickerCheck(cand, [m]).ok).map((m) => m.name);
+        if (!clash.length) return { hex: cand, shift: sgn * d, clash };
+        if (!loose) loose = { hex: cand, shift: sgn * d, clash };
+      }
+    }
+    return loose;
+  }
+  function verdictHTML(stored, room, roomLabel) {
+    const v = pickerCheck(stored, room);
+    const gapTxt = v.gaps.map((g) => okSpan(g.d, SKIN_T.ink.presHGap, `${Math.round(g.d)}° to ${g.name}`)).join(' ');
+    const rows = v.per.map((p) => `<tr><td>${SKIN_NAME[p.id]}</td><td><span class="pc-dot" style="background:${p.d.colour}"></span>${p.d.colour}</td>${p.worst.map((w) => `<td>${okSpan(w.e, w.floor, r1(w.e))}<br><span class="muted">${w.with}</span></td>`).join('')}<td>${okSpan(p.contrastOk ? 1 : 0, 1, p.contrastOk ? 'met' : 'missed')}</td></tr>`).join('');
+    let out = `<p class="small"><b>Hue ${Math.round(v.h)}°${v.o.c <= SKIN_T.ink.presCNeutral ? ' (no hue of its own: the neutral hue)' : v.turned ? ` (little hue of its own: turned from ${Math.round(v.o.h)}° toward the neutral hue)` : ''}.</b> Gap to ${roomLabel} (floor ${SKIN_T.ink.presHGap}°): ${gapTxt}</p>
+      <table class="spec cvd"><tr><th>Skin</th><th>Draws</th><th>Closest, normal (≥${SKIN_T.ink.checkDe})</th><th>protan (≥${SKIN_T.ink.checkDeCvd})</th><th>deutan (≥${SKIN_T.ink.checkDeCvd})</th><th>Contrast floors</th></tr>${rows}</table>`;
+    if (v.ok) out += `<p class="small pc-verdict"><b>The picker accepts it.</b> It stores ${stored} exactly; every skin derives its own colour from it.</p>`;
+    else {
+      const s = pickerSuggest(stored, room);
+      const why = [v.turned && `its chroma (OKLCH ${v.o.c.toFixed(3)}) is between a grey's and a colour's, where a small change turns its hue a lot; choose a grey or more colour`, !v.gapOk && 'too close in hue to someone in the room', v.per.some((p) => p.worst.some((w) => w.e < w.floor)) && `too close after derivation in ${v.per.filter((p) => p.worst.some((w) => w.e < w.floor)).map((p) => SKIN_NAME[p.id]).join(', ')}`].filter(Boolean).join(', and ');
+      out += `<p class="small pc-verdict"><b>The picker refuses it:</b> ${why}. ` + (s
+        ? `It offers <span class="pc-dot" style="background:${s.hex}"></span><b class="mono">${s.hex}</b>, the nearest hue that passes (${s.shift > 0 ? '+' : ''}${s.shift}° from ${Math.round(v.h)}°, keeping the stored lightness and chroma as far as sRGB allows), which draws ${SKIN_IDS.map((id) => `<span class="pc-dot" style="background:${derived(s.hex, PK[id]).colour}"></span>${SKIN_NAME[id]}`).join(' ')}. ` +
+          (s.clash.length ? `No hue that passes here also stays clear of ${s.clash.join(' and ')}, so this one would be refused if they joined.` : 'It also stays clear of the defaults nobody here has and of the neutral hue a grey gets.')
+        : 'No hue passes with this room; it says so and offers nothing.') + '</p>';
+    }
+    return out;
+  }
+  // Chad's own colour: type or pick any stored colour, see all three skins and the picker against the hero's room
+  const HERO_ROOM = () => Object.values(STORED);
+  // The row redraws on every input; the verdict, whose suggestion is a search, waits until the input rests.
+  let tryTimer = 0;
+  function updateTry(hex, now) {
+    if (!/^#[0-9a-f]{6}$/.test(hex)) return;
+    const row = presenceRow(hex, 'Sam\u2019s colour', 'Sam');
+    const host = document.getElementById('pc-try-row');
+    host.innerHTML = row.html; row.draw(host.firstElementChild);
+    clearTimeout(tryTimer);
+    const verdict = () => { document.getElementById('pc-try-verdict').innerHTML = verdictHTML(hex, HERO_ROOM(), 'Ana, Theo, Mira and Kai'); };
+    if (now) verdict(); else tryTimer = setTimeout(verdict, 120);
+  }
+  function buildPresenceTry() {
+    const pick = document.getElementById('pc-pick'), text = document.getElementById('pc-hex');
+    const norm = (v) => { v = String(v).trim().toLowerCase(); if (!v.startsWith('#')) v = '#' + v; if (/^#[0-9a-f]{3}$/.test(v)) v = '#' + v.slice(1).split('').map((x) => x + x).join(''); return v; };
+    pick.addEventListener('input', () => { text.value = pick.value; text.removeAttribute('aria-invalid'); updateTry(pick.value); });
+    text.addEventListener('input', () => { const v = norm(text.value); const ok = /^#[0-9a-f]{6}$/.test(v); text.toggleAttribute('aria-invalid', !ok); if (ok) { pick.value = v; updateTry(v); } });
+    document.querySelectorAll('[data-try]').forEach((b) => b.addEventListener('click', () => { text.value = b.dataset.try; pick.value = b.dataset.try; updateTry(b.dataset.try, true); }));
+    updateTry(norm(text.value), true);
+  }
+  // Every machine must draw a member the same way, so the rule may not depend on what was asked before. Derive a
+  // fixed set of stored colours (the ones above, a sweep through the fold just before pure blue, and a spread of
+  // others) in every skin, then again in the reverse order, asking for nearby hues before each, and compare.
+  function checkPurity() {
+    const set = PRESENCE_DEFAULTS.concat(EDGE_CASES.map((e) => e[0]));
+    for (let j = 0; j < 60; j++) set.push(oklchToHex(0.3 + (j % 6) * 0.04, 0.2, 263.8 + j * 0.01).hex);
+    for (let j = 0; j < 240; j++) set.push('#' + ((j * 2654435761) >>> 8).toString(16).padStart(6, '0').slice(-6));
+    const first = {};
+    SKIN_IDS.forEach((id) => set.forEach((hex) => { first[id + hex] = derivePresence(hex, PK[id]).colour; }));
+    let diff = 0;
+    SKIN_IDS.slice().reverse().forEach((id) => set.slice().reverse().forEach((hex) => {
+      cuspL((hexToOklch(hex).h + 0.04) % 360); derivePresence(set[(set.indexOf(hex) + 7) % set.length], PK[id]);
+      if (derivePresence(hex, PK[id]).colour !== first[id + hex]) diff++;
+    }));
+    document.getElementById('pc-pure').innerHTML = `<b>Purity check, run on load:</b> ${set.length} stored colours × 3 skins derived twice, in opposite orders with other hues asked for in between: ${okSpan(diff ? 0 : 1, 1, diff ? diff + ' differ' : 'all the same')}.`;
+  }
+  // The near-collision: navy and sky look nothing alike as stored, because lightness tells them apart; the rule
+  // takes lightness away, so in a dark room they meet, and under deutan they are the same colour.
+  function buildCollision() {
+    const a = '#1e3a8a', b = '#7dd3fc', A = rgbOf(a), B = rgbOf(b);
+    const sw = (rgb, label) => `<span class="pc-sw"><span class="pc-chip" style="background:${hexStr(rgb)}"></span><span class="mono">${label}</span></span>`;
+    const storedRow = `<tr><td>Stored</td><td>${sw(A, a)} ${sw(B, b)}</td><td>${sw(sim(A, 'deutan'), 'deutan')} ${sw(sim(B, 'deutan'), '')}</td>${VISION.slice(0, 3).map((v) => `<td>${r1(dE(A, B, v))}</td>`).join('')}</tr>`;
+    const rows = SKIN_IDS.map((id) => {
+      const t = SKIN_T[id], x = rgbOf(derivePresence(a, PK[id]).colour), y = rgbOf(derivePresence(b, PK[id]).colour);
+      return `<tr><td>${SKIN_NAME[id]}</td><td>${sw(x, hexStr(x))} ${sw(y, hexStr(y))}</td><td>${sw(sim(x, 'deutan'), 'deutan')} ${sw(sim(y, 'deutan'), '')}</td>${VISION.slice(0, 3).map((v) => `<td>${okSpan(dE(x, y, v), floorFor(t, v), r1(dE(x, y, v)))}</td>`).join('')}</tr>`;
+    }).join('');
+    const room = [{ name: 'Ana', colour: STORED.ana.colour }, { name: 'Theo', colour: STORED.theo.colour }, { name: 'Jo (navy)', colour: a }];
+    document.getElementById('pc-collide').innerHTML = `<div class="pc-two"><div>
+      <table class="spec cvd"><tr><th></th><th>Navy, sky</th><th>As a deutan sees them</th><th>normal</th><th>protan</th><th>deutan</th></tr>${storedRow}${rows}</table>
+      <p class="small muted">Stored, they are CIEDE2000 ${r1(dE(A, B, 'normal'))} apart, almost all of it lightness (OKLCH L ${r2(hexToOklch(a).l)} and ${r2(hexToOklch(b).l)}); their hues are only ${r1(hueDist(hexToOklch(a).h, hexToOklch(b).h))}° apart. The rule keeps the hue and replaces lightness with the skin's band, so what told them apart is gone: in Ink and Velvet they stay apart in normal vision but are almost one colour to a deutan. Daylight keeps some of it by accident: navy's hue is most vivid at a low lightness, so it lands at L ${r2(derivePresence(a, PK.daylight).l)} with chroma ${derivePresence(a, PK.daylight).c.toFixed(2)}, sky at L ${r2(derivePresence(b, PK.daylight).l)} with ${derivePresence(b, PK.daylight).c.toFixed(2)}.</p>
+    </div><div>
+      <p class="small"><b>The rule that prevents it.</b> Two members' stored hues must be at least <code>--presence-h-gap</code> (${SKIN_T.ink.presHGap}°) apart in OKLCH, and in every skin their derived colours must be at least ΔE2000 ${SKIN_T.ink.checkDe} apart in normal vision and ${SKIN_T.ink.checkDeCvd} under protan and deutan simulation (Machado 2009, in linear RGB), and as far from that skin's selection, playhead and danger. The gap is the rule a person can see in the picker (a ring of hues with the taken ones blocked); the ΔE check catches confusion lines the gap misses, such as blue against violet for a deutan. The defaults pass both in all three skins.</p>
+      <p class="small">Jo has navy in a room with Ana and Theo. Mira opens the picker and chooses sky:</p>
+      ${verdictHTML(b, room, 'the room')}
+    </div></div>`;
+  }
+
   // ---------- skins and the playhead top ----------
   // A skin is only token values (the :root[data-skin] blocks). Switching one re-reads every token, recomputes
   // each member's text colour, redraws every canvas and recomputes every printed ratio from the live values.
   const SKINS = {
-    ink: ['Ink', 'the default room: ink-black, greyscale chrome; only the people (neon, with halos) and the sound are lit.'],
+    ink: ['Ink', 'the default room: ink-black, greyscale chrome; only the people (bright, with halos) and the sound are lit.'],
     velvet: ['Velvet', 'an aubergine listening room: plum-tinted chrome, rounder corners, wider and deeper halos; the same people and track colours.'],
-    daylight: ['Daylight', 'a light room: nothing glows, so people are thick rings, tinted bands and ink-cased tags, darker than the neon and no longer the only light.'],
+    daylight: ['Daylight', 'a light room: nothing glows, so people are thick rings, tinted bands and ink-cased tags, darker than in Ink and no longer the only light.'],
   };
   let ready = false;
   function writeHash() {
@@ -2479,8 +3002,8 @@ ul.risks b { color: var(--color-text); }
   }
   function retheme() {
     readTheme();
-    applyOnPresence();
-    readMembers();
+    deriveMembers();
+    applyPresence();
     sizeHero();
     buildClips(); buildPlayheads();
     buildSwatches(); buildCvdTable(); buildScales();
@@ -2493,16 +3016,15 @@ ul.risks b { color: var(--color-text); }
     setPlayhead('b', true);
     setSkin('ink', true);
     fromHash();
-    readTheme();
+    readAllSkins();
+    deriveMembers();
     buildHero();
-    applyOnPresence();
-    readMembers();
     sizeHero();
     buildButtons(); buildHeaders(); buildTransports();
-    applyOnPresence();
-    readMembers();
+    applyPresence();
     buildClips(); buildPlayheads();
     buildSwatches(); buildCvdTable(); buildType(); buildScales();
+    buildPresenceTokens(); checkPurity(); buildPresenceGrid(); buildPresenceTry(); buildPresenceChecks(); buildCollision();
     demos.join = demoCanvas('join-canvas', 'join-stage', 40); drawJoin();
     demos.xfer = demoCanvas('xfer-canvas', 'xfer-stage', 40); drawXfer(0.62, 0);
     demos.audio = demoCanvas('audio-canvas', 'audio-stage', 0);
