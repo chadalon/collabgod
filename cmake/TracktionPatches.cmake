@@ -84,7 +84,7 @@ set(_tg "${tracktion_SOURCE_DIR}/modules/tracktion_graph")
 #    every beat that sounded clicky on some beats and dull on others). The preroll is now
 #    never below 0; --projection-test plays a click on every beat across the block and fails
 #    without it.
-#    Upstream: to be reported (#182).
+#    Upstream: reported as Tracktion/tracktion_engine#553 on 2026-12-19 (#182).
 set(_te_preroll_fixed "        // before t, so the first frames read do not ramp in from silence. Never before a
         // t below 0, a clip starting inside the block, which is silence there already (#187).
         const auto preroll = std::max<SampleCount> (0, std::min<SampleCount> (t, static_cast<SampleCount> (primeFrames)));")
@@ -141,7 +141,9 @@ collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
 #    clearThreads() is a thread that may not run alongside another (setNode, setNumThreads,
 #    clearNode, prepareToPlay), so the count needs no lock of its own. --projection-test posts
 #    graphs while it plays and fails without it.
-#    Upstream: to be reported (#182).
+#    Upstream: Tracktion/tracktion_engine#520, from another app's report (JUCE forum topic
+#    70099). Its fix, #527, is the same change and is on Tracktion's feature/v3.6 branch
+#    since 2026-12-16 (8c2c9f93), not yet on develop, which the pin follows (#182).
 collabgod_patch_source("${_tg}/tracktion_graph/tracktion_LockFreeMultiThreadedNodePlayer.h"
 "    RealTimeSpinLock processMutex;
     std::unique_ptr<ThreadPool> threadPool;"
@@ -198,7 +200,9 @@ void LockFreeMultiThreadedNodePlayer::createThreads()
 #    reader no end, and clears after the end in the node, with the node's own. Nothing the old
 #    graph shares with the new one changes. --projection-test shortens a clip while it plays
 #    and fails without it.
-#    Upstream: to be reported (#182).
+#    Upstream: Tracktion/tracktion_engine#523, from another app's report (JUCE forum topic
+#    70102). Its fix, #535, is still open; it leaves the clip's start and offset out of the
+#    hash as well, and gives the kept reader its new place in processSection (#182).
 collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
 "    hash_combine (stateHash, removeRoundingError (editPositionTime.getStart()));
     hash_combine (stateHash, removeRoundingError (editPositionTime.getEnd()));
