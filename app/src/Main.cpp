@@ -89,6 +89,12 @@ namespace collabgod
                    "5,000 clips,\n"
                    "                               and compressed and stretched clips playing, on a simulated sound "
                    "card\n"
+                   "  --engine-bench --cold-files <folder>\n"
+                   "                               Instead: play clips from the audio files in a folder this machine "
+                   "has not\n"
+                   "                               read since its disk was connected, and count missed reads and "
+                   "late blocks\n"
+                   "                               (docs/realtime.md, \"Files not read before\")\n"
                    "  --realtime-test              Run the audio thread's rule tests (docs/realtime.md) on simulated "
                    "sound cards,\n"
                    "                               without a window\n"
@@ -285,7 +291,16 @@ namespace collabgod
 
             if (args.contains ("--engine-bench"))
             {
-                quitWith (runEngineBench());
+                if (! args.contains ("--cold-files"))
+                    quitWith (runEngineBench());
+                else if (const auto folder = valueAfter (args, "--cold-files"); folder.isNotEmpty())
+                    quitWith (
+                        runColdFilesBench (juce::File::getCurrentWorkingDirectory().getChildFile (folder), std::cout));
+                else
+                {
+                    std::cerr << "--cold-files needs a folder of audio files" << std::endl;
+                    quitWith (2);
+                }
                 return;
             }
 

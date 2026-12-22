@@ -75,7 +75,7 @@ The rebuild is the cost, not the change to the edit, and it is in line with the 
 | WAV, sped up 1.25 times (resampled) | 275 Hz | 0.12 ms (0.70) | 0 of 100 | 0 of 280 |
 | WAV, pitched up 2 semitones (SoundTouch) | 247 Hz | 0.10 ms (2.69) | 0 of 100 | 0 of 280 |
 
-Every format plays at the right pitch with no missed reads, and well inside a 10 ms block. SoundTouch's worst block, at 2.7 ms, is the one to watch with many stretched clips on a slower machine. These are 1-second files on a fast disk, and `--edit-check` writes its tones just before it plays, so every read it makes is already cached. Nothing has measured a large library on a slow disk, or a clip whose file has not been read yet; #185 does.
+Every format plays at the right pitch with no missed reads, and well inside a 10 ms block. SoundTouch's worst block, at 2.7 ms, is the one to watch with many stretched clips on a slower machine. These are 1-second files on a fast disk, and `--edit-check` writes its tones just before it plays, so every read it makes is already cached. Nothing had measured a large library on a slow disk, or a clip whose file has not been read yet. #185 measured the second: the clip is silent until the read lands and then cut in, which a patch to Tracktion now fades in (`docs/realtime.md`, "Files not read before"). The slow disk is measured on a maintainer's machine with `--engine-bench --cold-files`, described there.
 
 ## Amendment (#224, 2026-12-13)
 

@@ -28,6 +28,9 @@
 #include <algorithm>
 #include <iostream>
 #include <limits>
+#include <map>
+#include <optional>
+#include <sstream>
 #include <thread>
 #include <unordered_map>
 
@@ -2988,6 +2991,366 @@ namespace collabgod
             r.expect (loudest > 0.05f, "the .aifc clip makes sound: loudest " + juce::String (loudest, 3));
             r.expect (most < 1e-4f, "and the same sound as the WAV: largest difference " + juce::String (most, 7));
         }
+
+        //==============================================================================
+        /**
+            A clip from a file not read before never starts with a hard edge (#185). Tracktion maps
+            a WAV or AIFF file on a thread that looks for new files every 20 ms, and decodes a
+            compressed file from its start on another; until then the clip's reads miss, and
+            WaveNodeRealTime plays silence rather than wait. The first read to land was blended in
+            over 10 samples from that silence: the waveform at its full level within a quarter of a
+            millisecond, wherever it had got to. cmake/TracktionPatches.cmake's patch 7 brings the
+            clip back over 10 ms instead.
+
+            Every case here uses a file under a new name, which is all "not read before" means to
+            Tracktion; --engine-bench --cold-files measures files the system has not read either.
+            Play is pressed with nothing between it and the batch that made the clip, and the first
+            blocks are rendered at once, so the reads miss in most cases, as they do on a busy
+            machine or a slow disk. A case whose reads all landed in time says so and is judged the
+            same way, except from inside a clip, where Tracktion's own 40-sample start is all there
+            is and is not this test's business.
+        */
+        void testFilesNotReadBefore (Results& r)
+        {
+            say ("A clip from a file not read before starts from silence, with no hard edge");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            pumpUntil ([&] { return f.host->isSettled(); }, settleWaitMs);
+            auto& transport = f.host->getEdit().getTransport();
+            auto& cache = f.host->getEdit().engine.getAudioFileManager().cache;
+
+            // Low, so that an edge stands far above the tone's own largest step between samples.
+            const auto tone = [] (int i)
+            {
+                return 0.25f
+                       * static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * 110.0 * i / sampleRate));
+            };
+            juce::WavAudioFormat wav;
+            juce::AiffAudioFormat aiff;
+            juce::FlacAudioFormat flac;
+
+            struct Unread
+            {
+                juce::String name;
+                juce::File file;
+                double offset; ///< where in the file the clip starts
+                double length; ///< of the clip: long enough to still be playing once a slow runner's read lands
+                bool mustMiss; ///< far enough into a compressed file that the decoder cannot be there yet
+            };
+            const std::vector<Unread> materials {
+                { "WAV", writeAudio (temp.folder.getChildFile ("tone.wav"), 4.0, tone, wav), 0.0, 3.5, false },
+                { "AIFF", writeAudio (temp.folder.getChildFile ("tone.aiff"), 4.0, tone, aiff), 0.0, 3.5, false },
+                { "FLAC, from 40 s in", writeAudio (temp.folder.getChildFile ("tone.flac"), 60.0, tone, flac), 40.0,
+                  19.0, true },
+            };
+            const std::vector<juce::String> ways { "play pressed at once, from the clip's start",
+                                                   "play pressed at once, from inside the clip",
+                                                   "added under the playhead while playing" };
+            constexpr int tries = 3;
+            constexpr int maxBlocks = 1800, blocksAfter = 12;
+            constexpr double clipStart = 1.0;
+            // What a 10 ms line from silence adds to the tone's own step is under a tenth of it; a
+            // 10-sample one, over ten times it; Tracktion's 40 samples, about three times it.
+            constexpr float limit = 1.5f;
+
+            int serial = 0, missedMapped = 0;
+            for (const auto& material : materials)
+                for (const auto& way : ways)
+                    for (int attempt = 0; attempt < tries; ++attempt)
+                    {
+                        const auto name = material.name + ", " + way + ", try " + juce::String (attempt + 1);
+                        // The same audio under a name Tracktion has not seen.
+                        const auto file = temp.folder.getChildFile ("unread-" + juce::String (++serial)
+                                                                    + material.file.getFileExtension());
+                        if (! r.expect (material.file.copyFileTo (file), name + ": the file is copied"))
+                            continue;
+
+                        f.stop();
+                        f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}},
+                            {"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+                        f.projection->finishFades();
+                        const auto clipAt = [&] (double start)
+                        {
+                            return commands (
+                                R"([{"type":"clipAdd","args":{"id":"c","trackId":"t1","start":)"
+                                + juce::String (start, 6) + R"(,"length":)" + juce::String (material.length)
+                                + R"(,"offset":)" + juce::String (material.offset)
+                                + R"(,"gainDb":0,"fadeIn":0.01,"fadeOut":0.01,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
+                                + juce::String::repeatedString ("e", 64) + R"(","file":)" + fileJson (file) + "}}])");
+                        };
+
+                        auto* d = f.device();
+                        if (d == nullptr)
+                            continue;
+                        const bool whilePlaying = way.startsWith ("added");
+                        if (whilePlaying)
+                        {
+                            if (! f.start (clipStart))
+                                continue;
+                            f.play (4);
+                        }
+                        d->startRecording (maxBlocks * block);
+                        cache.hasCacheMissed (true);
+                        if (whilePlaying)
+                        {
+                            f.batch (clipAt (transport.getPosition().inSeconds() - 0.3));
+                        }
+                        else
+                        {
+                            f.batch (clipAt (clipStart));
+                            transport.setPosition (
+                                te::TimePosition::fromSeconds (way.contains ("inside") ? clipStart + 0.5 : clipStart));
+                            transport.play (false);
+                            f.stoppedSinceStart = false;
+                        }
+
+                        // At once, with no time given to Tracktion's threads; then at about a quarter of
+                        // real time until the clip has sounded for a while.
+                        const auto began = juce::Time::getMillisecondCounterHiRes();
+                        double heardAfterMs = 0.0;
+                        int rendered = 0, soundingFor = 0;
+                        bool missed = false;
+                        while (rendered < maxBlocks && soundingFor < blocksAfter)
+                        {
+                            d->resetOutputPeak();
+                            f.render (1);
+                            ++rendered;
+                            missed = cache.hasCacheMissed (true) || missed;
+                            soundingFor = d->outputPeak() > 1e-4f ? soundingFor + 1 : 0;
+                            if (soundingFor == 1)
+                                heardAfterMs = juce::Time::getMillisecondCounterHiRes() - began;
+                            if (rendered > 2 && soundingFor == 0)
+                                juce::Thread::sleep (2);
+                        }
+                        const auto stopped = f.stoppedSinceStart || ! transport.isPlaying();
+                        f.stop();
+                        if (stopped)
+                            continue; // #101
+                        const auto& heard = d->getRecording();
+                        const auto samples = std::min (heard.getNumSamples(), rendered * block);
+
+                        int onset = -1;
+                        for (int i = 0; i < samples && onset < 0; ++i)
+                            if (std::abs (heard.getSample (0, i)) > 1e-6f)
+                                onset = i;
+                        if (! r.expect (onset >= 0 && samples - onset >= 10 * block,
+                                        name + ": the clip sounds within " + juce::String (maxBlocks) + " blocks"))
+                            continue;
+
+                        // The tone's own largest step, once it is all the way in, against the largest
+                        // over the 30 ms it comes in.
+                        const auto in = onset + 3 * block;
+                        const auto own = largestStep (heard, in, samples);
+                        const auto edge = largestStep (heard, std::max (1, onset), in);
+                        const auto ratio = own > 0.0f ? edge / own : 0.0f;
+                        missedMapped += missed && ! material.mustMiss ? 1 : 0;
+
+                        say ("  " + name + ": first heard in block " + juce::String (onset / block) + ", "
+                             + juce::String (heardAfterMs, 1) + " ms after, "
+                             + (missed ? "after reads that missed" : "every read landed") + "; largest step coming in "
+                             + juce::String (ratio, 2) + " times the tone's own");
+                        if (material.mustMiss)
+                            r.expect (missed, name + ": its first reads miss, the decoder being far behind");
+                        if (missed || ! way.contains ("inside"))
+                            r.expect (ratio <= limit, name + ": it comes in from silence with no hard edge: a step "
+                                                          + juce::String (ratio, 2) + " times the tone's own, in block "
+                                                          + juce::String (onset / block));
+                    }
+
+            r.expect (missedMapped > 0, "some WAV and AIFF clips were played before Tracktion had mapped their file: "
+                                            + juce::String (missedMapped) + " of "
+                                            + juce::String (2 * tries * static_cast<int> (ways.size())));
+        }
+
+        //==============================================================================
+        /**
+            What patch 7 remembers of a missed read is for the block after it, not for a later
+            play (#185, found in review).
+
+            A read that missed left the clip's node waiting to bring the clip back over 10 ms, and
+            a stop kept it waiting. Play from before the clip, once its file had arrived, then
+            faded in the clip's first 10 ms, and its attack was gone: half the level at the first
+            sample of a clip that starts on a peak. Here a clip's first read misses, play stops,
+            the file is given time to arrive, and play starts again, from before the clip and from
+            inside it. What is heard must be what is heard with no missed read before it, sample
+            for sample.
+        */
+        void testAnEarlierMissedReadIsForgotten (Results& r)
+        {
+            say ("A read that missed before a stop does not soften the clip when play starts again");
+
+            const TempFolder temp;
+            const ScopedSilentLog silent;
+            Fixture f (temp.folder);
+            pumpUntil ([&] { return f.host->isSettled(); }, settleWaitMs);
+            auto& transport = f.host->getEdit().getTransport();
+            auto& cache = f.host->getEdit().engine.getAudioFileManager().cache;
+
+            // On a peak wherever a whole second into it a clip starts, so a fade there is seen at once.
+            const auto tone = [] (int i)
+            {
+                return 0.25f
+                       * static_cast<float> (std::cos (juce::MathConstants<double>::twoPi * 110.0 * i / sampleRate));
+            };
+            juce::WavAudioFormat wav;
+            juce::FlacAudioFormat flac;
+
+            struct Peak
+            {
+                juce::String name;
+                juce::File file;
+                double offset; ///< where in the file the clip starts
+                int waitMs; ///< for the file to be mapped, or decoded as far as the clip
+                bool mustMiss; ///< far enough into a compressed file that the decoder cannot be there yet
+            };
+            const std::vector<Peak> materials {
+                { "WAV", writeAudio (temp.folder.getChildFile ("peak.wav"), 4.0, tone, wav), 0.0, 400, false },
+                { "FLAC, from 40 s in", writeAudio (temp.folder.getChildFile ("peak.flac"), 60.0, tone, flac), 40.0,
+                  2500, true },
+            };
+            constexpr double clipStart = 1.0;
+            constexpr int tries = 3, compared = 3 * block;
+            int serial = 0;
+
+            // What is heard of the clip's first three blocks when play starts 2.5 blocks before it, or
+            // a quarter of a second into it, on a file given time to arrive; after a first read that
+            // missed and a stop, if asked. Nothing if that read landed, or a later one missed.
+            const auto heardFrom = [&] (const Peak& material, bool fromInside,
+                                        bool afterMiss) -> std::optional<std::vector<float>>
+            {
+                const auto file =
+                    temp.folder.getChildFile ("earlier-" + juce::String (++serial) + material.file.getFileExtension());
+                auto* d = f.device();
+                if (d == nullptr || ! material.file.copyFileTo (file))
+                    return std::nullopt;
+                f.stop();
+                f.batch (commands (R"([{"type":"engineReset","args":{"reason":"next case"}},
+                    {"type":"trackAdd","args":{"id":"t1","after":""}}])"));
+                f.batch (commands (
+                    R"([{"type":"clipAdd","args":{"id":"c","trackId":"t1","start":)" + juce::String (clipStart, 6)
+                    + R"(,"length":3,"offset":)" + juce::String (material.offset)
+                    + R"(,"gainDb":0,"fadeIn":0,"fadeOut":0.01,"fadeInCurve":0,"fadeOutCurve":0,"sampleHash":")"
+                    + juce::String::repeatedString ("e", 64) + R"(","file":)" + fileJson (file) + "}}])"));
+                const auto playFrom = [&] (double seconds)
+                {
+                    transport.setPosition (te::TimePosition::fromSeconds (seconds));
+                    transport.play (false);
+                    f.stoppedSinceStart = false;
+                };
+
+                if (afterMiss)
+                {
+                    cache.hasCacheMissed (true);
+                    playFrom (clipStart + 0.5);
+                    f.render (2);
+                    const auto missed = cache.hasCacheMissed (true);
+                    f.stop();
+                    if (! missed)
+                        return std::nullopt;
+                }
+                pumpFor (material.waitMs);
+                f.render (4);
+                f.projection->finishFades();
+
+                constexpr int blocks = 16;
+                d->startRecording (blocks * block);
+                cache.hasCacheMissed (true);
+                playFrom (fromInside ? clipStart + 0.25 : clipStart - 2.5 * block / sampleRate);
+                f.render (blocks);
+                const auto stopped = f.stoppedSinceStart || ! transport.isPlaying();
+                f.stop();
+                if (cache.hasCacheMissed (true) || stopped) // the file had not arrived yet, or #101
+                    return std::nullopt;
+
+                const auto& heard = d->getRecording();
+                int onset = -1;
+                for (int i = 0; i < heard.getNumSamples() && onset < 0; ++i)
+                    if (std::abs (heard.getSample (0, i)) > 1e-6f)
+                        onset = i;
+                if (onset < 0 || heard.getNumSamples() - onset < compared)
+                    return std::nullopt;
+                return std::vector<float> (heard.getReadPointer (0) + onset,
+                                           heard.getReadPointer (0) + onset + compared);
+            };
+
+            for (const auto& material : materials)
+                for (const auto fromInside : { false, true })
+                {
+                    const auto name =
+                        material.name + ", play from "
+                        + (fromInside ? juce::String ("inside the clip") : juce::String ("before the clip"));
+                    std::optional<std::vector<float>> plain, after;
+                    for (int attempt = 0; attempt < tries && ! plain; ++attempt)
+                        plain = heardFrom (material, fromInside, false);
+                    for (int attempt = 0; attempt < tries && ! after; ++attempt)
+                        after = heardFrom (material, fromInside, true);
+                    r.expect (plain.has_value(), name + ": the clip plays with every read landing");
+                    if (! plain)
+                        continue;
+                    if (! after)
+                    {
+                        // A WAV file can be mapped before the first block is played; the FLAC cannot be decoded.
+                        say ("  " + name + ": no first read missed in " + juce::String (tries) + " tries");
+                        r.expect (! material.mustMiss, name + ": its first read misses, the decoder being far behind");
+                        continue;
+                    }
+                    float differs = 0.0f;
+                    for (std::size_t i = 0; i < plain->size(); ++i)
+                        differs = std::max (differs, std::abs ((*plain)[i] - (*after)[i]));
+                    say ("  " + name + ": first sample " + juce::String ((*plain)[0], 4) + ", and "
+                         + juce::String ((*after)[0], 4) + " after a read that missed and a stop");
+                    r.expect (differs <= 1e-5f,
+                              name
+                                  + ": after a read that missed, a stop and time for the file to arrive, the clip "
+                                    "sounds as it does with no missed read: its first 30 ms differ by "
+                                  + juce::String (differs, 5));
+                }
+        }
+
+        //==============================================================================
+        /** --engine-bench --cold-files, which a maintainer runs on a slow disk (#185), still runs:
+            on a folder of tones, where it has nothing to find. */
+        void testColdFilesBenchRuns (Results& r)
+        {
+            say ("The bench for files not read before runs");
+
+            const TempFolder temp;
+            const auto library = temp.folder.getChildFile ("library");
+            library.getChildFile ("more").createDirectory();
+            for (int i = 0; i < 15; ++i)
+                writeTone (
+                    library.getChildFile (i % 2 == 0 ? "more" : ".").getChildFile ("tone-" + juce::String (i) + ".wav"),
+                    110.0 * (1 + i), 1.0, 0.1f);
+            library.getChildFile ("notes.txt").replaceWithText ("not audio");
+            // What macOS leaves beside files on a FAT or exFAT disk, and a disk's own hidden folder: not
+            // audio, and they sort before every file that is.
+            for (int i = 0; i < 15; ++i)
+                library.getChildFile (i % 2 == 0 ? "more" : ".")
+                    .getChildFile ("._tone-" + juce::String (i) + ".wav")
+                    .replaceWithText ("Mac OS X        ");
+            library.getChildFile (".Trashes").createDirectory();
+            writeTone (library.getChildFile (".Trashes").getChildFile ("deleted.wav"), 110.0, 1.0, 0.1f);
+            // And a file with an audio file's name that the engine cannot read.
+            library.getChildFile ("zz-broken.wav").replaceWithText ("not audio either");
+
+            std::ostringstream report;
+            const auto code = runColdFilesBench (library, report, 16);
+            const juce::String text (report.str());
+            r.expect (code == 0, "it runs on 16 files: exit " + juce::String (code) + "\n" + text);
+            r.expect (text.contains ("16 of its 16 audio files") && text.contains ("## Opened, and played at once")
+                          && text.contains ("## Added under the playhead while playing"),
+                      "and reports both ways of playing them, leaving out hidden files and folders:\n" + text);
+            r.expect (text.contains ("The engine could read 8 of these 8 files.")
+                          && text.contains ("The engine could read 7 of these 8 files.")
+                          && text.contains ("It could not read `zz-broken.wav`"),
+                      "and says which files the engine could not read:\n" + text);
+
+            std::ostringstream tooFew;
+            r.expect (runColdFilesBench (library.getChildFile ("more"), tooFew, 16) == 2,
+                      "a folder with too few files is refused: " + juce::String (tooFew.str()));
+        }
     }
 
     int runProjectionTests()
@@ -3018,6 +3381,9 @@ namespace collabgod
         testHeadroom (r);
         testFilesThatCannotBeRead (r);
         testAifcFilesPlay (r);
+        testFilesNotReadBefore (r);
+        testAnEarlierMissedReadIsForgotten (r);
+        testColdFilesBenchRuns (r);
 
         std::cout << (r.failed == 0 ? "PASS" : "FAILED") << ": " << r.passed << " passed, " << r.failed << " failed"
                   << std::endl;
@@ -3294,6 +3660,330 @@ namespace collabgod
             say ("\nA block is 10 ms. The transport stopped by itself " + juce::String (stopsSeen)
                  + " times in all (#101); the blocks around each stop are left out.");
         }
+    }
+
+    //==============================================================================
+    namespace
+    {
+        constexpr double coldClipSeconds = 1.0;
+        constexpr int coldTracks = 8;
+        constexpr double blockMs = 1000.0 * block / sampleRate;
+
+        /** Every other clip starts this far into its file. Tracktion keeps the first second of a
+            file it has a reader for in memory, from a thread of its own, so a clip from a file's
+            start finds its first pages there; one from further in is the first to touch them. A
+            file shorter than this is silent in such a clip. */
+        constexpr double coldOffsetSeconds = 2.0;
+
+        juce::var coldClip (int index, double start, const juce::File& file)
+        {
+            auto* args = new juce::DynamicObject();
+            args->setProperty ("id", "c" + juce::String (index));
+            args->setProperty ("trackId", "t" + juce::String (index % coldTracks));
+            args->setProperty ("start", start);
+            args->setProperty ("length", coldClipSeconds);
+            args->setProperty ("offset", (index / coldTracks) % 2 == 1 ? coldOffsetSeconds : 0.0);
+            args->setProperty ("gainDb", -12.0);
+            args->setProperty ("fadeIn", 0.0);
+            args->setProperty ("fadeOut", 0.01);
+            args->setProperty ("fadeInCurve", 0.0);
+            args->setProperty ("fadeOutCurve", 0.0);
+            args->setProperty ("sampleHash", juce::String::repeatedString ("e", 64));
+            args->setProperty ("file", file.getFullPathName());
+            auto* command = new juce::DynamicObject();
+            command->setProperty ("type", "clipAdd");
+            command->setProperty ("args", juce::var (args));
+            return juce::var (command);
+        }
+
+        /** What playing `blocks` blocks at real time found. */
+        struct ColdBlocks
+        {
+            std::vector<double> ms; ///< how long each block took on the audio thread
+            std::vector<bool> missed; ///< whether a clip's read missed the file cache in it
+            int stops = 0; ///< times the transport stopped by itself (#101)
+
+            int slow() const
+            {
+                return static_cast<int> (std::count_if (ms.begin(), ms.end(), [] (double v) { return v > blockMs; }));
+            }
+
+            int missedIn (int from, int to) const
+            {
+                int n = 0;
+                for (int b = std::max (0, from); b < std::min (to, static_cast<int> (missed.size())); ++b)
+                    n += missed[static_cast<std::size_t> (b)] ? 1 : 0;
+                return n;
+            }
+        };
+
+        /** Plays `blocks` blocks, each on a thread of its own as a driver's would be, and each no
+            sooner than a block's length after the one before it started, so the disk and Tracktion's
+            file threads always have the time a sound card would give them. `before (block)` runs on
+            this thread, the message thread, before each. Whatever holds this thread up, a slow
+            `before` or a block that waited for the disk, makes the run longer: blocks are never
+            played back to back to catch up, which would leave a file no time to arrive and count
+            clips as late that a sound card would have played on time (#185, found in review). */
+        ColdBlocks playCold (const Fixture& f, int blocks, const std::function<void (int)>& before)
+        {
+            ColdBlocks found;
+            auto* d = f.device();
+            if (d == nullptr)
+                return found;
+            auto& transport = f.host->getEdit().getTransport();
+            auto& cache = f.host->getEdit().engine.getAudioFileManager().cache;
+            cache.hasCacheMissed (true);
+            for (int b = 0; b < blocks; ++b)
+            {
+                if (before != nullptr)
+                    before (b);
+                const auto next = juce::Time::getMillisecondCounterHiRes() + blockMs;
+                double took = 0.0;
+                std::thread audio (
+                    [d, &took]
+                    {
+                        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                        d->render (1);
+                        took = juce::Time::getMillisecondCounterHiRes() - t0;
+                    });
+                audio.join();
+                found.ms.push_back (took);
+                found.missed.push_back (cache.hasCacheMissed (true));
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+                if (! transport.isPlaying())
+                {
+                    ++found.stops;
+                    transport.play (false);
+                }
+                // Sleeps wake late by up to a millisecond: sleep short of it, then give way until it is time.
+                if (const auto wait = next - juce::Time::getMillisecondCounterHiRes(); wait >= 2.0)
+                    juce::Thread::sleep (static_cast<int> (wait) - 1);
+                while (juce::Time::getMillisecondCounterHiRes() < next)
+                    std::this_thread::yield();
+            }
+            return found;
+        }
+    }
+
+    int runColdFilesBench (const juce::File& folder, std::ostream& out, int maxFiles)
+    {
+        sayTo = &out;
+        const struct Restore
+        {
+            Restore() = default;
+            Restore (const Restore&) = delete;
+            Restore& operator= (const Restore&) = delete;
+            Restore (Restore&&) = delete;
+            Restore& operator= (Restore&&) = delete;
+            ~Restore() { sayTo = &std::cout; }
+        } restore;
+
+        say ("# Clips from files not read before\n");
+        say (juce::SystemStats::getOperatingSystemName() + ", " + juce::SystemStats::getCpuModel() + ", "
+             + juce::String (juce::SystemStats::getNumCpus()) + " CPUs\n");
+        if (! folder.isDirectory())
+        {
+            say ("`" + folder.getFullPathName() + "` is not a folder.");
+            return 2;
+        }
+
+        // By name only: nothing here opens a file before the engine does. Hidden files and folders are
+        // left out, by their name too: macOS writes a "._name.wav" beside a file on a FAT or exFAT disk
+        // to hold what the disk cannot, and they sort first, are not audio, and would be half the
+        // files played (#185, found in review). So are a disk's own folders, such as ".Trashes".
+        auto all = folder.findChildFiles (juce::File::findFiles | juce::File::ignoreHiddenFiles, true,
+                                          "*.wav;*.aif;*.aiff;*.aifc;*.flac;*.ogg;*.mp3");
+        all.removeIf (
+            [&folder] (const juce::File& file)
+            { return ("/" + file.getRelativePathFrom (folder).replaceCharacter ('\\', '/')).contains ("/."); });
+        all.sort();
+        juce::Array<juce::File> files;
+        const auto use = std::min (all.size(), std::max (2, maxFiles));
+        for (int i = 0; i < use; ++i)
+            files.add (all[static_cast<int> (static_cast<juce::int64> (i) * all.size() / use)]);
+        std::map<juce::String, int> kinds;
+        for (const auto& file : files)
+            ++kinds[file.getFileExtension().toLowerCase().trimCharactersAtStart (".")];
+        juce::StringArray kindList;
+        for (const auto& [kind, count] : kinds)
+            kindList.add (juce::String (count) + " " + kind);
+        say ("`" + folder.getFullPathName() + "`: " + juce::String (files.size()) + " of its "
+             + juce::String (all.size()) + " audio files (" + kindList.joinIntoString (", ")
+             + "), spread across the folder.\n");
+        if (files.size() < 2 * coldTracks)
+        {
+            say ("Too few to measure: it needs at least " + juce::String (2 * coldTracks) + ".");
+            return 2;
+        }
+
+        say ("Each file is played by one clip of " + juce::String (coldClipSeconds, 0)
+             + " s, half of them from the "
+               "file's start and half from "
+             + juce::String (coldOffsetSeconds, 0)
+             + " s in (silent if the file is shorter), on a simulated sound card at 44.1 kHz with 441-sample blocks "
+               "(10 ms), driven a "
+               "block at a time at real time, with the product's settings: one audio thread, proxies off. A block "
+               "with a missed read is one in which a clip's read missed Tracktion's file cache, so the clip was "
+               "silent for it, and comes in over the 10 ms after (#185). A block over 10 ms is one the audio thread "
+               "did not finish in time, most likely waiting for the disk: a real sound card would have dropped "
+               "out.\n");
+
+        const TempFolder temp;
+        const ScopedSilentLog silent;
+        Fixture f (temp.folder);
+        pumpUntil ([&] { return f.host->isSettled(); }, settleWaitMs);
+        auto& transport = f.host->getEdit().getTransport();
+        const auto half = files.size() / 2;
+        const auto tracks = [&]
+        {
+            juce::Array<juce::var> commandList;
+            auto* args = new juce::DynamicObject();
+            args->setProperty ("reason", "bench");
+            auto* reset = new juce::DynamicObject();
+            reset->setProperty ("type", "engineReset");
+            reset->setProperty ("args", juce::var (args));
+            commandList.add (juce::var (reset));
+            for (int t = 0; t < coldTracks; ++t)
+                commandList.add (trackAddCommand (t));
+            return commandList;
+        };
+        const auto refused = [] (const juce::var& answer)
+        { return static_cast<bool> (answer["ok"]) ? juce::String() : juce::JSON::toString (answer, true); };
+        // Asked after the engine has made the file's clip, so that the engine is first to open it. A
+        // file it cannot read makes a clip that is silent and never misses a read: it must not pass for
+        // a file that was played.
+        auto& engine = f.host->getEdit().engine;
+        const auto readable = [&engine] (const juce::File& file) { return te::AudioFile (engine, file).isValid(); };
+        const auto sayRead = [&folder] (int of, const juce::StringArray& unread)
+        {
+            juce::String text = "The engine could read " + juce::String (of - unread.size()) + " of these "
+                                + juce::String (of) + " files.";
+            if (! unread.isEmpty())
+            {
+                juce::StringArray shown;
+                for (int i = 0; i < std::min (5, unread.size()); ++i)
+                    shown.add ("`" + unread[i] + "`");
+                text +=
+                    " **It could not read " + shown.joinIntoString (", ")
+                    + (unread.size() > shown.size() ? " and " + juce::String (unread.size() - shown.size()) + " more"
+                                                    : juce::String())
+                    + "**: their clips are silent, and nothing above counts them.";
+            }
+            say ("\n" + text);
+        };
+
+        // Opened, and played at once: every clip is made in one batch, as opening a project does,
+        // and play is pressed with nothing in between. A new file starts every eighth of a second.
+        {
+            auto build = tracks();
+            for (int i = 0; i < half; ++i)
+            {
+                const int row = i / coldTracks, track = i % coldTracks;
+                build.add (coldClip (i, (row + static_cast<double> (track) / coldTracks) * coldClipSeconds, files[i]));
+            }
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto problem = refused (f.batch (juce::var (build)));
+            const auto made = juce::Time::getMillisecondCounterHiRes() - t0;
+            if (problem.isNotEmpty())
+            {
+                say ("The engine refused the clips: " + problem);
+                return 2;
+            }
+            juce::StringArray unread;
+            for (int i = 0; i < half; ++i)
+                if (! readable (files[i]))
+                    unread.add (files[i].getRelativePathFrom (folder));
+            const int rows = (half - 1) / coldTracks + 1;
+            const auto seconds = (rows + 1) * coldClipSeconds;
+            const auto blocks = static_cast<int> (seconds * 1000.0 / blockMs);
+            transport.setPosition (te::TimePosition());
+            transport.play (false);
+            const auto found = playCold (f, blocks, nullptr);
+            f.stop();
+
+            int lastMissed = -1;
+            for (int b = 0; b < static_cast<int> (found.missed.size()); ++b)
+                if (found.missed[static_cast<std::size_t> (b)])
+                    lastMissed = b;
+            say ("## Opened, and played at once\n");
+            say ("| Clips | Made in | Blocks | With a missed read: first second | After | Last one at | Per block: "
+                 "median "
+                 "(longest) | Blocks over 10 ms |");
+            say ("| --- | --- | --- | --- | --- | --- | --- | --- |");
+            say ("| " + juce::String (half) + " | " + ms (made) + " ms | " + juce::String (blocks) + " | "
+                 + juce::String (found.missedIn (0, 100)) + " | " + juce::String (found.missedIn (100, blocks)) + " | "
+                 + (lastMissed < 0 ? juce::String ("none") : juce::String (lastMissed * blockMs / 1000.0, 2) + " s")
+                 + " | " + ms (median (found.ms)) + " ms (" + ms (largest (found.ms)) + ") | "
+                 + juce::String (found.slow()) + " |");
+            sayRead (half, unread);
+            say ("\nThe transport stopped by itself " + juce::String (found.stops) + " times (#101).\n");
+        }
+
+        // Added under the playhead while playing, four a second, as a person dropping samples on
+        // the timeline or another member's edits arriving would.
+        {
+            if (const auto problem = refused (f.batch (juce::var (tracks()))); problem.isNotEmpty())
+            {
+                say ("The engine refused the tracks: " + problem);
+                return 2;
+            }
+            f.projection->finishFades();
+            transport.setPosition (te::TimePosition());
+            transport.play (false);
+            constexpr int every = 25, settle = 50;
+            const auto adds = files.size() - half;
+            const auto blocks = settle + adds * every + 100;
+            std::vector<double> batchMs;
+            juce::String problem;
+            juce::StringArray unread;
+            const auto found =
+                playCold (f, blocks,
+                          [&] (int b)
+                          {
+                              const auto k = (b - settle) / every;
+                              if (b < settle || (b - settle) % every != 0 || k >= adds)
+                                  return;
+                              juce::Array<juce::var> add;
+                              add.add (coldClip (half + k, transport.getPosition().inSeconds() - 0.1, files[half + k]));
+                              const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                              const auto answer = refused (f.batch (juce::var (add)));
+                              batchMs.push_back (juce::Time::getMillisecondCounterHiRes() - t0);
+                              if (answer.isNotEmpty() && problem.isEmpty())
+                                  problem = answer;
+                              if (! readable (files[half + k]))
+                                  unread.add (files[half + k].getRelativePathFrom (folder));
+                          });
+            f.stop();
+            if (problem.isNotEmpty())
+            {
+                say ("The engine refused a clip: " + problem);
+                return 2;
+            }
+
+            // A clip added under the playhead is silent for the look-ahead, 30 ms at the least, before
+            // it comes in (docs/realtime.md, "Fades on edits"): a read that misses in the three blocks
+            // after it was added is not heard. One that misses later is the clip heard late.
+            constexpr int lookaheadBlocks = 3;
+            int late = 0;
+            for (int k = 0; k < adds; ++k)
+                late += found.missedIn (settle + k * every + lookaheadBlocks, settle + (k + 1) * every) > 0 ? 1 : 0;
+            say ("## Added under the playhead while playing, four a second\n");
+            say ("A clip added under the playhead is silent for the engine's look-ahead, 30 ms at the least, and then "
+                 "comes in over 10 ms, so a read that misses in the first 30 ms is not heard. A clip heard late is one "
+                 "whose reads still missed after that.\n");
+            say ("| Clips | Each made in: median (longest) | Blocks | With a missed read | Clips heard late | Per "
+                 "block: median (longest) | Blocks over 10 ms |");
+            say ("| --- | --- | --- | --- | --- | --- | --- |");
+            say ("| " + juce::String (adds) + " | " + ms (median (batchMs)) + " ms (" + ms (largest (batchMs)) + ") | "
+                 + juce::String (blocks) + " | " + juce::String (found.missedIn (0, blocks)) + " | "
+                 + juce::String (late) + " | " + ms (median (found.ms)) + " ms (" + ms (largest (found.ms)) + ") | "
+                 + juce::String (found.slow()) + " |");
+            sayRead (adds, unread);
+            say ("\nThe transport stopped by itself " + juce::String (found.stops)
+                 + " times (#101). Making a clip reads its file's header on the interface's thread, so a long \"made "
+                   "in\" is the interface held up, not the sound.");
+        }
+        return 0;
     }
 
     int runEngineBench()
