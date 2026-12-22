@@ -3,7 +3,8 @@
 // The audio settings panel (#27): driver type, output device, sample rate, block size and
 // audio threads. Every change is sent to the app at once as a whole choice, which it opens
 // and remembers; the app answers with what is open, and sends audioChanged when a device is
-// unplugged or comes back. Plain DOM until the design system (#33) restyles it.
+// unplugged or comes back. Plain DOM with native lists, which keep the web view's own
+// keyboard use; app.css gives it Signal's look (#33).
 
 import type {
   AudioChoice as AudioChoiceSchema,

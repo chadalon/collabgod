@@ -6,9 +6,14 @@
 // name strip, its waveform, and a clip whose sample is missing, which must be drawn as a
 // placeholder and not left out (engine-projection finding 9). It checks what is drawn
 // where, never how fast: the runners draw in software.
+//
+// It draws with Signal Ink, the palette that ships, whatever else is on screen, and finds
+// where to look from that palette's sizes. Colours are compared by how far apart they are,
+// never by which is lighter, so the same checks hold for a light theme.
 
 import { type SampleRef, Session, trackPositionAt } from '@collabgod/session';
 import type { PeakSource } from './peakCache';
+import { clipHeight, defaultPalette } from './palette';
 import { buildPeaks } from './peaks';
 import { Timeline } from './timeline';
 
@@ -51,11 +56,13 @@ export async function checkTimelineDrawing(gl: WebGL2RenderingContext): Promise<
   gl.canvas.width = width;
   gl.canvas.height = height;
   const errors: string[] = [];
-  const timeline = new Timeline(gl, { peaks: source, report: (_, message) => errors.push(message) });
+  const palette = defaultPalette;
+  const timeline = new Timeline(gl, { peaks: source, report: (_, message) => errors.push(message), palette });
   const size = { width, height, dpr: 1 };
+  const trackHeight = 72;
   timeline.setSession(session);
   timeline.draw(size);
-  timeline.setCamera({ originTick: 0, ticksPerPx: 20, scrollY: 0, trackHeight: 72 });
+  timeline.setCamera({ originTick: 0, ticksPerPx: 20, scrollY: 0, trackHeight });
   // The peaks arrive after the first frame, as they do in the app.
   await new Promise((resolve) => setTimeout(resolve, 20));
   timeline.draw(size);
@@ -66,23 +73,37 @@ export async function checkTimelineDrawing(gl: WebGL2RenderingContext): Promise<
   if (glError !== gl.NO_ERROR) failures.push(`timeline check: WebGL reported error 0x${glError.toString(16)}`);
   for (const e of errors) failures.push(`timeline check: ${e}`);
 
-  // The arrangement starts at x 168 and y 28; at 20 ticks a pixel the first clip spans
-  // x 168 to 360 and the second 408 to 600. The track is 72 px: the clip's name strip is
-  // y 29 to 43 and its body below, centred on y 71.
+  // Where things are, from the palette's sizes. In Ink the arrangement starts at x 184 and
+  // y 28; at 20 ticks a pixel the first clip spans x 184 to 376 and the second 424 to 616.
+  // The track is 72 px: the clip is drawn from y 31, 65 px tall, its name strip the top 16,
+  // and its waveform's area from under the strip to a pad above its bottom, centred on y 71.
+  const { clip: geometry, metrics } = palette;
+  const left = metrics.headerWidth;
+  const top = metrics.rulerHeight + geometry.inset;
+  const clipH = clipHeight(geometry, trackHeight);
+  const waveTop = top + geometry.strip + geometry.stripGap;
+  const waveBottom = top + clipH - geometry.wavePad;
+  const middle = Math.round((waveTop + waveBottom) / 2);
+  const firstX = left + 76; // clear of the name at the clip's left and of the grid's lines
   const at = (x: number, y: number): [number, number, number, number] => renderer.readPixel(size, x, y);
-  const lane = at(384, 71);
-  const strip = at(260, 36);
-  const wave = at(260, 71);
-  const body = at(260, 46);
-  const missing = [at(500, 60), at(503, 60), at(506, 60), at(509, 60)];
+  const lane = at(left + 216, middle); // between the two clips
+  const strip = at(firstX, top + geometry.strip / 2);
+  const wave = at(firstX, middle);
+  // In the waveform's area, above the quiet sine: the body.
+  const body = at(firstX, Math.round(waveTop + 4));
+  // Along a row of the missing clip, a stripe's period of pixels in a row: at least one is on a stripe.
+  const missingY = Math.round(top + clipH / 2) - 8;
+  const missing = Array.from({ length: Math.ceil(palette.theme.size.stripe) + 1 }, (_, i) =>
+    at(left + 316 + i, missingY),
+  );
 
   const same = (a: number[], b: number[]): boolean => a.every((v, i) => Math.abs(v - (b[i] ?? 0)) <= 2);
   const light = (p: number[]): number => (p[0] ?? 0) + (p[1] ?? 0) + (p[2] ?? 0);
   const show = (p: number[]): string => `rgb(${p.slice(0, 3).join(', ')})`;
   if (same(strip, lane)) failures.push(`timeline check: no clip where one should be (${show(strip)})`);
-  if (!(light(wave) > light(body) + 30)) {
+  if (!(Math.abs(light(wave) - light(body)) > 30)) {
     failures.push(
-      `timeline check: no waveform in the clip (middle ${show(wave)}, top of the body ${show(body)}); the waveform texture or the clip shader is not working here`,
+      `timeline check: no waveform in the clip (middle ${show(wave)}, body above it ${show(body)}); the waveform texture or the clip shader is not working here`,
     );
   }
   if (missing.every((p) => same(p, lane))) {

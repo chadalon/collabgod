@@ -2,14 +2,15 @@
 
 The app's interface: TypeScript running in JUCE's web view (WebView2 on Windows, WKWebView on macOS), with the timeline drawn on a GPU canvas (ADR-0002). It talks to the app only through [`@collabgod/bridge`](../bridge).
 
-It is the app shell (#26), which connects to the app, keeps engine frames coming, and shows the diagnostics panel and the audio settings (#27), the timeline (#31), drawn with WebGL2, the open project with its New, Open and Save commands (#161), the engine projection (#29), which keeps what the engine plays the same as the session, and adding and editing audio clips (#32). The design system comes with #33.
+It is the app shell (#26), which connects to the app, keeps engine frames coming, and shows the diagnostics panel and the audio settings (#27), the timeline (#31), drawn with WebGL2, the open project with its New, Open and Save commands (#161), the engine projection (#29), which keeps what the engine plays the same as the session, adding and editing audio clips (#32), and the look of all of it, design system v0 in Signal Ink (#33, [ADR-0028](../../docs/adr/0028-design-system-signal.md)).
 
 | Command | What it does |
 | --- | --- |
-| `npm run build` | Bundle the page into `dist/`, which the app serves and copies beside itself when it builds |
+| `npm run build` | Bundle the page into `dist/`, which the app serves and copies beside itself when it builds; then build the gallery into `gallery/dist`, so CI builds it too |
 | `npm run dev` | The same, rebuilding on every save |
 | `npm test` | Unit tests, including the self-check against a fake app |
 | `npm run typecheck` | Strict TypeScript check |
+| `npm run gallery` | Build the gallery of live examples into `gallery/dist` and serve it to a browser (see [The look](#the-look)) |
 
 Run them from the repository root with `-w @collabgod/interface`, or use the root `npm run build` and `npm test`, which run every package.
 
@@ -26,6 +27,25 @@ Then start the Debug app (`build/app/collabgod_artefacts/Debug/CollabGod`; on ma
 
 A Release build serves the copy beside it, so it runs without the source tree.
 
+## The look
+
+The page is design system v0, Signal Ink (#33, [ADR-0028](../../docs/adr/0028-design-system-signal.md)). Its tokens and themes are [`@collabgod/design`](../design), which has its own README.
+
+| File | What it holds |
+| --- | --- |
+| `dist/theme.css` | Written by `build.mjs`: the bundled fonts' `@font-face` rules ([ADR-0029](../../docs/adr/0029-bundled-fonts.md)), then Ink's custom properties. Generated; never edit it |
+| `dist/fonts/` | Manrope and JetBrains Mono, Latin and Latin Extended, with each family's licence, copied from the pinned font packages |
+| `src/app.css` | Every component's style: buttons, the transport bar, the project menu, the position readout, fields, the audio panel, the prompt dialog, the notice, the diagnostics and the no-WebGL message. Reads only tokens; copied to `dist/app.css` |
+| `index.html` | The page: the first-paint background, then `theme.css` and `app.css`, the icons as an inline SVG sprite, and the transport bar |
+| `src/toolbar.ts` | Fitting the transport bar to the window (full, then labels hidden, then wrapped onto more lines, so it never covers the ruler), the project menu, and shortcut hints written for the platform |
+| `src/timeline/palette.ts` | `createPalette(theme)`: the timeline's colours as RGBA, sizes, clip geometry, shader parameters and font strings |
+
+The focus ring is carried in a `--ring` custom property, so a component adds it to its own shadows rather than lose it to them. The prompt dialog draws its own scrim inside the dialog, since `::backdrop` does not inherit custom properties in older web views. Without `<dialog>` (WebKit before 15.4) the questions still show, take the focus and close on Escape (`src/prompts.ts`).
+
+**The gallery** (`gallery/`) is the live examples: every token of each theme with its contrast, the type scale, spacing, radius and motion; the real components with the real CSS, in every state; real `Timeline` instances drawing a sample session with every clip state, the playhead and the loop; a switch between Ink, Velvet and Daylight that swaps the custom properties and the timeline's palette at run time; and the presence colour table (ADR-0030). It needs no app. `npm run gallery -w @collabgod/interface` serves it to a browser; `CollabGod --ui-dir packages/interface/gallery/dist` opens it in the app's real web view. It is built to `gallery/dist`, outside `dist/`, so it never ships with the app.
+
+The self-check (`--bridge-check`) loads each bundled font and checks the presence golden values (`@collabgod/design`) in the real web view, besides the shaders, the timeline's pixels and the background.
+
 ## The timeline
 
 `src/timeline/` draws the session (UX-2): track headers, lanes, clips with their names and waveforms, the grid, the ruler and the playhead. It reads a `SessionView` and never changes it; every change is an operation, made by the clip editor (see [Editing clips](#editing-clips)). The model has no feed of what changed yet (ADR-0014), so whoever applies an operation calls `timeline.sessionChanged()` and the clips are laid out again before the next frame.
@@ -38,17 +58,17 @@ A Release build serves the copy beside it, so it runs without the source tree.
 | Middle-button drag | Pan |
 | Click on the ruler | Move the playhead there on the grid, playing or not; hold Shift to place it between grid lines. Sent when the button comes up, so a drag never moves the playhead |
 | Drag on the ruler | Take hold of the moment pressed: it stays under the pointer, so dragging sideways pans, and dragging down zooms in about it and up zooms out, both at once. The first 6 px up or down do not zoom, so a sideways pan stays at its zoom. While it drags, the pointer is locked and hidden where the web view allows it, so the drag never meets the edge of the screen; where it does not, the drag follows the pointer, and where the pointer is stopped at the edge of the screen, the mouse's own movement if the web view reports it there. Nothing zooms by itself while the mouse is still. The self-check logs which this web view offers. The view stops at the start on the left. To the right it goes on 10,000 bars past the content's end, so scrolling and zooming never catch on anything; Home brings it back to bar 1 |
-| Drag the playhead on the ruler | Press within 5 px of the playhead on the ruler: it moves with the pointer, on the grid unless Shift is held, playing or not, seeking as it goes (#187). A click there puts it where it was pressed. The pointer shows it can be dragged there |
-| Drag in the loop band, the strip along the bottom of the ruler | On an end of the loop: move that end. Alt-drag in the middle: move the loop, keeping its length. Anywhere else, over the old loop too: draw a new loop. On the grid unless Shift is held; any edit turns the loop on |
+| Drag the playhead on the ruler | Press within 5 px of the playhead on the ruler, its tab included where the tab sits over the loop band, unless an end of the loop there is as near or nearer: it moves with the pointer, on the grid unless Shift is held, playing or not, seeking as it goes (#187). A click there puts it where it was pressed. The pointer shows it can be dragged there |
+| Drag in the loop band, the strip along the bottom of the ruler | Except within 5 px of the playhead, where the playhead's tab wins over all but an end of the loop as near or nearer (a new loop starts at the playhead's bar, so its start is often under the playhead; above the band the playhead is still taken). On an end of the loop: move that end. Alt-drag in the middle: move the loop, keeping its length. Anywhere else, over the old loop too: draw a new loop. On the grid unless Shift is held; any edit turns the loop on |
 | Click on the loop in the loop band | Turn the loop on or off |
 | **Snap** button | Snapping to the grid on or off. The grid follows the zoom, from a 1/64 note to many bars, so a snap always lands on a line you can see |
 | Main button in the arrangement | Selects and edits clips: see [Editing clips](#editing-clips) |
 
-**Missing samples.** A clip whose sample is not on this machine is drawn striped, with "missing" after its name, never left out (engine-projection finding 9). A sample is on this machine when the install's sample location table finds its file: when the project opened, or once it is imported or dropped here.
+**Missing samples.** A clip whose sample is not on this machine is drawn striped with a dashed edge, a warning mark before its name and "Not on this machine" at its foot, never left out (engine-projection finding 9). A clip too narrow for the words shows the mark alone, and on tracks too short for a name strip only the stripes and the dashed edge. A sample is on this machine when the install's sample location table finds its file: when the project opened, or once it is imported or dropped here.
 
 **Waveforms.** Each sample's peaks are a pyramid: the lowest and highest sample of every 256 frames, then each level half the one below, down to one peak for the whole file (`peaks.ts`). A pixel column reads at most three peaks from the level that fits it, so a waveform costs the same at any zoom. Pyramids are built in a Web Worker, never on the page's main thread (`peakWorker.ts`). `build.mjs` bundles the worker into the page as text and the page starts it from a blob URL, so it needs nothing served beside the page. If a worker cannot start, peaks are built on the main thread and the diagnostics say so; the self-check fails on that. `PeakCache` keeps pyramids by file hash, so a sample used by many clips is built once, and drops the least recently used beyond 64 MB, never one on screen. Where a pyramid comes from is a `PeakSource`. The app's (`appSource`) finds a clip's file through the open project and has the app decode it into the finest level (`samplePeaks`, base64); the worker builds the rest of the pyramid from that. The benchmark's made-up audio has its own.
 
-**Drawing.** Three programs in `src/shaders.ts`: flat rectangles, clips and text. Clips are instances in timeline coordinates, ticks and track rows, uploaded when the session or a sample's peaks change. Pan and zoom change uniforms only, until the label or waveform texture overflows: then it is cleared, refilled with only the clips near the screen, and from then until another session is shown every pan or zoom lays the clips out again (`timeline/overflow.ts`). Every peak is a texel of one RG8 texture. Text is drawn once per distinct label into a texture with Canvas 2D, at the display's pixel ratio, and placed texel for texel. The grid, ruler, headers and playhead are a few hundred rectangles rebuilt every frame.
+**Drawing.** Four programs in `src/shaders.ts`: flat rectangles, clips, text, and marks (rounded boxes, rings, circles and the playhead's tab as signed distance fields, with an optional keyline and dash). Clips are instances in timeline coordinates, ticks and track rows, uploaded when the session or a sample's peaks change. Pan and zoom change uniforms only, until the label or waveform texture overflows: then it is cleared, refilled with only the clips near the screen, and from then until another session is shown every pan or zoom lays the clips out again (`timeline/overflow.ts`). Every peak is a texel of one RG8 texture. Text is drawn once per distinct label into a texture with Canvas 2D, at the display's pixel ratio, and placed texel for texel. The grid, ruler, headers and playhead are a few hundred rectangles and marks rebuilt every frame. Every colour, size and font comes from the palette (see [The look](#the-look)).
 
 | File | What it holds |
 | --- | --- |
@@ -58,7 +78,7 @@ A Release build serves the copy beside it, so it runs without the source tree.
 | `timeline/layout.ts` | From the session and camera to the buffers the GPU draws. Pure |
 | `timeline/renderer.ts` | WebGL2: buffers, the waveform and label textures, the draw passes |
 | `timeline/peaks.ts`, `peakWorker.ts`, `peakCache.ts` | Peak pyramids, the worker that builds them, and the cache |
-| `timeline/labels.ts`, `timeline/palette.ts` | The label texture; colours and sizes until the design system (#33) |
+| `timeline/labels.ts`, `timeline/palette.ts` | The label texture, with the warning mark drawn into it; the palette, everything the timeline draws with, made from a theme |
 | `timeline/benchmark.ts`, `timeline/generated.ts` | The 60 fps benchmark and its made-up session and audio |
 | `timeline/check.ts` | The self-check's drawing test |
 
@@ -103,7 +123,7 @@ In a browser, the built page with `#benchmark` at the end of its address shows t
 | Drop files from the file browser on a track | The same, where they were dropped, on the grid. The lane they would land on is lit while they are dragged. Below the last track, they go on a new track named after the first file, in the same undo step |
 | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, Cmd+Z, Cmd+Shift+Z | Undo and redo. The clip an undo or redo brought back or changed is selected. If someone else has changed your last step since, undo does nothing, in part or at all, and a notice says why; pressing again undoes the step before it (ADR-0025). Redo works the same |
 
-The clip's waveform is drawn with its gain and its fades, each fade along its curve as the engine plays it (`fadeGain` in `@collabgod/session`, ADR-0027), so a change shows as it is made. Selection and handles are rectangles in the frame's `over` list, drawn after the clips. A press while the last drag's edit is still being made does nothing, since its preview, not the session, is what is drawn.
+The clip's waveform is drawn with its gain and its fades, each fade along its curve as the engine plays it (`fadeGain` in `@collabgod/session`, ADR-0027), so a change shows as it is made. The selection, its trim bars, the fade and gain handles and the gain line are marks in the frame's `over` list, named for what they are (`FrameMark`) and given their shape and colour by the layout from the palette, drawn after the clips. A press while the last drag's edit is still being made does nothing, since its preview, not the session, is what is drawn.
 
 Importing and dropping wait for the person and for the app's hashing outside the project's queue of commands, so edits, undo and saves go on meanwhile; only recording the files and adding their clips take a turn in it. The clips, and the new track if there is one, are one `batch`: if it has no effect (its track went meanwhile), none of the files are added, and the list of files not added says so. If another project is opened or made while the files are read, nothing is added to it, and the files are listed as not added.
 
@@ -139,17 +159,17 @@ The examples in `app/test/projection` are shared with the app. `07-random-edits.
 
 | Control | Keys | What it does |
 | --- | --- | --- |
-| **Play** | Space, wherever the focus is except a text field | Play or stop. Play waits until the engine has settled after an audio change; stop holds the playhead where it is shown, and the engine stops there (#187) |
+| **Play** | Space, wherever the focus is except a text field | Play or stop: one button, which shows stop while playing. Play waits until the engine has settled after an audio change; stop holds the playhead where it is shown, and the engine stops there (#187) |
 | **Home** | Home | The playhead to the start, playing or not, and the view back to bar 1 at the zoom it has |
 | **Loop** | L | The loop on or off. With no range yet, four bars from the bar the playhead is in. As in other DAWs, the playhead plays into the loop from before it and plays on from its end or later, and a seek goes where it is asked |
-| **Click** | | The metronome, accenting the first beat of each bar |
+| **Metronome** | | The metronome, accenting the first beat of each bar |
 | Tempo, time signature | | The project's one tempo (20 to 999) and time signature, as edits to the session |
 
 `Transport` keeps what the person asked for in ticks and sends it as commands in the frame's batch, so a seek or play reaches the engine within a display frame. When the tempo changes, the projector moves every clip in one batch with `timelineSet`, and the transport adds the playhead and the loop at their new places in seconds to the same batch (`test/transport.test.ts`). The engine reports the transport in every frame, at the position being heard; `PlayheadClock` moves the playhead on from that position and the frame's timestamp, never by counting frames, eases in small differences and jumps on a seek. Opening or starting a project stops the transport at the start, with no loop; the metronome stays as the person left it.
 
 ## Projects
 
-`src/project.ts` holds the open project (#161): a `ProjectController` owns the session (a `Replica`, with every operation confirmed at once while working alone) and carries out the toolbar's commands. The app moves the bytes and keeps this install's secrets; the page decides what a file means. Plain HTML until the design system (#33).
+`src/project.ts` holds the open project (#161): a `ProjectController` owns the session (a `Replica`, with every operation confirmed at once while working alone) and carries out the toolbar's commands. The app moves the bytes and keeps this install's secrets; the page decides what a file means. New, Open and the saves are in the project menu, under the project's name at the left of the transport bar, which shows "edited" while there are unsaved changes; Undo and Redo are buttons beside it, disabled when there is nothing to undo or redo.
 
 | Command | Keys | What it does |
 | --- | --- | --- |
@@ -185,7 +205,7 @@ Everything the controller asks the person goes through `ProjectPrompts` (`src/pr
 
 ## Audio settings
 
-**Ctrl+,** (**Cmd+,** on a Mac), or the Audio button, opens the audio settings (`src/audio.ts`): driver type, output device, sample rate, block size and audio threads. Every change is sent to the app at once with `chooseAudioOutput`; the app opens it, remembers it in its settings file, and answers with what is open. Picking a driver type always names a device: the one open now if that type has it, otherwise the type's devices in turn until one opens, since a type's default can be a driver with no hardware behind it. If the chosen device is unplugged the app plays through another one and sends `audioChanged`, and the panel goes on showing the chosen type and device, marked unplugged, with rate and block size locked, until it is back. A change made meanwhile (audio threads, say) starts from that choice, never from the fallback ([ADR-0018](../../docs/adr/0018-audio-output.md)). Plain HTML until the design system (#33) restyles it.
+**Ctrl+,** (**Cmd+,** on a Mac), or the Audio button, opens the audio settings (`src/audio.ts`): driver type, output device, sample rate, block size and audio threads. Every change is sent to the app at once with `chooseAudioOutput`; the app opens it, remembers it in its settings file, and answers with what is open. Picking a driver type always names a device: the one open now if that type has it, otherwise the type's devices in turn until one opens, since a type's default can be a driver with no hardware behind it. If the chosen device is unplugged the app plays through another one and sends `audioChanged`, and the panel goes on showing the chosen type and device, marked unplugged, with rate and block size locked, until it is back. A change made meanwhile (audio threads, say) starts from that choice, never from the fallback ([ADR-0018](../../docs/adr/0018-audio-output.md)). Its selects stay the system's own, so they work from the keyboard as the system's do (`test/audio-panel-focus.test.ts`).
 
 The page also sends these to the app every 30 seconds, which writes them to its log: `~/Library/Logs/CollabGod/CollabGod.log` on macOS, `%APPDATA%\CollabGod\CollabGod.log` on Windows.
 
@@ -205,4 +225,8 @@ The page also sends these to the app every 30 seconds, which writes them to its 
 - **Draw a fade with the curve the engine plays**: the shader's `fadeGain` and the layout's exponents use `fadeExponent` from `@collabgod/session`, the formula the reference projection and the app use too (ADR-0027).
 - **Change what the engine plays only through the projector** (`src/engine/projector.ts`): never send a track or clip command yourself, and never change the session from a readback. The engine is a projection of the session, one way (ADR-0023).
 - **Nothing but drawing may depend on the drawing loop.** A covered or minimised window stops `requestAnimationFrame`: on the Mac it stopped entirely in the #26 checks. Pulled engine frames stop with it (ADR-0016). Work that must go on while the window is out of sight, such as applying another member's edits, runs from the bridge's events and timers, never from frames. `CommandQueue` already sends after 100 ms when no frame comes.
-- **The background colour is the contract's `backgroundColour`**, so the web view and the window match the page before it draws. `test/page.test.ts` checks `index.html`.
+- **The background colour is the contract's `backgroundColour`**, so the web view and the window match the page before it draws. It is Signal Ink's `--color-bg`, and the one literal colour in `index.html`, inline so it applies before any stylesheet loads. `test/page.test.ts` checks `index.html`, and `test/theme.test.ts` checks Ink against the contract.
+- **Components read tokens, never literals** (ADR-0028). `src/app.css` uses only `var(--token)` from `theme.css`, which `build.mjs` writes from `@collabgod/design`; a value changes there. `test/css.test.ts` fails on a literal colour, length, duration or opacity in `app.css`, or a `var()` that is neither one of Ink's tokens nor one `app.css` sets itself.
+- **The timeline draws only with its palette.** Every colour, size and font in `src/timeline/` and `src/clipEditor.ts` comes from `createPalette(theme)`; drawing code holds no constant of its own. `Timeline.setPalette` swaps it at run time, laying the clips out again and clearing the label texture.
+- **Keep the CSS to Safari 15.0's WebKit**, the oldest web view the app supports. No `color-mix()`, `:has()`, container queries, nesting, `@layer`, `@property` or `oklch()`; `:focus-visible` only inside `@supports selector(:focus-visible)`, with the ring on `:focus` outside it; and the prompt dialog styled so it shows without the browser's own `<dialog>` styles. `test/css.test.ts` scans `index.html`, `app.css` and every theme's `theme.css`.
+- **Wait for the fonts before drawing text into the label texture.** The timeline asks `document.fonts.load` for each label font and draws its labels again when they arrive; the self-check fails if a bundled font does not load (ADR-0029).

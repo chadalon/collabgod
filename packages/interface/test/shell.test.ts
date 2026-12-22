@@ -10,7 +10,7 @@ import { projectOf, saveProject } from '@collabgod/project';
 import { opIdSource, Replica, Sequencer, Session } from '@collabgod/session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MEMBER_COLOURS } from '../src/project';
-import { keepsSpace, Shell } from '../src/shell';
+import { keepsSpace, type ProjectBar, Shell } from '../src/shell';
 import type { Surface } from '../src/surface';
 
 const hex = (n: number, length = 64): string => n.toString(16).padStart(length, '0');
@@ -134,6 +134,51 @@ describe('the shell', () => {
       'metronome',
     ]);
   });
+  it('shows the open project in the bar: its name, whether it is saved, and what undo and redo can do', async () => {
+    const file = othersFile();
+    const host = new FakeHost({
+      handlers: {
+        readProjectFile: () => ({ text: file, backupPath: '' }),
+        engineReadback: () => ({ ...functions.engineReadback.example.result, tracks: [] }),
+      },
+    });
+    const surface = { gl: null, canvas: {}, setPainter: () => undefined } as unknown as Surface;
+    const panel = { hidden: true, textContent: '' } as unknown as HTMLElement;
+    const name = { textContent: '' };
+    const unsaved = { hidden: false };
+    const undo = { disabled: false };
+    const redo = { disabled: false };
+    const changed = vi.fn();
+    const projectBar = { name, unsaved, undo, redo, changed } as unknown as ProjectBar;
+    const shell = new Shell(host, surface, panel, undefined, { projectBar });
+    // Nothing to undo before anything is open.
+    expect([undo.disabled, redo.disabled]).toEqual([true, true]);
+
+    await shell.start();
+    expect(name.textContent).toBe('Untitled');
+    expect(unsaved.hidden).toBe(true);
+    expect([undo.disabled, redo.disabled]).toEqual([true, true]);
+
+    expect(await shell.project.edit({ type: 'track.add', track: { id: 't2', name: 'Bass', position: 'r' } })).toBe(
+      true,
+    );
+    expect(unsaved.hidden).toBe(false);
+    expect([undo.disabled, redo.disabled]).toEqual([false, true]);
+
+    expect(await shell.project.undo()).toBe(true);
+    expect([undo.disabled, redo.disabled]).toEqual([true, false]);
+    expect(await shell.project.redo()).toBe(true);
+    expect([undo.disabled, redo.disabled]).toEqual([false, true]);
+
+    // Another project: its name, saved, and its own history (another install's, so not this person's).
+    expect(await shell.project.openPath('/songs/theirs.collabgod')).toBe(true);
+    expect(name.textContent).toBe('theirs');
+    expect(unsaved.hidden).toBe(true);
+    expect([undo.disabled, redo.disabled]).toEqual([true, true]);
+    // The bar fits itself again when the name or the unsaved mark changed.
+    expect(changed).toHaveBeenCalled();
+  });
+
   it('takes the playhead back to the start on Home, and changes nothing in the session', async () => {
     const host = new FakeHost({
       handlers: { engineReadback: () => ({ ...functions.engineReadback.example.result, tracks: [] }) },

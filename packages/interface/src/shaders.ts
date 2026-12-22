@@ -69,6 +69,29 @@ void main() {
  * u_camera is the left edge as a tick in two parts (high and low, so a long session
  * keeps its precision), ticks per CSS pixel, and the vertical scroll. The waveform is
  * read as `peakAt` in `timeline/peaks.ts` reads it, at most three peaks a pixel.
+ *
+ * How it looks is Signal's clip (docs/design/directions/signal.html, ADR-0028), every
+ * number a uniform from the palette (`palette.ts`, `renderer.ts`), none written here:
+ *   u_geom     inset above and below in the lane, the seam under it and the gap at each
+ *              end, corner radius, name strip height (0 when tracks are too short for one)
+ *   u_wave     pad around the waveform, gap under the strip, narrowest clip with a strip,
+ *              stripe width
+ *   u_dash     stripe period, dash and gap of a dashed edge and the dotted centre line,
+ *              the loading shimmer's falloff
+ *   u_surface  the surface under the clip, and the body's alpha over it
+ *   u_lift     the colour the waveform's core is lifted toward, and how far
+ *   u_shade    what a fade shades toward above its curve, and how strongly
+ *   u_curve    the fade curve's line colour and alpha
+ *   u_stripe   a missing clip's stripes: colour and alpha
+ *   u_missing  a missing clip's dashed edge colour, and a pending body's alpha
+ *   u_alphas   the strip, the edge, the waveform's edge, the dotted centre line
+ *   u_shimmer  how far the loading shimmer is through its sweep, 0 to 1, or below 0 for
+ *              none (reduced motion); its alpha
+ * Body and strip are the track colour mixed over the surface, so a clip is opaque; a 1 px
+ * edge in the full track colour; the waveform a vertical gradient from the track colour at
+ * the edges to the lifted core; each fade shaded above its curve with a line on the curve
+ * the engine plays (`fadeGain`); a missing clip the surface with stripes and a dashed edge;
+ * a clip still loading, or unreadable, a dotted centre line.
  */
 export const clipProgram: ShaderProgramSource = {
   name: 'timeline: clips',
@@ -84,6 +107,7 @@ uniform vec2 u_view;
 uniform vec4 u_area;
 uniform vec4 u_camera;
 uniform float u_trackHeight;
+uniform vec4 u_geom;
 out vec2 v_local;
 flat out vec2 v_size;
 flat out vec4 v_place;
@@ -92,10 +116,12 @@ flat out vec4 v_peaks;
 flat out vec4 v_shape;
 flat out vec4 v_curve;
 void main() {
-  float x0 = ((a_place.x - u_camera.x) - u_camera.y) / u_camera.z;
-  float w = max(a_place.z / u_camera.z, 1.0);
-  float y0 = a_place.y * u_trackHeight - u_camera.w + 1.0;
-  float h = max(u_trackHeight - 2.0, 1.0);
+  float inset = u_geom.x;
+  float line = u_geom.y;
+  float x0 = ((a_place.x - u_camera.x) - u_camera.y) / u_camera.z + line;
+  float w = max(a_place.z / u_camera.z - 2.0 * line, 1.0);
+  float y0 = a_place.y * u_trackHeight - u_camera.w + inset;
+  float h = max(u_trackHeight - 2.0 * inset - line, 1.0);
   // Only the part on screen, so a long clip zoomed far in keeps its precision.
   float left = max(x0, -8.0);
   float right = max(min(x0 + w, u_area.z + 8.0), left);
@@ -117,7 +143,17 @@ precision highp int;
 uniform vec4 u_camera;
 uniform float u_secPerTick;
 uniform float u_dpr;
-uniform float u_header;
+uniform vec4 u_geom;
+uniform vec4 u_wave;
+uniform vec4 u_dash;
+uniform vec4 u_surface;
+uniform vec4 u_lift;
+uniform vec4 u_shade;
+uniform vec4 u_curve;
+uniform vec4 u_stripe;
+uniform vec4 u_missing;
+uniform vec4 u_alphas;
+uniform vec4 u_shimmer;
 uniform mediump sampler2D u_peaks;
 in vec2 v_local;
 flat in vec2 v_size;
@@ -133,6 +169,18 @@ const int ATLAS_WIDTH = ${PEAK_ATLAS_WIDTH};
 // A fade's level t of the way from silent to full, along its curve: fadeGain in @collabgod/session.
 float fadeGain(float t, float exponent) {
   return t > 0.0 ? pow(min(t, 1.0), exponent) : 0.0;
+}
+
+// How near p is to a fade's curve, in CSS pixels. x runs from the fade's silent end, which is
+// at the bottom of the waveform's area, to its full end, width pixels on, at the top. From
+// the distances across and down to the curve, so a steep end is as wide as a flat middle.
+float curveDistance(float x, float y, float width, float top, float bottom, float exponent) {
+  float t = x / width;
+  if (t < 0.0 || t > 1.0) return 1e6;
+  float dy = abs(y - (bottom - (bottom - top) * fadeGain(t, exponent)));
+  float level = (bottom - y) / max(bottom - top, 1e-3);
+  float dx = level < 0.0 || level > 1.0 ? 1e6 : abs(x - width * pow(level, 1.0 / exponent));
+  return dx * dy / max(sqrt(dx * dx + dy * dy), 1e-6);
 }
 
 vec2 peakTexel(int index) {
@@ -173,64 +221,104 @@ void main() {
   vec2 size = v_size;
   vec2 p = v_local;
   float px = 1.0 / u_dpr;
+  float line = u_geom.y;
 
   // A rounded rectangle, antialiased.
-  float radius = min(3.0, 0.5 * min(size.x, size.y));
+  float radius = min(u_geom.z, 0.5 * min(size.x, size.y));
   vec2 q = abs(p - size * 0.5) - (size * 0.5 - radius);
   float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
   float coverage = clamp(0.5 - d * u_dpr, 0.0, 1.0);
   if (coverage <= 0.0) discard;
 
-  vec3 tint = v_look.rgb;
+  vec3 base = v_look.rgb;
   float state = v_look.a;
   bool missing = state > 1.5 && state < 2.5;
-  float header = v_shape.w > 0.5 ? u_header : 0.0;
-  float gray = dot(tint, vec3(0.299, 0.587, 0.114));
-  vec3 base = missing ? mix(tint, vec3(gray), 0.75) : tint;
+  bool ready = state > 0.5 && state < 1.5;
+  bool loading = state < 0.5;
+  float strip = v_shape.w > 0.5 && size.x >= u_wave.z && !missing ? u_geom.w : 0.0;
+  // The waveform's area: under the strip and a gap, or inside a pad, and a pad above the bottom.
+  float top = strip > 0.0 ? strip + u_wave.y : u_wave.x;
+  float bottom = max(size.y - u_wave.x, top + 1.0);
+  float centreY = 0.5 * (top + bottom);
+  float halfHeight = max(0.5 * (bottom - top), 0.5);
+  float localTick = (p.x + line) * u_camera.z;
 
-  vec3 colour = base * 0.32 + vec3(0.02);
-  if (p.y < header) colour = base * 0.62 + vec3(0.03);
-
-  float localTick = p.x * u_camera.z;
-  float bodyTop = header;
-  float bodyHeight = max(size.y - header, 1.0);
+  vec3 surface = u_surface.rgb;
+  vec3 body = mix(surface, base, ready ? u_surface.a : u_missing.a);
+  vec3 core = mix(base, u_lift.rgb, u_lift.a);
+  vec3 colour = body;
 
   if (missing) {
-    // A placeholder: diagonal stripes where the waveform would be.
-    float stripe = mod(gl_FragCoord.x + gl_FragCoord.y, 10.0 * u_dpr);
-    if (p.y >= header && stripe < 3.0 * u_dpr) colour = base * 0.45 + vec3(0.04);
-  } else if (state > 0.5 && state < 1.5 && p.y >= header) {
-    float fileSec = v_place.w + localTick * u_secPerTick;
-    float spanSec = u_camera.z * px * u_secPerTick;
-    vec2 range = waveform(fileSec, spanSec);
-    if (range.x <= range.y) {
-      // Gain and fades shape what is drawn, as they shape what plays.
-      float envelope = v_shape.x;
-      if (v_shape.y > 0.0) envelope *= fadeGain(localTick / v_shape.y, v_curve.x);
-      if (v_shape.z > 0.0) envelope *= fadeGain((v_place.z - localTick) / v_shape.z, v_curve.y);
-      range = clamp(range * envelope, -1.0, 1.0);
-      float centreY = bodyTop + bodyHeight * 0.5;
-      float halfHeight = max(bodyHeight * 0.5 - 1.0, 0.5);
-      float top = centreY - range.y * halfHeight - 0.5 * px;
-      float bottom = centreY - range.x * halfHeight + 0.5 * px;
-      if (p.y >= top && p.y <= bottom) colour = mix(base, vec3(1.0), 0.35);
+    // A placeholder: the surface, with diagonal stripes, every one at 45 degrees.
+    colour = surface;
+    float s = mod(p.x + p.y, u_dash.x);
+    float across = min(s, u_dash.x - s) * 0.70710678;
+    float stripe = clamp((0.5 * u_wave.w - across) * u_dpr + 0.5, 0.0, 1.0);
+    colour = mix(colour, u_stripe.rgb, stripe * u_stripe.a);
+  } else {
+    if (p.y < strip) colour = mix(body, base, u_alphas.x);
+    if (ready) {
+      float fileSec = v_place.w + localTick * u_secPerTick;
+      float spanSec = u_camera.z * px * u_secPerTick;
+      vec2 range = waveform(fileSec, spanSec);
+      if (range.x <= range.y) {
+        // Gain and fades shape what is drawn, as they shape what plays.
+        float envelope = v_shape.x;
+        if (v_shape.y > 0.0) envelope *= fadeGain(localTick / v_shape.y, v_curve.x);
+        if (v_shape.z > 0.0) envelope *= fadeGain((v_place.z - localTick) / v_shape.z, v_curve.y);
+        range = clamp(range * envelope, -1.0, 1.0);
+        float high = centreY - range.y * halfHeight - 0.5 * px;
+        float low = centreY - range.x * halfHeight + 0.5 * px;
+        if (p.y >= high && p.y <= low && p.y >= top - px && p.y <= bottom + px) {
+          // Brightest in the middle, the track's colour at the edges of the waveform's area.
+          vec3 edge = mix(body, base, u_alphas.z);
+          colour = mix(core, edge, clamp(abs(p.y - centreY) / halfHeight, 0.0, 1.0));
+        }
+      }
+    } else {
+      // No waveform yet, or none to be had: a dotted line along the middle. Its centre is
+      // put on a pixel row, so a centre on a pixel boundary still covers one, antialiased.
+      float dotAt = mod(p.x - u_dash.z, u_dash.y);
+      float dotY = floor(centreY) + 0.5 * line;
+      float dotCover = clamp((0.5 * line - abs(p.y - dotY)) * u_dpr + 0.5, 0.0, 1.0);
+      if (p.x >= u_dash.z && dotAt < u_wave.y) {
+        colour = mix(colour, base, u_alphas.w * dotCover);
+      }
+      // Still loading: a sweep of light along it, from start to end, again and again.
+      if (loading && u_shimmer.x >= 0.0 && p.y >= top && p.y <= bottom) {
+        float sweep = mix(-u_dash.w, size.x + u_dash.w, u_shimmer.x);
+        colour = mix(colour, core, u_shimmer.y * exp(-abs(p.x - sweep) / u_dash.w));
+      }
     }
-  } else if (p.y >= header && abs(p.y - (bodyTop + bodyHeight * 0.5)) < 0.5 * px) {
-    // Loading or unreadable: a centre line, no waveform.
-    colour = base * 0.5;
+
+    // Fades: shaded above the curve each one draws, with a line on the curve.
+    float x = localTick / u_camera.z;
+    float fadeIn = v_shape.y / u_camera.z;
+    float fadeOut = v_shape.z / u_camera.z;
+    float level = (bottom - p.y) / max(bottom - top, 1e-3);
+    float near = 1e6;
+    if (fadeIn > 0.0 && x < fadeIn) {
+      if (level > fadeGain(x / fadeIn, v_curve.x)) colour = mix(colour, u_shade.rgb, u_shade.a);
+      near = curveDistance(x, p.y, fadeIn, top, bottom, v_curve.x);
+    }
+    float fromEnd = v_place.z / u_camera.z - x;
+    if (fadeOut > 0.0 && fromEnd < fadeOut) {
+      if (level > fadeGain(fromEnd / fadeOut, v_curve.y)) colour = mix(colour, u_shade.rgb, u_shade.a);
+      near = min(near, curveDistance(fromEnd, p.y, fadeOut, top, bottom, v_curve.y));
+    }
+    float onCurve = clamp((0.5 * line - near) * u_dpr + 0.5, 0.0, 1.0);
+    colour = mix(colour, u_curve.rgb, onCurve * u_curve.a);
   }
 
-  // Fades, as the shaded part above the curve each one draws.
-  if (p.y >= header) {
-    float level = 1.0 - (p.y - bodyTop) / bodyHeight;
-    if (v_shape.y > 0.0 && localTick < v_shape.y && level > fadeGain(localTick / v_shape.y, v_curve.x)) colour *= 0.55;
-    if (v_shape.z > 0.0 && localTick > v_place.z - v_shape.z
-        && level > fadeGain((v_place.z - localTick) / v_shape.z, v_curve.y)) colour *= 0.55;
+  // The edge, one line wide: the track's colour, or dashed in the missing colour.
+  float edge = clamp(0.5 - (d + line) * u_dpr, 0.0, 1.0);
+  if (missing) {
+    // Along the top and bottom by x, down the sides by y: dashes meet at the corners.
+    float along = q.y > q.x ? p.x : p.y;
+    if (mod(along, u_dash.y + u_dash.z) < u_dash.y) colour = mix(u_missing.rgb, colour, edge);
+  } else {
+    colour = mix(mix(colour, base, u_alphas.y), colour, edge);
   }
-
-  // A one-pixel edge, lighter along the top.
-  float edge = clamp(0.5 - (d + px) * u_dpr, 0.0, 1.0);
-  colour = mix(base * 0.85, colour, edge);
   float alpha = coverage;
   o_colour = vec4(colour * alpha, alpha);
 }
@@ -240,10 +328,15 @@ void main() {
 /**
  * Text, from a texture of rendered labels (`timeline/labels.ts`). One instance per label:
  *   a_anchor  on screen (u_world 0): x, y, the x past which it fades out
- *             on a clip (u_world 1): its start tick, track row, end tick; the name sticks
- *             to the left edge of the arrangement while the clip runs past it
+ *             on a clip (u_world 1): its start tick, track row, end tick, and the narrowest
+ *             the clip may be to show it, in CSS pixels; below 0, the widest, and the
+ *             label is centred on the clip instead. The name sticks to the left edge of
+ *             the arrangement while the clip runs past it
  *   a_glyph   the label's place in the texture, in its pixels
  *   a_colour  straight RGBA
+ *   a_offset  on a clip: x from its left edge, y of the label's middle from the lane's
+ *             top (below 0, from its bottom), how far in from the clip's right end it
+ *             fades out; and, everywhere, how wide that fade is
  * Labels are placed on whole device pixels and drawn texel for texel, so text stays sharp.
  */
 export const labelProgram: ShaderProgramSource = {
@@ -254,6 +347,7 @@ layout(location = 0) in vec2 a_corner;
 layout(location = 1) in vec4 a_anchor;
 layout(location = 2) in vec4 a_glyph;
 layout(location = 3) in vec4 a_colour;
+layout(location = 4) in vec4 a_offset;
 uniform vec2 u_view;
 uniform vec4 u_area;
 uniform vec4 u_camera;
@@ -264,25 +358,38 @@ uniform vec2 u_atlasSize;
 out vec2 v_uv;
 out float v_x;
 flat out float v_maxX;
+flat out float v_fade;
 out vec4 v_colour;
 void main() {
   vec2 origin;
   float maxX;
+  vec2 glyph = a_glyph.zw / u_dpr;
+  float shown = 1.0;
   if (u_world > 0.5) {
     float x0 = ((a_anchor.x - u_camera.x) - u_camera.y) / u_camera.z;
     float x1 = ((a_anchor.z - u_camera.x) - u_camera.y) / u_camera.z;
     float y0 = a_anchor.y * u_trackHeight - u_camera.w;
-    origin = u_area.xy + vec2(max(x0, 0.0) + 5.0, y0 + 2.0);
-    maxX = u_area.x + x1 - 4.0;
+    float y = a_offset.y < 0.0 ? y0 + u_trackHeight + a_offset.y : y0 + a_offset.y;
+    if (a_anchor.w < 0.0) {
+      // Centred on a clip narrower than -a_anchor.w.
+      shown = x1 - x0 < -a_anchor.w ? 1.0 : 0.0;
+      origin = u_area.xy + vec2(0.5 * (x0 + x1) - 0.5 * glyph.x, y0 + 0.5 * u_trackHeight - 0.5 * glyph.y);
+      maxX = u_area.x + x1;
+    } else {
+      shown = x1 - x0 >= a_anchor.w ? 1.0 : 0.0;
+      origin = u_area.xy + vec2(max(x0, 0.0) + a_offset.x, y - 0.5 * glyph.y);
+      maxX = u_area.x + x1 - a_offset.z;
+    }
   } else {
     origin = a_anchor.xy;
     maxX = a_anchor.z;
   }
   origin = floor(origin * u_dpr + 0.5) / u_dpr;
-  vec2 p = origin + a_corner * a_glyph.zw / u_dpr;
+  vec2 p = origin + a_corner * glyph * shown;
   v_uv = (a_glyph.xy + a_corner * a_glyph.zw) / u_atlasSize;
   v_x = p.x;
   v_maxX = maxX;
+  v_fade = max(a_offset.w, 1.0);
   v_colour = a_colour;
   gl_Position = vec4(p.x / u_view.x * 2.0 - 1.0, 1.0 - p.y / u_view.y * 2.0, 0.0, 1.0);
 }
@@ -293,10 +400,11 @@ uniform mediump sampler2D u_atlas;
 in vec2 v_uv;
 in float v_x;
 flat in float v_maxX;
+flat in float v_fade;
 in vec4 v_colour;
 out vec4 o_colour;
 void main() {
-  float fade = clamp((v_maxX - v_x) / 8.0, 0.0, 1.0);
+  float fade = clamp((v_maxX - v_x) / v_fade, 0.0, 1.0);
   float a = texture(u_atlas, v_uv).a * v_colour.a * fade;
   if (a <= 0.0) discard;
   o_colour = vec4(v_colour.rgb * a, a);
@@ -304,4 +412,91 @@ void main() {
 `,
 };
 
-export const shaderPrograms: readonly ShaderProgramSource[] = [rectProgram, clipProgram, labelProgram];
+/**
+ * Shapes with rounded corners, in CSS pixels: the selection around a clip, its trim bars
+ * and handles, a dashed gain line, the track headers' colour bars and the playhead's tab
+ * (Signal's marks, ADR-0028). One instance per shape:
+ *   a_rect   x, y, width, height
+ *   a_fill   its colour, straight RGBA
+ *   a_line   the colour of a line along its edge (an ink keyline), straight RGBA
+ *   a_shape  corner radius, the line's width (centred on the edge; 0 for none), the kind,
+ *            and a dash length along x (0 for solid)
+ * Kinds: 0 a rounded rectangle; 1 only a ring, the line's width, in the fill colour;
+ * 2 a circle as wide as the shape; 3 a tab, rounded at the top only, with no line along
+ * its bottom, which sits on what is under it. The quad grows by the line, so nothing
+ * drawn along an edge is cut off.
+ */
+export const markProgram: ShaderProgramSource = {
+  name: 'timeline: marks',
+  vertex: `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 a_corner;
+layout(location = 1) in vec4 a_rect;
+layout(location = 2) in vec4 a_fill;
+layout(location = 3) in vec4 a_line;
+layout(location = 4) in vec4 a_shape;
+uniform vec2 u_view;
+uniform float u_dpr;
+out vec2 v_local;
+flat out vec2 v_size;
+flat out vec4 v_fill;
+flat out vec4 v_line;
+flat out vec4 v_shape;
+void main() {
+  float grow = 0.5 * a_shape.y + 1.0 / u_dpr;
+  bool tab = a_shape.z > 2.5;
+  vec2 from = vec2(-grow);
+  vec2 to = a_rect.zw + vec2(grow, tab ? 0.0 : grow);
+  vec2 local = mix(from, to, a_corner);
+  v_local = local;
+  v_size = a_rect.zw;
+  v_fill = a_fill;
+  v_line = a_line;
+  v_shape = a_shape;
+  vec2 p = a_rect.xy + local;
+  gl_Position = vec4(p.x / u_view.x * 2.0 - 1.0, 1.0 - p.y / u_view.y * 2.0, 0.0, 1.0);
+}
+`,
+  fragment: `#version 300 es
+precision highp float;
+uniform float u_dpr;
+in vec2 v_local;
+flat in vec2 v_size;
+flat in vec4 v_fill;
+flat in vec4 v_line;
+flat in vec4 v_shape;
+out vec4 o_colour;
+void main() {
+  vec2 p = v_local;
+  vec2 size = v_size;
+  float kind = v_shape.z;
+  float halfLine = 0.5 * v_shape.y;
+  if (v_shape.w > 0.0 && mod(p.x, 2.0 * v_shape.w) >= v_shape.w) discard;
+  float d;
+  if (kind > 1.5 && kind < 2.5) {
+    d = length(p - 0.5 * size) - 0.5 * min(size.x, size.y);
+  } else {
+    // A tab's box runs on below the quad, so its lower corners and edge are never seen.
+    if (kind > 2.5) size.y += 2.0 * v_shape.x + v_shape.y + 2.0;
+    float radius = min(v_shape.x, 0.5 * min(size.x, size.y));
+    vec2 q = abs(p - 0.5 * size) - (0.5 * size - radius);
+    d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+  }
+  float outer = clamp(0.5 - (d - halfLine) * u_dpr, 0.0, 1.0);
+  float inner = clamp(0.5 - (d + halfLine) * u_dpr, 0.0, 1.0);
+  vec4 colour;
+  if (kind > 0.5 && kind < 1.5) {
+    float a = (outer - inner) * v_fill.a;
+    colour = vec4(v_fill.rgb * a, a);
+  } else {
+    float fill = inner * v_fill.a;
+    float edge = (outer - inner) * v_line.a;
+    colour = vec4(v_fill.rgb * fill + v_line.rgb * edge, fill + edge);
+  }
+  if (colour.a <= 0.0) discard;
+  o_colour = colour;
+}
+`,
+};
+
+export const shaderPrograms: readonly ShaderProgramSource[] = [rectProgram, clipProgram, labelProgram, markProgram];

@@ -375,8 +375,8 @@ describe('the clip editor', () => {
     apply({ type: 'clip.fade', clipId: 'a', fadeIn: 960, fadeOut: 960 });
     editor.select('a');
     const before = canonical(session);
-    // The fade in's curve, halfway through it at x 1008: halfway up the body under the name
-    // strip, y 43. Dragged up 50 pixels, and sideways, which changes nothing; finely with Shift for a moment.
+    // The fade in's curve, halfway through it at x 1008: halfway up the waveform's area under
+    // the name strip, y 43. Dragged up 50 pixels, and sideways, which changes nothing; finely with Shift for a moment.
     expect(editor.cursorAt(1008, 43)).toBe('ns-resize');
     editor.down(1008, 43, none);
     editor.move(1100, -7, none);
@@ -422,8 +422,8 @@ describe('the clip editor', () => {
     expect(doubleClick(1200, 36)).toBe(false);
     expect(doubleClick(1872, 4)).toBe(false);
     // The fade out bowed down to -1: nine tenths of the way from its silent end, x 1834, it is
-    // 0.9^8, 0.43, of the way up, y 47.
-    expect(doubleClick(1834, 47)).toBe(true);
+    // 0.9^8, 0.43, of the way up the waveform's area from y 65 to 21: y 46.
+    expect(doubleClick(1834, 46)).toBe(true);
     await settle();
     expect(submitted).toEqual([{ type: 'clip.fade', clipId: 'a', fadeOutCurve: 0 }]);
     expect(clip('a')).toMatchObject({ fadeIn: 960, fadeOut: 960, fadeOutCurve: 0 });
@@ -436,8 +436,8 @@ describe('the clip editor', () => {
   it("does nothing on a double click on the curve of a clip that wasn't selected (#198)", async () => {
     const { editor, apply, submitted, clip } = setup();
     apply({ type: 'clip.fade', clipId: 'a', fadeIn: 960, fadeOut: 960, fadeInCurve: 0.5 });
-    // 0.5^(1/2.83), 0.78 of the way up halfway through the fade in: y 27.
-    const [x, y] = [1008, 27];
+    // 0.5^(1/2.83), 0.78 of the way up halfway through the fade in: y 31.
+    const [x, y] = [1008, 31];
     // No curve could be grabbed at the first press: it selects the clip, and the double click does nothing.
     editor.down(x, y, none);
     editor.up(x, y, none);

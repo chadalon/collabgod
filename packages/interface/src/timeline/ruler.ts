@@ -14,16 +14,20 @@
 //   the drag follows the pointer, and the mouse's movement where the pointer is stopped at
 //   the edge of the screen, if the web view reports it there.
 //   A press within `PLAYHEAD_GRAB_PX` of the playhead takes hold of it instead: dragging
-//   moves the playhead with the pointer, playing or not, seeking as it goes.
-// - The loop band, along the bottom of the ruler. Drag an end of the loop to move that end,
+//   moves the playhead with the pointer, playing or not, seeking as it goes. Its tab sits
+//   on the ruler's bottom edge, over the loop band, so there too a press that near it takes
+//   the playhead, not the loop: what is drawn on top is what is taken. An end of the loop
+//   nearer the press, or as near, wins: a new loop starts at the playhead's bar, so its
+//   start is often under the playhead, and must still be draggable. The playhead is still
+//   taken above the band there.
+// - The loop band, along the bottom of the ruler, from the palette's `loopBandTop` down,
+//   its bottom line included. Drag an end of the loop to move that end,
 //   or anywhere else in the band to draw a new loop, over the old one too; Alt-drag the
 //   middle to slide the whole loop. A click on the loop turns it on or off. Everything
 //   lands on the grid unless Shift is held, as the playhead does.
 
 import { type Bounds, type Camera, clampCamera, tickToX, xToTick, zoomTime } from './camera';
 
-/** The loop band's height, in CSS pixels, at the bottom of the ruler. */
-export const LOOP_BAND_HEIGHT = 8;
 /** How far the pointer moves before a press is a drag, not a click. */
 export const DRAG_THRESHOLD_PX = 4;
 /** How near an end of the loop, in pixels, grabs that end. */
@@ -35,10 +39,14 @@ export const ZOOM_PX_PER_E = 100;
 /** How far up or down a drag on the ruler goes before it zooms, so a sideways pan does not. */
 export const ZOOM_DEAD_ZONE_PX = 6;
 
-/** Which part of the ruler is at `y`, or none below the ruler. */
-export function rulerPart(y: number, rulerHeight: number): 'ruler' | 'loopBand' | undefined {
+/**
+ * Which part of the ruler is at `y`, or none below the ruler. The loop band runs from
+ * `loopBandTop`, where it is drawn (the palette's `metrics.loopBandTop`), to the ruler's
+ * bottom, the line under it included.
+ */
+export function rulerPart(y: number, rulerHeight: number, loopBandTop: number): 'ruler' | 'loopBand' | undefined {
   if (y < 0 || y >= rulerHeight) return undefined;
-  return y >= rulerHeight - LOOP_BAND_HEIGHT ? 'loopBand' : 'ruler';
+  return y >= loopBandTop ? 'loopBand' : 'ruler';
 }
 
 /** What a press in the loop band takes hold of. */
@@ -122,11 +130,23 @@ export function rulerCursor(part: RulerPart | undefined, grab: LoopGrab | undefi
 /** What a press on the ruler takes hold of: the ruler, the playhead on it, or the loop band. */
 export type RulerPart = 'ruler' | 'playhead' | 'loopBand';
 
-/** What a press at `p` takes hold of, or undefined off the ruler. */
+/**
+ * What a press at `p` takes hold of, or undefined off the ruler: near the playhead, the
+ * playhead, in the band too, unless an end of the loop there is as near or nearer.
+ */
 function partAt(context: RulerContext, p: RulerPointer): RulerPart | undefined {
-  const part = rulerPart(p.y, context.rulerHeight);
-  if (part !== 'ruler' || context.playhead === undefined) return part;
-  return Math.abs(p.x - tickToX(context.camera, context.playhead)) <= PLAYHEAD_GRAB_PX ? 'playhead' : 'ruler';
+  const part = rulerPart(p.y, context.rulerHeight, context.loopBandTop);
+  if (part === undefined || context.playhead === undefined) return part;
+  const toPlayhead = Math.abs(p.x - tickToX(context.camera, context.playhead));
+  if (toPlayhead > PLAYHEAD_GRAB_PX) return part;
+  if (part === 'loopBand' && context.canLoop) {
+    const loop = loopPixels(context.camera, context.loop);
+    if (loop !== undefined && loop.endX > loop.startX) {
+      const toEnd = Math.min(Math.abs(p.x - loop.startX), Math.abs(p.x - loop.endX));
+      if (toEnd <= EDGE_GRAB_PX && toEnd <= toPlayhead) return part;
+    }
+  }
+  return 'playhead';
 }
 
 /** Where the pointer is: `x` from the arrangement's left edge, `y` from the canvas's top. */
@@ -142,6 +162,8 @@ export interface RulerPointer {
 /** What a ruler gesture reads from the timeline when it begins. */
 export interface RulerContext {
   readonly rulerHeight: number;
+  /** Where the loop band begins, from the canvas's top: the palette's `metrics.loopBandTop`. */
+  readonly loopBandTop: number;
   readonly camera: Camera;
   readonly bounds: Bounds;
   /** `tick` on the grid on screen, or as it is when `on` is false. */

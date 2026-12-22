@@ -69,6 +69,7 @@ The app is built in `build/`. On Windows it is `build/app/collabgod_artefacts/Re
 | `cmake/` | The C++ build's shared parts: pinned dependencies, patches, checks |
 | `packages/session` | The session model: operations, undo, convergence. Pure TypeScript, used by the app, the relay and the tests |
 | `packages/interface` | The interface, TypeScript in the app's web view |
+| `packages/design` | The design system's tokens and themes (Signal, ADR-0028): colours, type, space, radius, sizes and motion, typed, and written out as CSS. Pure TypeScript |
 | `packages/bridge` | Every message between the interface and the app, defined once; the app's C++ side is generated from it |
 | `packages/relay` | The relay server |
 | `scripts/` | The root build and test commands |

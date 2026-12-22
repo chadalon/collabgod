@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // ES2023 only, no Node or browser types: tokens and colour maths run in a test, the
+    // page, a worker and the build script alike, as the session model does.
+    "lib": ["ES2023"],
+    "types": []
+  },
+  "include": ["src", "test", "*.config.ts"]
+}

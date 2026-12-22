@@ -56,7 +56,7 @@ import {
   type Size,
 } from './layout';
 import { OverflowGuard } from './overflow';
-import { metrics } from './palette';
+import { defaultPalette, type Palette } from './palette';
 import { PeakCache, type PeakSource } from './peakCache';
 import { TimelineRenderer } from './renderer';
 import { DragPointer, type RulerContext, type RulerEffect, RulerGesture, type RulerPointer } from './ruler';
@@ -70,6 +70,8 @@ export interface TimelineOptions {
   readonly onLoop?: (range: { readonly start: number; readonly end: number }) => void;
   /** The person clicked the loop in the ruler's loop band: it turns on or off (#187). */
   readonly onLoopToggle?: () => void;
+  /** The colours, sizes and fonts to draw with (`createPalette`); Signal Ink if not given. */
+  readonly palette?: Palette;
 }
 
 /** The loop range as the ruler draws it, in ticks. */
@@ -126,6 +128,8 @@ export class Timeline implements Painter {
   private clipLayout: ClipLayout | undefined;
   private frame: FrameLayout = emptyFrameLayout();
   private dirty = true;
+  /** The clip whose name the clip layout left for the frame to place. */
+  private selectedClip: string | undefined;
   /** Counts changes to what is drawn: sessions, edits, peaks arriving, pan and zoom. */
   private version = 0;
   private lastCamera: Camera | undefined;
@@ -138,6 +142,11 @@ export class Timeline implements Painter {
   private loop: LoopMarks | undefined;
   private snapping = true;
   private lastDrawMs = 0;
+  private palette: Palette;
+  /** The palette's fonts have loaded since labels were last drawn: draw them again. */
+  private fontsArrived = false;
+  /** Whether the person asked for less motion: the loading shimmer stands still. */
+  private reduceMotion = false;
   private drag:
     | { pointerId: number; kind: 'pan'; x: number; y: number }
     | { pointerId: number; kind: 'input'; x: number; y: number }
@@ -159,7 +168,11 @@ export class Timeline implements Painter {
     gl: WebGL2RenderingContext,
     private readonly options: TimelineOptions,
   ) {
+    this.palette = options.palette ?? defaultPalette;
     this.atlas = new LabelAtlas();
+    this.atlas.setFonts(this.palette.fonts);
+    this.loadFonts(this.palette);
+    this.watchReducedMotion();
     this.peaks = new PeakCache(options.peaks, {
       onChange: () => {
         this.dirty = true;
@@ -186,6 +199,25 @@ export class Timeline implements Painter {
 
   /** The session changed: lay its clips out again before the next frame. */
   sessionChanged(): void {
+    this.dirty = true;
+    this.version += 1;
+  }
+
+  /** The palette drawn with now. */
+  get currentPalette(): Palette {
+    return this.palette;
+  }
+
+  /**
+   * Draws with another palette from the next frame: a theme swapped at run time. The clips
+   * are laid out again, since their colours are in their buffers, and labels drawn again
+   * in its fonts.
+   */
+  setPalette(palette: Palette): void {
+    if (palette === this.palette) return;
+    this.palette = palette;
+    this.atlas.setFonts(palette.fonts);
+    this.loadFonts(palette);
     this.dirty = true;
     this.version += 1;
   }
@@ -222,7 +254,7 @@ export class Timeline implements Painter {
 
   /** Where `offsetX`, `offsetY` in the canvas is in the arrangement. */
   pointAt(offsetX: number, offsetY: number): ArrangementPoint {
-    const area = arrangementArea(this.size);
+    const area = arrangementArea(this.size, this.palette);
     const camera = this.cameraNow();
     const x = offsetX - area.x;
     const y = offsetY - area.y;
@@ -280,7 +312,7 @@ export class Timeline implements Painter {
     const layout = this.clipLayout;
     if (layout === undefined) return 0;
     const camera = this.cameraNow();
-    const area = arrangementArea(this.size);
+    const area = arrangementArea(this.size, this.palette);
     const data = layout.clips.data;
     let n = 0;
     for (let i = 0; i < layout.clips.count; i++) {
@@ -307,7 +339,8 @@ export class Timeline implements Painter {
     // Text is drawn at the display's pixel ratio; a new ratio needs it drawn again. The
     // ratio is worked out from the canvas's size, so it wavers in its last digits as a
     // window at a fractional scale is resized; that is not a new ratio.
-    if (Math.abs(this.atlas.pixelRatio - size.dpr) > 0.01) {
+    if (Math.abs(this.atlas.pixelRatio - size.dpr) > 0.01 || this.fontsArrived) {
+      this.fontsArrived = false;
       this.atlas.clear(size.dpr);
       this.dirty = true;
       this.version += 1;
@@ -331,6 +364,14 @@ export class Timeline implements Painter {
       this.dirty = true;
     }
 
+    // The selected clip's name is placed with its handles, every frame (`layoutFrame`): a new
+    // selection lays the clips' names out again without it.
+    const marks = this.input?.marks() ?? [];
+    const selected = marks.find((m) => m.kind === 'selected')?.clipId;
+    if (selected !== this.selectedClip) {
+      this.selectedClip = selected;
+      this.dirty = true;
+    }
     this.layoutIfDirty(before);
     const camera = this.cameraNow();
     this.camera = camera;
@@ -344,17 +385,23 @@ export class Timeline implements Painter {
         playheadTick: this.playheadTick,
         loop: this.loop,
         status: this.status,
-        marks: this.input?.marks() ?? [],
+        marks,
+        palette: this.palette,
+        selectedName: this.clipLayout?.selectedName,
       },
       (text, font) => this.atlas.get(text, font),
       this.frame,
     );
+    // The shimmer over a clip still loading moves with the clock, not with frames drawn.
+    const sweep = this.palette.theme.motion.duration.shimmer;
     renderer.draw({
       size,
       camera,
       secPerTick: 60 / (this.view.timeline.tempo * 960),
       frame: this.frame,
       atlas: this.atlas,
+      palette: this.palette,
+      shimmer: this.reduceMotion || sweep <= 0 ? -1 : (started % sweep) / sweep,
     });
     this.lastDrawMs = performance.now() - started;
   }
@@ -390,7 +437,7 @@ export class Timeline implements Painter {
     const renderer = this.renderer;
     if (!this.dirty || renderer === undefined) return;
     this.dirty = false;
-    const area = arrangementArea(this.size);
+    const area = arrangementArea(this.size, this.palette);
     // Near the screen: within half a screen of it either way.
     const visible = (start: number, end: number, row: number): boolean => {
       const y = rowToY(camera, row);
@@ -408,7 +455,10 @@ export class Timeline implements Painter {
         peaks: (sample) => this.peaks.get(sample),
         place: (fileHash, pyramid) => renderer.placePeaks(fileHash, pyramid),
         label: (text, font) => this.atlas.get(text, font),
+        icon: (name, iconSize, stroke) => this.atlas.icon(name, iconSize, stroke),
+        palette: this.palette,
         ...(this.visibleOnly ? { visible } : {}),
+        ...(this.selectedClip === undefined ? {} : { selected: this.selectedClip }),
       },
       this.clipLayout,
     );
@@ -418,7 +468,7 @@ export class Timeline implements Painter {
 
   /** What the camera must stay inside: the content and a little past it, and the arrangement's size. */
   bounds(): Bounds {
-    const area = arrangementArea(this.size);
+    const area = arrangementArea(this.size, this.palette);
     const bar = barTicks(this.view.timeline.timeSignature);
     return {
       endTick: Math.max(this.clipLayout?.endTick ?? 0, 16 * bar) + 4 * bar,
@@ -426,6 +476,29 @@ export class Timeline implements Painter {
       width: area.width,
       height: area.height,
     };
+  }
+
+  /**
+   * Asks the web view for the palette's fonts, which are bundled (ADR-0029) and load only
+   * when asked for. Labels drawn before they arrive are in a fallback face, so they are all
+   * drawn again once they have.
+   */
+  private loadFonts(palette: Palette): void {
+    if (typeof document === 'undefined' || typeof document.fonts === 'undefined') return;
+    const fonts: string[] = Object.values(palette.fonts);
+    void Promise.all(fonts.map((font) => document.fonts.load(font)))
+      .then(() => {
+        if (this.palette === palette) this.fontsArrived = true;
+      })
+      .catch(() => undefined);
+  }
+
+  /** Follows the person's reduced motion setting, as CSS does. */
+  private watchReducedMotion(): void {
+    if (typeof matchMedia !== 'function') return;
+    const query = matchMedia('(prefers-reduced-motion: reduce)');
+    this.reduceMotion = query.matches;
+    query.addEventListener('change', () => (this.reduceMotion = query.matches));
   }
 
   private cameraNow(): Camera {
@@ -465,7 +538,7 @@ export class Timeline implements Painter {
 
   private wheel(e: WheelEvent): void {
     e.preventDefault();
-    const area = arrangementArea(this.size);
+    const area = arrangementArea(this.size, this.palette);
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? area.height : 1;
     const dx = e.deltaX * unit;
     const dy = e.deltaY * unit;
@@ -582,12 +655,13 @@ export class Timeline implements Painter {
 
   /** A place on the canvas as the ruler takes it: x from the arrangement's left edge. */
   private rulerPointer(at: { readonly x: number; readonly y: number }, shift = false, alt = false): RulerPointer {
-    return { x: at.x - arrangementArea(this.size).x, y: at.y, shift, alt };
+    return { x: at.x - arrangementArea(this.size, this.palette).x, y: at.y, shift, alt };
   }
 
   private rulerContext(): RulerContext {
     return {
-      rulerHeight: metrics.rulerHeight,
+      rulerHeight: this.palette.metrics.rulerHeight,
+      loopBandTop: this.palette.metrics.loopBandTop,
       camera: this.cameraNow(),
       bounds: this.bounds(),
       snap: (tick, on) => this.snapTick(tick, on),

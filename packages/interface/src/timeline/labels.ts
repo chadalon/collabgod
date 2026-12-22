@@ -6,9 +6,14 @@
 // thousand clips of twenty samples need twenty names in the texture, not a thousand.
 //
 // When the texture fills up, it is cleared and filled again with what is on screen:
-// `generation` counts the clears so the timeline knows to ask again.
+// `generation` counts the clears so the timeline knows to ask again. The fonts come from
+// the palette (`palette.ts`); new fonts, or a bundled font that has finished loading, clear
+// it too, since what was drawn before was drawn in another face.
+//
+// A few glyphs that are shapes, not text (`IconName`), are drawn into it the same way, as a
+// white mask tinted per instance.
 
-import { type FontName, fonts } from './palette';
+import { defaultPalette, type FontName, type IconName } from './palette';
 
 export interface AtlasRect {
   readonly x: number;
@@ -69,6 +74,8 @@ export class LabelAtlas {
   /** A label did not fit since the last clear; clear and fill again on the next layout. */
   full = false;
 
+  private fonts: Readonly<Record<FontName, string>> = defaultPalette.fonts;
+
   constructor(readonly size = 2048) {
     this.canvas = document.createElement('canvas');
     this.canvas.width = size;
@@ -95,6 +102,48 @@ export class LabelAtlas {
     this.full = false;
   }
 
+  /** Draws labels in these fonts from now on, clearing what was drawn in the old ones. */
+  setFonts(fonts: Readonly<Record<FontName, string>>): void {
+    this.fonts = fonts;
+    this.clear();
+  }
+
+  /**
+   * Where a glyph is in the texture, `size` CSS pixels square with strokes `stroke` wide,
+   * drawing it first if it is new. Undefined if it does not fit.
+   */
+  icon(name: IconName, size: number, stroke: number): AtlasRect | undefined {
+    const key = `icon\u0000${name}\u0000${size}\u0000${stroke}`;
+    const known = this.entries.get(key);
+    if (known !== undefined) return known;
+    const r = this.ratio;
+    const side = Math.ceil(size * r) + 2;
+    const rect = this.packer.place(side, side);
+    if (rect === undefined) {
+      this.full = true;
+      return undefined;
+    }
+    const g = this.context;
+    g.save();
+    g.beginPath();
+    g.rect(rect.x, rect.y, rect.width, rect.height);
+    g.clip();
+    // Drawn on a 16-unit grid, as the interface's icons are.
+    const k = (size * r) / 16;
+    g.translate(rect.x + 1, rect.y + 1);
+    g.scale(k, k);
+    g.strokeStyle = '#ffffff';
+    g.fillStyle = '#ffffff';
+    g.lineWidth = (stroke * r) / k;
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    drawIcon(g, name);
+    g.restore();
+    this.entries.set(key, rect);
+    this.dirty.push(rect);
+    return rect;
+  }
+
   /** Where `text` in `font` is in the texture, drawing it first if it is new. Undefined if it does not fit. */
   get(text: string, font: FontName): AtlasRect | undefined {
     const key = `${font}\u0000${text}`;
@@ -103,7 +152,7 @@ export class LabelAtlas {
 
     const g = this.context;
     const r = this.ratio;
-    g.font = scaledFont(fonts[font], r);
+    g.font = scaledFont(this.fonts[font], r);
     const metrics = g.measureText(text);
     const ascent = Math.ceil(metrics.fontBoundingBoxAscent || metrics.actualBoundingBoxAscent || 10 * r);
     const descent = Math.ceil(metrics.fontBoundingBoxDescent || metrics.actualBoundingBoxDescent || 3 * r);
@@ -141,4 +190,28 @@ export class LabelAtlas {
 /** A CSS font with its pixel size multiplied, so text is drawn at device pixels. */
 export function scaledFont(font: string, ratio: number): string {
   return font.replace(/(\d+(?:\.\d+)?)px/, (_, size: string) => `${(Number(size) * ratio).toFixed(2)}px`);
+}
+
+/** A glyph's strokes on a 16-unit grid: each icon the timeline draws, by name. */
+const icons: Record<IconName, (g: CanvasRenderingContext2D) => void> = {
+  // A warning triangle with an exclamation mark, as Signal's icon set draws it.
+  warn: (g) => {
+    g.beginPath();
+    g.moveTo(8, 2.75);
+    g.lineTo(14, 13);
+    g.lineTo(2, 13);
+    g.closePath();
+    g.stroke();
+    g.beginPath();
+    g.moveTo(8, 6.5);
+    g.lineTo(8, 9.5);
+    g.stroke();
+    g.beginPath();
+    g.arc(8, 11.4, 0.9, 0, Math.PI * 2);
+    g.fill();
+  },
+};
+
+function drawIcon(g: CanvasRenderingContext2D, name: IconName): void {
+  icons[name](g);
 }

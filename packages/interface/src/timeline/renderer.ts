@@ -5,12 +5,21 @@
 // `shaders.ts` and is built with `buildProgram`, so `--bridge-check` has compiled and
 // linked each one in WKWebView and WebView2 before it ships (#20).
 //
-// Each list from `layout.ts` is one instanced draw. Waveform peaks live in one RG8
+// Each list from `layout.ts` is one instanced draw. How things look comes from the
+// palette (`palette.ts`): the clip shader's style is set as uniforms when the palette
+// changes, not every frame. Waveform peaks live in one RG8
 // texture, `PEAK_ATLAS_WIDTH` peaks a row, each sample's pyramid in a run of texels
 // placed by `PeakAtlasLayout`. Labels live in a second texture, drawn by `LabelAtlas`.
 
 import { buildProgram } from '../glsl';
-import { clipProgram, labelProgram, PEAK_ATLAS_WIDTH, rectProgram, type ShaderProgramSource } from '../shaders';
+import {
+  clipProgram,
+  labelProgram,
+  markProgram,
+  PEAK_ATLAS_WIDTH,
+  rectProgram,
+  type ShaderProgramSource,
+} from '../shaders';
 import type { Camera } from './camera';
 import type { LabelAtlas } from './labels';
 import {
@@ -19,10 +28,12 @@ import {
   type FloatList,
   type FrameLayout,
   LABEL_FLOATS,
+  MARK_FLOATS,
   RECT_FLOATS,
   type Size,
 } from './layout';
-import { colours, metrics } from './palette';
+import { hexToRgba } from '@collabgod/design';
+import type { Palette } from './palette';
 import type { PeakPyramid } from './peaks';
 
 /** Where each sample's peaks go in the waveform texture. Pure, so it is tested without WebGL. */
@@ -74,26 +85,54 @@ export interface DrawInput {
   readonly secPerTick: number;
   readonly frame: FrameLayout;
   readonly atlas: LabelAtlas;
+  readonly palette: Palette;
+  /** How far the loading shimmer is through its sweep, 0 to 1; below 0 for none, as under reduced motion. */
+  readonly shimmer: number;
 }
+
+type ClipUniform =
+  | 'u_view'
+  | 'u_area'
+  | 'u_camera'
+  | 'u_trackHeight'
+  | 'u_secPerTick'
+  | 'u_dpr'
+  | 'u_peaks'
+  | 'u_geom'
+  | 'u_wave'
+  | 'u_dash'
+  | 'u_surface'
+  | 'u_lift'
+  | 'u_shade'
+  | 'u_curve'
+  | 'u_stripe'
+  | 'u_missing'
+  | 'u_alphas'
+  | 'u_shimmer';
 
 export class TimelineRenderer {
   private readonly rects: WebGLProgram;
   private readonly clips: WebGLProgram;
   private readonly labels: WebGLProgram;
+  private readonly marks: WebGLProgram;
   private readonly rectUniforms: Uniforms<'u_view'>;
-  private readonly clipUniforms: Uniforms<
-    'u_view' | 'u_area' | 'u_camera' | 'u_trackHeight' | 'u_secPerTick' | 'u_dpr' | 'u_header' | 'u_peaks'
-  >;
+  private readonly markUniforms: Uniforms<'u_view' | 'u_dpr'>;
+  private readonly clipUniforms: Uniforms<ClipUniform>;
+  /** The palette whose style the clip program has, so it is set only when it changes. */
+  private clipStyle: Palette | undefined;
   private readonly labelUniforms: Uniforms<
     'u_view' | 'u_area' | 'u_camera' | 'u_trackHeight' | 'u_world' | 'u_dpr' | 'u_atlasSize' | 'u_atlas'
   >;
   private readonly corners: WebGLBuffer;
   private readonly underBatch: Batch;
   private readonly overBatch: Batch;
+  private readonly overMarkBatch: Batch;
   private readonly chromeBatch: Batch;
+  private readonly chromeMarkBatch: Batch;
   private readonly clipBatch: Batch;
   private readonly nameBatch: Batch;
   private readonly labelBatch: Batch;
+  private readonly selectedNameBatch: Batch;
 
   private readonly peakTexture: WebGLTexture;
   private readonly peakLayout: PeakAtlasLayout;
@@ -123,7 +162,9 @@ export class TimelineRenderer {
     this.rects = build(rectProgram);
     this.clips = build(clipProgram);
     this.labels = build(labelProgram);
+    this.marks = build(markProgram);
     this.rectUniforms = uniforms(gl, this.rects, ['u_view']);
+    this.markUniforms = uniforms(gl, this.marks, ['u_view', 'u_dpr']);
     this.clipUniforms = uniforms(gl, this.clips, [
       'u_view',
       'u_area',
@@ -131,8 +172,18 @@ export class TimelineRenderer {
       'u_trackHeight',
       'u_secPerTick',
       'u_dpr',
-      'u_header',
       'u_peaks',
+      'u_geom',
+      'u_wave',
+      'u_dash',
+      'u_surface',
+      'u_lift',
+      'u_shade',
+      'u_curve',
+      'u_stripe',
+      'u_missing',
+      'u_alphas',
+      'u_shimmer',
     ]);
     this.labelUniforms = uniforms(gl, this.labels, [
       'u_view',
@@ -151,10 +202,13 @@ export class TimelineRenderer {
 
     this.underBatch = this.batch(RECT_FLOATS);
     this.overBatch = this.batch(RECT_FLOATS);
+    this.overMarkBatch = this.batch(MARK_FLOATS);
     this.chromeBatch = this.batch(RECT_FLOATS);
+    this.chromeMarkBatch = this.batch(MARK_FLOATS);
     this.clipBatch = this.batch(CLIP_FLOATS);
     this.nameBatch = this.batch(LABEL_FLOATS);
     this.labelBatch = this.batch(LABEL_FLOATS);
+    this.selectedNameBatch = this.batch(LABEL_FLOATS);
 
     const maxRows = Math.min(4095, Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 4096);
     this.peakLayout = new PeakAtlasLayout(PEAK_ATLAS_WIDTH, maxRows);
@@ -216,7 +270,7 @@ export class TimelineRenderer {
   draw(input: DrawInput): void {
     const { gl } = this;
     const { size, camera, frame } = input;
-    const area = arrangementArea(size);
+    const area = arrangementArea(size, input.palette);
     const canvas = gl.canvas;
     const width = canvas.width;
     const height = canvas.height;
@@ -225,14 +279,17 @@ export class TimelineRenderer {
     this.flushLabels(input.atlas);
     this.upload(this.underBatch, frame.under, gl.DYNAMIC_DRAW);
     this.upload(this.overBatch, frame.over, gl.DYNAMIC_DRAW);
+    this.upload(this.overMarkBatch, frame.overMarks, gl.DYNAMIC_DRAW);
     this.upload(this.chromeBatch, frame.chrome, gl.DYNAMIC_DRAW);
+    this.upload(this.chromeMarkBatch, frame.chromeMarks, gl.DYNAMIC_DRAW);
     this.upload(this.labelBatch, frame.labels, gl.DYNAMIC_DRAW);
+    this.upload(this.selectedNameBatch, frame.selectedName, gl.DYNAMIC_DRAW);
 
     gl.viewport(0, 0, width, height);
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const [r, g, b] = colours.background;
+    const [r, g, b] = input.palette.colours.background;
     gl.clearColor(r, g, b, 1);
     gl.disable(gl.SCISSOR_TEST);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -261,7 +318,10 @@ export class TimelineRenderer {
       gl.uniform1f(u.u_trackHeight, camera.trackHeight);
       gl.uniform1f(u.u_secPerTick, input.secPerTick);
       gl.uniform1f(u.u_dpr, size.dpr);
-      gl.uniform1f(u.u_header, frame.showClipNames ? metrics.clipHeader : 0);
+      const clip = input.palette.clip;
+      gl.uniform4f(u.u_geom, clip.inset, clip.line, clip.radius, frame.showClipNames ? clip.strip : 0);
+      gl.uniform4f(u.u_shimmer, input.shimmer, input.palette.theme.alpha.shimmer, 0, 0);
+      this.setClipStyle(input.palette);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.peakTexture);
       gl.uniform1i(u.u_peaks, 0);
@@ -272,11 +332,15 @@ export class TimelineRenderer {
     if (frame.showClipNames && this.nameBatch.count > 0) {
       this.drawLabels(this.nameBatch, input, cameraVector, true);
     }
+    // The selected clip's name, placed on screen clear of its handles (`layoutFrame`).
+    if (this.selectedNameBatch.count > 0) this.drawLabels(this.selectedNameBatch, input, cameraVector, false);
+    this.drawMarks(this.overMarkBatch, size);
     this.drawRects(this.overBatch, size);
 
     // Outside it: the ruler, the headers and the text on them.
     gl.disable(gl.SCISSOR_TEST);
     this.drawRects(this.chromeBatch, size);
+    this.drawMarks(this.chromeMarkBatch, size);
     this.drawLabels(this.labelBatch, input, cameraVector, false);
     gl.bindVertexArray(null);
   }
@@ -302,10 +366,13 @@ export class TimelineRenderer {
     for (const batch of [
       this.underBatch,
       this.overBatch,
+      this.overMarkBatch,
       this.chromeBatch,
+      this.chromeMarkBatch,
       this.clipBatch,
       this.nameBatch,
       this.labelBatch,
+      this.selectedNameBatch,
     ]) {
       gl.deleteVertexArray(batch.vao);
       gl.deleteBuffer(batch.buffer);
@@ -313,7 +380,7 @@ export class TimelineRenderer {
     gl.deleteBuffer(this.corners);
     gl.deleteTexture(this.peakTexture);
     gl.deleteTexture(this.labelTexture);
-    for (const program of [this.rects, this.clips, this.labels]) gl.deleteProgram(program);
+    for (const program of [this.rects, this.clips, this.labels, this.marks]) gl.deleteProgram(program);
   }
 
   // -------------------------------------------------------------------------- helpers
@@ -327,6 +394,38 @@ export class TimelineRenderer {
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, batch.count);
   }
 
+  private drawMarks(batch: Batch, size: Size): void {
+    if (batch.count === 0) return;
+    const { gl } = this;
+    gl.useProgram(this.marks);
+    gl.uniform2f(this.markUniforms.u_view, size.width, size.height);
+    gl.uniform1f(this.markUniforms.u_dpr, size.dpr);
+    gl.bindVertexArray(batch.vao);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, batch.count);
+  }
+
+  /** The clip program's look, from the palette; the program is in use. */
+  private setClipStyle(palette: Palette): void {
+    if (this.clipStyle === palette) return;
+    this.clipStyle = palette;
+    const { gl } = this;
+    const u = this.clipUniforms;
+    const { colour, alpha, size } = palette.theme;
+    const rgb = (hex: string, a: number): [number, number, number, number] => {
+      const [r, g, b] = hexToRgba(hex);
+      return [r, g, b, a];
+    };
+    gl.uniform4f(u.u_wave, size.wavePad, palette.clip.stripGap, palette.clip.stripW, size.lineBold);
+    gl.uniform4f(u.u_dash, size.stripe, size.dash, size.dashGap, size.shimmer);
+    gl.uniform4f(u.u_surface, ...rgb(colour.surface1, alpha.clipBody));
+    gl.uniform4f(u.u_lift, ...rgb(colour.waveLift, alpha.waveLift));
+    gl.uniform4f(u.u_shade, ...rgb(colour.shade, alpha.fadeShade));
+    gl.uniform4f(u.u_curve, ...rgb(colour.text, alpha.fadeCurve));
+    gl.uniform4f(u.u_stripe, ...rgb(colour.text3, alpha.stripe));
+    gl.uniform4f(u.u_missing, ...rgb(colour.missing, alpha.clipPending));
+    gl.uniform4f(u.u_alphas, alpha.clipStrip, alpha.clipEdge, alpha.waveEdge, alpha.progressDots);
+  }
+
   private drawLabels(
     batch: Batch,
     input: DrawInput,
@@ -336,7 +435,7 @@ export class TimelineRenderer {
     if (batch.count === 0) return;
     const { gl } = this;
     const { size } = input;
-    const area = arrangementArea(size);
+    const area = arrangementArea(size, input.palette);
     const u = this.labelUniforms;
     gl.useProgram(this.labels);
     gl.uniform2f(u.u_view, size.width, size.height);

@@ -6,14 +6,18 @@
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "build": "node build.mjs",
+    "build": "node build.mjs && node gallery/build.mjs",
     "dev": "node build.mjs --watch",
+    "gallery": "node build.mjs && node gallery/build.mjs --serve",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@collabgod/bridge": "0.1.0",
+    "@collabgod/design": "0.1.0",
     "@collabgod/project": "0.1.0",
-    "@collabgod/session": "0.1.0"
+    "@collabgod/session": "0.1.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/manrope": "5.3.2"
   }
 }

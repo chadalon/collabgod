@@ -1,0 +1,15 @@
+{
+  "name": "@collabgod/design",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The design system's tokens and themes, typed: colours, type, space, radius, sizes, motion and the timeline's drawing parameters, written out as CSS custom properties",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  }
+}

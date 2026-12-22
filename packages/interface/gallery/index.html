@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CollabGod design system</title>
+    <link rel="icon" href="data:," />
+    <!--
+      The gallery (#33): the product's own theme.css and app.css, copied from the
+      interface's dist/ by build.mjs, then the theme chosen (written by gallery.js into
+      #g-theme), then the gallery's own layout.
+    -->
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="app.css" />
+    <style id="g-theme"></style>
+    <link rel="stylesheet" href="gallery.css" />
+  </head>
+  <body>
+    <div id="gallery" class="g-page"></div>
+    <p id="notice" role="status" hidden></p>
+    <script type="module" src="gallery.js"></script>
+  </body>
+</html>

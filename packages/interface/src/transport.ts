@@ -439,12 +439,20 @@ function wrap(state: TransportState, seconds: number): number {
 
 // ---------------------------------------------------------------------------- the readout
 
+/** The readout's parts: bar, beat and sixteenth, each from 1, and minutes and seconds. */
+export interface PositionParts {
+  readonly bar: string;
+  readonly beat: string;
+  readonly sixteenth: string;
+  readonly clock: string;
+}
+
 /**
  * Where the playhead is, for the transport bar: bar, beat and sixteenth from 1, as most
  * DAWs count, then minutes and seconds. Bars and beats follow the time signature: a beat
  * is a 1/denominator note.
  */
-export function formatPosition(seconds: number, timeline: TimelineValues): string {
+export function positionParts(seconds: number, timeline: TimelineValues): PositionParts {
   const ticks = Math.max(0, secondsToTicks(Math.max(0, seconds), timeline.tempo));
   const bar = barTicks(timeline.timeSignature);
   const beat = bar / timeline.timeSignature.numerator;
@@ -455,5 +463,35 @@ export function formatPosition(seconds: number, timeline: TimelineValues): strin
   const whole = Math.max(0, seconds);
   const minutes = Math.floor(whole / 60);
   const rest = (whole - minutes * 60).toFixed(3).padStart(6, '0');
-  return `${bars + 1}.${beats + 1}.${sixteenths + 1} · ${minutes}:${rest}`;
+  return {
+    bar: String(bars + 1),
+    beat: String(beats + 1),
+    sixteenth: String(sixteenths + 1),
+    clock: `${minutes}:${rest}`,
+  };
+}
+
+/** The readout as one line: `bar.beat.sixteenth · m:ss.mmm`, as the diagnostics and tests read it. */
+export function formatPosition(seconds: number, timeline: TimelineValues): string {
+  const p = positionParts(seconds, timeline);
+  return `${p.bar}.${p.beat}.${p.sixteenth} · ${p.clock}`;
+}
+
+/** A place on the timeline as bar and beat, each from 1: `5.1` for the start of bar 5. */
+export function formatBarBeat(tick: number, timeSignature: TimelineValues['timeSignature']): string {
+  const bar = barTicks(timeSignature);
+  const beat = bar / timeSignature.numerator;
+  const whole = Math.max(0, tick);
+  const bars = Math.floor(whole / bar);
+  const beats = Math.floor((whole - bars * bar) / beat);
+  return `${bars + 1}.${beats + 1}`;
+}
+
+/**
+ * The loop range for the transport bar's loop chip: `5.1 – 9.1`, the end being where it goes
+ * back. An en dash, not Signal's arrow: the bundled JetBrains Mono subsets have no U+2192, so
+ * an arrow would come from another font in the middle of the readout.
+ */
+export function formatLoopRange(range: TickRange, timeSignature: TimelineValues['timeSignature']): string {
+  return `${formatBarBeat(range.start, timeSignature)} – ${formatBarBeat(range.end, timeSignature)}`;
 }

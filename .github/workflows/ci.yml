@@ -141,10 +141,11 @@ jobs:
             echo "spikes=false" >> "$GITHUB_OUTPUT"
           fi
           # The app: its C++, the root CMake, clang-tidy's settings and the root build scripts
-          # that drive it, and the two packages it is built from: the bridge contract, generated
-          # as C++, and the interface's page, which the app copies beside itself and its bridge
-          # check runs.
-          if grep -qE '^(app/|cmake/|CMakeLists\.txt$|\.clang-tidy$|scripts/|packages/(bridge|interface)/|package(-lock)?\.json$|\.github/workflows/ci\.yml$)' "$RUNNER_TEMP/changed.txt"; then
+          # that drive it, and the packages it is built from: the bridge contract, generated
+          # as C++, the interface's page, which the app copies beside itself and its bridge
+          # check runs, and the design system's tokens, which the page bundles and writes out
+          # as theme.css.
+          if grep -qE '^(app/|cmake/|CMakeLists\.txt$|\.clang-tidy$|scripts/|packages/(bridge|design|interface)/|package(-lock)?\.json$|\.github/workflows/ci\.yml$)' "$RUNNER_TEMP/changed.txt"; then
             echo "app=true" >> "$GITHUB_OUTPUT"
           else
             echo "Nothing the app's C++ build uses changed, so it is skipped."

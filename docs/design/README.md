@@ -15,7 +15,19 @@ They were checked only in headless Chromium, with the timeline imitated in Canva
 
 Each page has a skin switcher at its top, also reachable as `#skin-<id>` on its URL. Every skin is a token swap only: a block `:root[data-skin="<id>"]` that changes token values, with no selectors of its own. An independent audit (2026-12-21) switched every page through every skin, compared what the browser drew, sampled the timeline sketch's pixels and recomputed contrast; the designers fixed what leaked. Signal's page also has four playhead tops to switch between (B, a tab on the ruler's bottom edge, is its default) and Console's loading animation in its own style. Block's playhead no longer draws over the gain readout.
 
-The pages are an exploration, not product code. Once Chad chooses, the chosen direction becomes the tokens and components in `packages/interface`, and the choice is recorded here.
+The pages are an exploration, not product code, and are kept as they were judged.
+
+## The choice
+
+**Chad chose Signal on 2026-12-21**, with playhead top **B**, the tab flush with the ruler's bottom edge ([ADR-0028](../adr/0028-design-system-signal.md)). [`signal.html`](directions/signal.html) is the specification for design system v0. What was built from it:
+
+- **Tokens and themes** are typed TypeScript in [`packages/design`](../../packages/design) (`@collabgod/design`): Ink, Velvet and Daylight, with Signal's values verbatim, which a test reads from the page. The build writes Ink as `theme.css`, and the timeline draws from a palette made from the same theme.
+- **One theme ships: Signal Ink.** Velvet and Daylight are data for the gallery and the tests, which prove that the whole token set swaps at run time. A skin a person can choose is idea #106, parked.
+- **Fonts:** Manrope and JetBrains Mono are bundled with the app, not loaded from Google Fonts ([ADR-0029](../adr/0029-bundled-fonts.md)).
+- **Presence colours** follow the rule prototyped on Signal's page, below: each theme derives what it draws from the one colour the session stores ([ADR-0030](../adr/0030-presence-colours-per-theme.md)). Nothing draws presence until Phase 2.
+- **Safari 15.0, not 15.4, is the floor.** The pages were checked against 15.4, but macOS 12.0 ships 15.0's WebKit. The product's focus ring falls back to `:focus` and its dialog is styled without the browser's own `<dialog>` styles.
+- **Left for later**, because the session has no data for it yet: HTML track headers with mute, solo and meters, the room dock, avatars, the record button, the playhead's level glow, presence, muted clips and arriving samples.
+- **Live examples** are the gallery in [`packages/interface/gallery`](../../packages/interface/gallery), which draws the real components and the real timeline in all three themes.
 
 ---
 
@@ -200,4 +212,4 @@ What it showed:
 - A grey has no hue and is drawn at a fixed violet, which a deutan cannot tell from the blue default.
 - Colours with a similar hue but different lightness, such as navy and sky, collapse. A picker would need stored hues at least 40° apart plus a ΔE check in each skin.
 
-This is a candidate rule, not a decision. If it is kept, it needs an ADR with the chosen direction.
+This was a candidate rule when it was prototyped. It is now proposed in [ADR-0030](../adr/0030-presence-colours-per-theme.md), with the derivation in `packages/design/src/presence.ts` and golden values that every web view is checked against.

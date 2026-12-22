@@ -1,6 +1,6 @@
 # Third-party code
 
-Everything CollabGod uses that it did not write, with the exact version it is pinned to. The project is GPL-3.0-or-later (ADR-0003), so every entry must be GPLv3-compatible.
+Everything CollabGod uses that it did not write, with the exact version it is pinned to. The project is GPL-3.0-or-later (ADR-0003), so every entry must be GPLv3-compatible. The one exception is fonts under the SIL Open Font License 1.1, shipped as separate files beside the app with their licence (ADR-0029).
 
 To add or move a dependency, change its pin and this file in the same pull request. Nothing is bumped automatically.
 
@@ -30,6 +30,17 @@ Tracktion Engine carries these in its source tree, so they come with the commit 
 | magic_enum | `modules/3rd_party/magic_enum` | MIT |
 | MPMCQueue (Erik Rigtorp) | `modules/3rd_party/rigtorp` | MIT |
 | rpmalloc | `modules/3rd_party/rpmalloc` | Public domain |
+
+## Shipped with the interface (fonts, not code)
+
+The page loads these from beside itself, so the app works offline (ADR-0029). They are run-time `dependencies` of `@collabgod/interface`, installed by `npm ci` at the exact versions below. `packages/interface/build.mjs` copies the Latin and Latin Extended variable WOFF2 files, about 95 KB in all, and each family's `LICENSE` into `dist/fonts/`, which the app's build copies beside the app. The `@font-face` rules are our own, written by `fontFaceCss` in `@collabgod/design`.
+
+| Name | Pinned to | Where the pin lives | License | Notes |
+| --- | --- | --- | --- | --- |
+| [Manrope](https://github.com/googlefonts/manrope), from [`@fontsource-variable/manrope`](https://www.npmjs.com/package/@fontsource-variable/manrope) | 5.3.2 | `packages/interface/package.json` | OFL-1.1 | The interface's type. Weights 200 to 800. Shipped as `manrope-latin-wght-normal.woff2` and `manrope-latin-ext-wght-normal.woff2`, with the licence as `OFL-Manrope.txt`. No Reserved Font Name |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), from [`@fontsource-variable/jetbrains-mono`](https://www.npmjs.com/package/@fontsource-variable/jetbrains-mono) | 5.3.1 | `packages/interface/package.json` | OFL-1.1 | Numbers and readouts. Weights 100 to 800, upright only. Shipped as `jetbrains-mono-latin-wght-normal.woff2` and `jetbrains-mono-latin-ext-wght-normal.woff2`, with the licence as `OFL-JetBrainsMono.txt`. No Reserved Font Name |
+
+OFL 1.1 is a free licence that the Free Software Foundation lists as not compatible with the GPL. The OFL allows the fonts to be bundled with any software, and asks that the copyright notice and licence go with every copy, which `dist/fonts/` does. A font file is a separate work the page loads, not code linked into the app. Whether that exception holds is ADR-0029, proposed for Chad.
 
 ## Build and test tools (not shipped)
 
