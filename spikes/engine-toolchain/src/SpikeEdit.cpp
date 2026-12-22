@@ -55,7 +55,24 @@ std::unique_ptr<te::Edit> createSpikeEdit (te::Engine& engine, const EditPlan& p
     const auto rampStart = te::TimePosition::fromSeconds (plan.toneSeconds - 0.005);
     const float silent = tone->levelParam->getValueRange().getStart();
     auto& curve = tone->levelParam->getCurve();
-    curve.addPoint (te::TimePosition(), plan.toneLevel, 0.0f, nullptr);
+
+    if (plan.silentUntilPlay)
+    {
+        // A stopped transport still plays plugins, at the level the curve has at the
+        // playhead. Edit::playInStopEnabled does not prevent that here: turning it off
+        // frees the playback graph, but ensureContextAllocated, which `play` calls
+        // before pressing play, makes one again without looking at it.
+        // 200 ms, because the engine applies the level in steps: a 5 ms fade-in clicked
+        // as loudly as the hand-over to the file does (finding 9).
+        tone->levelParam->setParameter (silent, juce::sendNotificationSync);
+        curve.addPoint (te::TimePosition(), silent, 0.0f, nullptr);
+        curve.addPoint (te::TimePosition::fromSeconds (0.2), plan.toneLevel, 0.0f, nullptr);
+    }
+    else
+    {
+        curve.addPoint (te::TimePosition(), plan.toneLevel, 0.0f, nullptr);
+    }
+
     curve.addPoint (rampStart, plan.toneLevel, 0.0f, nullptr);
     curve.addPoint (toneEnd, silent, 0.0f, nullptr);
 

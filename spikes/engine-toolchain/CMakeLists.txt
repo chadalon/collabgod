@@ -89,6 +89,12 @@ add_test(NAME live_play_and_check
     COMMAND engine_spike live-check --out ${CMAKE_BINARY_DIR}/live-check)
 set_tests_properties(live_play_and_check PROPERTIES TIMEOUT 60)
 
+# Test: with --silent-until-play, nothing sounds before play, even when a MIDI
+# device change or a new playback context makes the engine rebuild. That is what makes the Mac listening test in #101 mean something.
+add_test(NAME silent_until_play
+    COMMAND engine_spike before-play-check --silent-until-play)
+set_tests_properties(silent_until_play PROPERTIES TIMEOUT 60)
+
 # Characterisation test for #101: adding a MIDI device while playing stops the
 # transport in this Tracktion Engine version. WILL_FAIL marks that as expected, so
 # this test starts failing, and tells us, if an update changes the behaviour.

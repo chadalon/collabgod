@@ -2,6 +2,7 @@
 // on Windows and macOS. Throwaway code: product code never includes this.
 //
 //   engine_spike play [audio-file]   Plays a sine tone, then the file, on the default output device.
+//   engine_spike play --silent-until-play [audio-file]   The same, silent before play (#101).
 //   engine_spike check [--out dir]   Renders the same edit offline and checks what came out.
 
 #include <JuceHeader.h>
@@ -134,7 +135,7 @@ int check (const juce::File& outFolder)
     return passed ? 0 : 1;
 }
 
-int play (juce::File audioFile)
+int play (juce::File audioFile, bool silentUntilPlay)
 {
     te::Engine engine ("CollabGodEngineSpike");
     spike::registerSpikePlugins (engine);
@@ -158,7 +159,7 @@ int play (juce::File audioFile)
     }
 
     juce::String error;
-    auto edit = spike::createSpikeEdit (engine, { toneHz, 0.25f, toneSeconds, audioFile },
+    auto edit = spike::createSpikeEdit (engine, { toneHz, 0.25f, toneSeconds, audioFile, silentUntilPlay },
                                         te::Edit::forEditing, error);
 
     if (edit == nullptr)
@@ -166,6 +167,8 @@ int play (juce::File audioFile)
         print (error);
         return 1;
     }
+
+    print (silentUntilPlay ? "The tone is silent until play" : "The tone sounds as soon as the device opens, before play");
 
     const auto length = edit->getLength().inSeconds();
     print ("Playing a 440 Hz sine tone for " + juce::String (toneSeconds, 1) + " s, then "
@@ -420,10 +423,128 @@ int liveCheck (const juce::File& outFolder, bool changeMidiDevices)
     return passed ? 0 : 1;
 }
 
+/** Runs the simulated sound card with the transport stopped, as `play` does while it
+    waits, through three phases: nothing changes, a MIDI device is added, and the engine
+    makes a new playback context. For each it reports what sounded, the largest step
+    between two samples (well above the sine's own is a click, #101) and how many context
+    changes `play` would have logged. With silentUntilPlay, passes only if nothing sounded. */
+int beforePlayCheck (const juce::File& outFolder, bool silentUntilPlay)
+{
+    constexpr double sampleRate = 44100.0;
+    constexpr int blockSize = 512; // what the Mac's built-in output used
+    constexpr float level = 0.25f;
+
+    te::Engine engine ("CollabGodEngineSpike", nullptr, std::make_unique<HeadlessBehaviour>());
+    spike::registerSpikePlugins (engine);
+
+    te::HostedAudioDeviceInterface::Parameters params;
+    params.sampleRate = sampleRate;
+    params.blockSize = blockSize;
+    params.inputChannels = 0;
+    params.outputChannels = 2;
+
+    auto& hosted = engine.getDeviceManager().getHostedAudioDeviceInterface();
+    hosted.initialise (params);
+    hosted.prepareToPlay (sampleRate, blockSize);
+    engine.getDeviceManager().dispatchPendingUpdates();
+
+    juce::String error;
+    auto edit = spike::createSpikeEdit (engine, { toneHz, level, toneSeconds, makeTestFile (outFolder), silentUntilPlay },
+                                        te::Edit::forEditing, error);
+
+    if (edit == nullptr)
+    {
+        print ("FAIL " + error);
+        return 1;
+    }
+
+    // One left over from an interrupted run would make ours no change at all.
+    {
+        const auto until = juce::Time::getMillisecondCounterHiRes() + 200.0;
+        pumpUntil ([&] { return juce::Time::getMillisecondCounterHiRes() > until; });
+
+        if (findSpikeMidiDevice (engine) != nullptr)
+            removeSpikeMidiDevice (engine);
+    }
+
+    auto& transport = edit->getTransport();
+    edit->dispatchPendingUpdatesSynchronously();
+    transport.ensureContextAllocated();
+
+    struct ContextCounter : te::TransportControl::Listener
+    {
+        int changes = 0;
+        void playbackContextChanged() override { ++changes; }
+    } contexts;
+    transport.addListener (&contexts);
+
+    juce::AudioBuffer<float> block (2, blockSize);
+    juce::MidiBuffer midi;
+    float previous = 0.0f, overallPeak = 0.0f;
+
+    const auto runPhase = [&] (const juce::String& name, const std::function<void()>& change)
+    {
+        constexpr int numBlocks = 60;
+        float peak = 0.0f, largestStep = 0.0f;
+        contexts.changes = 0;
+
+        for (int i = 0; i < numBlocks; ++i)
+        {
+            if (i == numBlocks / 4)
+                change();
+
+            block.clear();
+            hosted.processBlock (block, midi);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+
+            for (int s = 0; s < blockSize; ++s)
+            {
+                const float sample = block.getSample (0, s);
+                peak = juce::jmax (peak, std::abs (sample));
+                largestStep = juce::jmax (largestStep, std::abs (sample - previous));
+                previous = sample;
+            }
+        }
+
+        overallPeak = juce::jmax (overallPeak, peak);
+        print (name + ": peak " + juce::String (peak, 4) + ", largest step " + juce::String (largestStep, 4)
+               + ", context changes " + juce::String (contexts.changes));
+    };
+
+    print ("Before play (the sine's own largest step is "
+           + juce::String (level * juce::MathConstants<double>::twoPi * toneHz / sampleRate, 4) + ")");
+    runPhase ("Nothing changes", [] {});
+    runPhase ("MIDI device added", [&] { engine.getDeviceManager().createVirtualMidiDevice (spikeMidiDeviceName); });
+    const bool midiApplied = findSpikeMidiDevice (engine) != nullptr;
+    runPhase ("New playback context", [&]
+    {
+        transport.freePlaybackContext();
+        transport.ensureContextAllocated();
+    });
+
+    transport.removeListener (&contexts);
+    removeSpikeMidiDevice (engine);
+
+    if (! midiApplied)
+    {
+        print ("FAIL the engine did not apply the MIDI device in time, so its effect was not measured");
+        return 1;
+    }
+
+    if (! silentUntilPlay)
+        return 0;
+
+    const bool silent = overallPeak <= 0.0f;
+    print (silent ? "PASS nothing sounds before play" : "FAIL something sounds before play");
+    return silent ? 0 : 1;
+}
+
 void usage()
 {
     print ("Usage:\n"
            "  engine_spike play [audio-file]   Play a sine tone, then the file, on the default output\n"
+           "  engine_spike play --silent-until-play [audio-file]   The same, with nothing sounding before play (#101)\n"
+           "  engine_spike before-play-check [--silent-until-play]   Measure what sounds before play, on a simulated sound card\n"
            "  engine_spike check [--out dir]   Render the same edit offline and check the result\n"
            "  engine_spike live-check [--out dir]   Play it through a simulated sound card and check the result\n"
            "  engine_spike live-check --change-midi-devices   Add a MIDI device halfway through and see if playback survives");
@@ -464,8 +585,15 @@ int main (int argc, char* argv[])
         return liveCheck (out, args.contains ("--change-midi-devices"));
     }
 
+    const bool silentUntilPlay = args.contains ("--silent-until-play");
+    args.removeString ("--silent-until-play");
+
+    if (command == "before-play-check")
+        return beforePlayCheck (juce::File::getCurrentWorkingDirectory().getChildFile ("before-play-check"), silentUntilPlay);
+
     if (command == "play")
-        return play (args.size() > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (args[1]) : juce::File());
+        return play (args.size() > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (args[1]) : juce::File(),
+                     silentUntilPlay);
 
     usage();
     return command.isEmpty() || command == "--help" ? 0 : 2;
