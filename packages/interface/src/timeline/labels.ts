@@ -9,8 +9,8 @@
 // `generation` counts the clears so the timeline knows to ask again. The fonts come from
 // the palette (`palette.ts`); new fonts, or a bundled font that has finished loading, clear
 // it too, since what was drawn before was drawn in another face. `loadLabelFonts` asks for
-// every subset up front; the timeline also listens for any face that finishes loading later,
-// since a subset the web view fetches when a name first needs it changes that label too.
+// every subset up front, which is what WKWebView relies on: it never fires `loadingdone`.
+// Elsewhere the timeline also listens for a face that finishes loading later.
 //
 // A few glyphs that are shapes, not text (`IconName`), are drawn into it the same way, as a
 // white mask tinted per instance.
@@ -53,6 +53,11 @@ export class ShelfPacker {
     return rect;
   }
 
+  /** How many rows from the top hold anything: all that needs uploading after a reset. */
+  get usedHeight(): number {
+    return Math.min(this.height, this.shelfY + this.shelfHeight);
+  }
+
   reset(): void {
     this.shelfY = 0;
     this.shelfHeight = 0;
@@ -68,7 +73,12 @@ export class LabelAtlas {
   readonly canvas: HTMLCanvasElement;
   private readonly context: CanvasRenderingContext2D;
   private readonly packer: ShelfPacker;
-  private readonly entries = new Map<string, AtlasRect>();
+  /**
+   * Where each label is, by font and then text, and each icon, by its name, size and stroke.
+   * Looked up for every label every frame, so by maps in turn rather than by a key string,
+   * which would be made, and thrown away, each time.
+   */
+  private readonly entries = new Map<string, Map<string, AtlasRect>>();
   private dirty: AtlasRect[] = [];
   private ratio = 1;
   /** Counts clears. Rectangles from an earlier generation are stale. */
@@ -115,8 +125,9 @@ export class LabelAtlas {
    * drawing it first if it is new. Undefined if it does not fit.
    */
   icon(name: IconName, size: number, stroke: number): AtlasRect | undefined {
-    const key = `icon\u0000${name}\u0000${size}\u0000${stroke}`;
-    const known = this.entries.get(key);
+    const key = `${size}\u0000${stroke}`;
+    const icons = this.table(`icon\u0000${name}`);
+    const known = icons.get(key);
     if (known !== undefined) return known;
     const r = this.ratio;
     const side = Math.ceil(size * r) + 2;
@@ -141,15 +152,15 @@ export class LabelAtlas {
     g.lineCap = 'round';
     drawIcon(g, name);
     g.restore();
-    this.entries.set(key, rect);
+    icons.set(key, rect);
     this.dirty.push(rect);
     return rect;
   }
 
   /** Where `text` in `font` is in the texture, drawing it first if it is new. Undefined if it does not fit. */
   get(text: string, font: FontName): AtlasRect | undefined {
-    const key = `${font}\u0000${text}`;
-    const known = this.entries.get(key);
+    const labels = this.table(font);
+    const known = labels.get(text);
     if (known !== undefined) return known;
 
     const g = this.context;
@@ -173,12 +184,38 @@ export class LabelAtlas {
     g.textAlign = 'left';
     g.fillText(text, rect.x + 1, rect.y + ascent);
     g.restore();
-    this.entries.set(key, rect);
+    labels.set(text, rect);
     this.dirty.push(rect);
     return rect;
   }
 
-  /** The regions drawn since the last call, to upload to the GPU. After a clear, upload the whole canvas instead. */
+  /** The labels in one font, or the icons of one name. */
+  private table(key: string): Map<string, AtlasRect> {
+    let table = this.entries.get(key);
+    if (table === undefined) {
+      table = new Map();
+      this.entries.set(key, table);
+    }
+    return table;
+  }
+
+  /** Whether anything has been drawn since `takeDirty` was last called. */
+  get hasDirty(): boolean {
+    return this.dirty.length > 0;
+  }
+
+  /**
+   * Everything drawn since the last clear, as the rows of the texture in use, for a new
+   * generation's upload; undefined if nothing is. What was pending is taken with it. The
+   * rows below were drawn in an older generation, and no label of this one reads them.
+   */
+  takeAll(): ImageData | undefined {
+    this.dirty = [];
+    const height = this.packer.usedHeight;
+    return height === 0 ? undefined : this.context.getImageData(0, 0, this.size, height);
+  }
+
+  /** The regions drawn since the last call, to upload to the GPU. After a clear, upload `takeAll` instead. */
   takeDirty(): { readonly rect: AtlasRect; readonly pixels: ImageData }[] {
     const regions = this.dirty.map((rect) => ({
       rect,
@@ -224,6 +261,32 @@ function drawIcon(g: CanvasRenderingContext2D, name: IconName): void {
  * space, which is the Latin file, so a name such as `Łódź` would wait for its own face.
  */
 export const FONT_SAMPLE = 'A\u0100';
+
+/** The families a CSS font names, such as `'Manrope', system-ui` in `700 11px 'Manrope', system-ui`, unquoted and in lower case. */
+export function fontFamilies(font: string): string[] {
+  const list = /\d(?:\.\d+)?px(?:\/\S+)?\s+(.*)$/.exec(font)?.[1] ?? '';
+  return list
+    .split(',')
+    .map((family) => unquoted(family))
+    .filter((family) => family !== '');
+}
+
+/**
+ * Whether a face of `family` that has just loaded is one labels are drawn in, so they must
+ * be drawn again. A face the page loads for its own text, or a subset of one in another
+ * family, changes no label.
+ */
+export function labelsUseFamily(family: string, fonts: readonly string[]): boolean {
+  const name = unquoted(family);
+  return fonts.some((font) => fontFamilies(font).includes(name));
+}
+
+function unquoted(family: string): string {
+  return family
+    .trim()
+    .replace(/^(['"])(.*)\1$/, '$2')
+    .toLowerCase();
+}
 
 /** The part of `document.fonts` that loads a face. */
 export interface FontLoader {

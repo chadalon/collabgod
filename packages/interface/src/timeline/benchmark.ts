@@ -16,6 +16,7 @@
 import { type Operation, Session, trackPositionAt } from '@collabgod/session';
 import { type Bounds, type Camera, clampCamera, zoomTime, zoomTracks } from './camera';
 import { GeneratedSamples, type GeneratedKind, generatedKinds, madeUpHash, random } from './generated';
+import type { DrawCounters } from './renderer';
 
 export interface BenchmarkSessionOptions {
   readonly clips?: number;
@@ -172,6 +173,19 @@ export interface PhaseResult {
   readonly drawP95Ms: number;
   readonly clipsOnScreenMin: number;
   readonly clipsOnScreenMax: number;
+  /**
+   * What the frames asked of WebGL (#171): calls a frame at the median and the most, bytes
+   * uploaded a frame at the median and in all, and over the whole phase, how many times
+   * every clip was laid out again and the label texture cleared, and of those clears, how
+   * many because a font had arrived.
+   */
+  readonly glCallsMedian: number;
+  readonly glCallsMax: number;
+  readonly uploadBytesMedian: number;
+  readonly uploadBytesTotal: number;
+  readonly relayouts: number;
+  readonly labelClears: number;
+  readonly fontClears: number;
   readonly holds60: boolean;
 }
 
@@ -188,12 +202,19 @@ export interface BenchmarkReport {
   readonly holds60: boolean;
 }
 
-/** One phase's numbers from what was measured: frame timestamps, draw times and clips on screen, one per frame. */
+/** What one frame asked of WebGL: the difference between the counters after it and before it. */
+export type FrameCounters = Readonly<DrawCounters>;
+
+/**
+ * One phase's numbers from what was measured: frame timestamps, draw times, clips on screen
+ * and what each frame asked of WebGL, one per frame.
+ */
 export function summarisePhase(
   name: PhaseName,
   timestamps: readonly number[],
   drawMs: readonly number[],
   onScreen: readonly number[],
+  counters: readonly FrameCounters[] = [],
 ): PhaseResult {
   const whole = (v: number): number => Math.round(v);
   const intervals: number[] = [];
@@ -203,6 +224,9 @@ export function summarisePhase(
   const fps = spanMs > 0 ? Math.round((frames * 1000 * 10) / spanMs) / 10 : 0;
   const slowFrames = intervals.filter((ms) => ms > 25).length;
   const draws = drawMs.map(whole);
+  const calls = counters.map((c) => c.calls);
+  const uploads = counters.map((c) => c.uploadBytes);
+  const sum = (key: keyof DrawCounters): number => counters.reduce((total, c) => total + c[key], 0);
   return {
     name,
     frames,
@@ -215,7 +239,24 @@ export function summarisePhase(
     drawP95Ms: quantile(draws, 0.95),
     clipsOnScreenMin: onScreen.length === 0 ? 0 : Math.min(...onScreen),
     clipsOnScreenMax: onScreen.length === 0 ? 0 : Math.max(...onScreen),
+    glCallsMedian: quantile(calls, 0.5),
+    glCallsMax: calls.length === 0 ? 0 : Math.max(...calls),
+    uploadBytesMedian: quantile(uploads, 0.5),
+    uploadBytesTotal: sum('uploadBytes'),
+    relayouts: sum('relayouts'),
+    labelClears: sum('labelClears'),
+    fontClears: sum('fontClears'),
     holds60: frames > 0 && fps >= 57 && slowFrames < frames * 0.01,
+  };
+}
+
+function difference(after: DrawCounters, before: DrawCounters): FrameCounters {
+  return {
+    calls: after.calls - before.calls,
+    uploadBytes: after.uploadBytes - before.uploadBytes,
+    relayouts: after.relayouts - before.relayouts,
+    labelClears: after.labelClears - before.labelClears,
+    fontClears: after.fontClears - before.fontClears,
   };
 }
 
@@ -234,10 +275,15 @@ export function formatReport(report: BenchmarkReport): string {
   ];
   for (const p of report.phases) {
     lines.push(
-      `  ${p.name.padEnd(8)} ${p.holds60 ? 'holds ' : 'misses'}  ${p.fps.toFixed(1)} fps, frame p50 ${p.intervalMedianMs} / p95 ${p.intervalP95Ms} / max ${p.intervalMaxMs} ms, ${p.slowFrames} of ${p.frames} over 25 ms, page work p50 ${p.drawMedianMs} / p95 ${p.drawP95Ms} ms, ${p.clipsOnScreenMin} to ${p.clipsOnScreenMax} clips on screen`,
+      `  ${p.name.padEnd(8)} ${p.holds60 ? 'holds ' : 'misses'}  ${p.fps.toFixed(1)} fps, frame p50 ${p.intervalMedianMs} / p95 ${p.intervalP95Ms} / max ${p.intervalMaxMs} ms, ${p.slowFrames} of ${p.frames} over 25 ms, page work p50 ${p.drawMedianMs} / p95 ${p.drawP95Ms} ms, ${p.clipsOnScreenMin} to ${p.clipsOnScreenMax} clips on screen; WebGL calls a frame p50 ${p.glCallsMedian} / max ${p.glCallsMax}, uploaded p50 ${kb(p.uploadBytesMedian)} a frame and ${kb(p.uploadBytesTotal)} in all, ${p.relayouts} relayouts, ${p.labelClears} label clears (${p.fontClears} for fonts)`,
     );
   }
   return lines.join('\n');
+}
+
+/** Bytes as kilobytes, one decimal. */
+function kb(bytes: number): string {
+  return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
 // ---------------------------------------------------------------------------- running it
@@ -254,6 +300,8 @@ export interface BenchmarkTarget {
   lastDrawMs(): number;
   /** Clips still waiting for their peaks. */
   loading(): number;
+  /** What drawing has asked of WebGL so far; the run takes the difference each frame. */
+  counters(): DrawCounters;
 }
 
 /**
@@ -267,6 +315,8 @@ export class BenchmarkRun {
   private timestamps: number[] = [];
   private draws: number[] = [];
   private onScreen: number[] = [];
+  private frameCounters: FrameCounters[] = [];
+  private lastCounters: DrawCounters | undefined;
   private readonly results: PhaseResult[] = [];
   private waitingSince: number | undefined;
   private finished = false;
@@ -292,7 +342,12 @@ export class BenchmarkRun {
     if (this.finished) return false;
     const t = this.target;
     // The frame drawn since the last call belongs to the phase that timed it.
-    if (this.phase >= 0 && this.timestamps.length > 0) this.draws.push(t.lastDrawMs());
+    const counters = t.counters();
+    if (this.phase >= 0 && this.timestamps.length > 0) {
+      this.draws.push(t.lastDrawMs());
+      if (this.lastCounters !== undefined) this.frameCounters.push(difference(counters, this.lastCounters));
+    }
+    this.lastCounters = counters;
 
     if (this.phase < 0) {
       this.waitingSince ??= timestamp;
@@ -306,7 +361,7 @@ export class BenchmarkRun {
     if (plan === undefined) return this.finish();
     let elapsed = (timestamp - this.phaseStart) / 1000;
     if (elapsed >= plan.seconds) {
-      this.results.push(summarisePhase(plan.name, this.timestamps, this.draws, this.onScreen));
+      this.results.push(summarisePhase(plan.name, this.timestamps, this.draws, this.onScreen, this.frameCounters));
       this.startPhase(this.phase + 1, timestamp);
       plan = this.plan[this.phase];
       if (plan === undefined) return this.finish();
@@ -333,6 +388,7 @@ export class BenchmarkRun {
     this.timestamps = [];
     this.draws = [];
     this.onScreen = [];
+    this.frameCounters = [];
   }
 
   private finish(): boolean {

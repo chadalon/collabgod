@@ -12,7 +12,14 @@
 //     So is the selected clip's name, which Signal moves clear of its fade-in handle and
 //     stops before its gain handle, both placed in pixels.
 
-import { effectiveFades, fadeExponent, type SessionView, type TimeSignature, type TrackId } from '@collabgod/session';
+import {
+  type Clip,
+  effectiveFades,
+  fadeExponent,
+  type SessionView,
+  type TimeSignature,
+  type TrackId,
+} from '@collabgod/session';
 import { type Camera, rowToY, tickToX, xToTick } from './camera';
 import { gridLines, gridStep, rulerLabels } from './grid';
 import type { AtlasRect } from './labels';
@@ -46,13 +53,24 @@ export class FloatList {
 
   /** Appends one record; `values` must have `floatsPer` numbers. */
   push(values: readonly number[]): void {
-    if ((this.count + 1) * this.floatsPer > this.data.length) {
-      const bigger = new Float32Array(this.data.length * 2);
+    const at = this.add(); // first: it may replace `data`
+    this.data.set(values, at);
+  }
+
+  /**
+   * Makes room for one more record and returns where its floats start in `data`, for the
+   * caller to write. The layout writes its records this way, not with `push`: a frame lays
+   * out hundreds, and an array for each is garbage the page's collector must sweep up.
+   */
+  add(): number {
+    const at = this.count * this.floatsPer;
+    if (at + this.floatsPer > this.data.length) {
+      const bigger = new Float32Array(Math.max(this.data.length * 2, at + this.floatsPer));
       bigger.set(this.data);
       this.data = bigger;
     }
-    this.data.set(values, this.count * this.floatsPer);
     this.count += 1;
+    return at;
   }
 
   /** The records, as a view without copying. */
@@ -118,11 +136,6 @@ export interface ClipLayoutDeps {
    * out, drawn without a waveform or name, which off screen is never seen.
    */
   readonly visible?: (start: number, end: number, row: number) => boolean;
-  /**
-   * The selected clip, whose name `layoutFrame` places clear of its handles instead: it is
-   * left out of `names` and returned as `selectedName`. A clip that is missing keeps its own.
-   */
-  readonly selected?: string;
 }
 
 export interface ClipLayout {
@@ -135,8 +148,45 @@ export interface ClipLayout {
   readonly endTick: number;
   readonly missing: number;
   readonly loading: number;
-  /** The selected clip's name in the label texture, left out of `names` for `layoutFrame` to place. */
-  readonly selectedName: AtlasRect | undefined;
+  /** Clips drawn as still loading, the shimmer's only use. */
+  readonly drawnLoading: number;
+  /**
+   * The most ticks a pixel at which a record in `names` can still be shown: past it, every
+   * clip is narrower than its names need, and none has a glyph shown only when narrow.
+   */
+  readonly namesUpTo: number;
+  /**
+   * The id of the clip each record in `clips` is, in order, up to `clips.count`. With
+   * `clipNames`, where each clip's name is in `names` (`nameIndex`), so the selected clip's
+   * name can be placed clear of its handles by `layoutFrame` (`nameGlyph`) and hidden in
+   * `names` by its index, and a new selection lays nothing out again. A layout into this one
+   * writes both over in place: a map emptied and filled again on every layout made garbage
+   * on every frame of a drag (#171).
+   */
+  readonly clipIds: string[];
+  /** Where each record in `clips` has its name in `names`; -1 for none, as a missing clip's name is in its corner with its note. */
+  readonly clipNames: number[];
+}
+
+/** Where `clipId`'s name is in `layout.names`; undefined if the clip has none there or is not laid out. */
+export function nameIndex(layout: ClipLayout, clipId: string | undefined): number | undefined {
+  if (clipId === undefined) return undefined;
+  const { clipIds, clipNames } = layout;
+  const count = layout.clips.count;
+  for (let i = 0; i < count; i++) {
+    if (clipIds[i] !== clipId) continue;
+    const index = clipNames[i] ?? -1;
+    return index < 0 ? undefined : index;
+  }
+  return undefined;
+}
+
+/** The name record at `index` in `layout.names` (`nameIndex`), where it is in the label texture, for `layoutFrame` to place. */
+export function nameGlyph(layout: ClipLayout, index: number | undefined): AtlasRect | undefined {
+  if (index === undefined) return undefined;
+  const at = index * LABEL_FLOATS + 4;
+  const d = layout.names.data;
+  return { x: d[at] ?? 0, y: d[at + 1] ?? 0, width: d[at + 2] ?? 0, height: d[at + 3] ?? 0 };
 }
 
 /** Builds the clip buffers for a whole session. Reusing `into` saves allocating them again. */
@@ -151,7 +201,14 @@ export function layoutClips(view: SessionView, deps: ClipLayoutDeps, into?: Clip
   let endTick = 0;
   let missing = 0;
   let loading = 0;
-  let selectedName: AtlasRect | undefined;
+  let drawnLoading = 0;
+  let namesUpTo = 0;
+  /** A name record for this clip, shown only while it is at least `minWidth` pixels wide; below 0, only while narrower. */
+  const reach = (length: number, minWidth: number): void => {
+    namesUpTo = minWidth <= 0 ? Infinity : Math.max(namesUpTo, length / minWidth);
+  };
+  const clipIds = into?.clipIds ?? [];
+  const clipNames = into?.clipNames ?? [];
   const tracks: { id: TrackId; name: string }[] = [];
 
   view.trackOrder.forEach((trackId, row) => {
@@ -182,30 +239,34 @@ export function layoutClips(view: SessionView, deps: ClipLayoutDeps, into?: Clip
         state = ClipState.unavailable;
       }
       if (peaks.kind === 'loading') loading += 1;
+      if (state === ClipState.loading) drawnLoading += 1;
 
-      const fades = effectiveFades(clip);
-      clips.push([
-        clip.start,
-        row,
-        clip.length,
-        clip.offset,
-        r,
-        g,
-        b,
-        state,
-        base,
-        count0,
-        perPeak,
-        levels,
-        10 ** (clip.gain / 20),
-        fades.fadeIn,
-        fades.fadeOut,
-        1,
-        fadeExponent(clip.fadeInCurve),
-        fadeExponent(clip.fadeOutCurve),
-        0,
-        0,
-      ]);
+      const shape = clipShape(clip);
+      const record = clips.count;
+      clipIds[record] = clip.id;
+      clipNames[record] = -1;
+      const at = clips.add();
+      const d = clips.data;
+      d[at] = clip.start;
+      d[at + 1] = row;
+      d[at + 2] = clip.length;
+      d[at + 3] = clip.offset;
+      d[at + 4] = r;
+      d[at + 5] = g;
+      d[at + 6] = b;
+      d[at + 7] = state;
+      d[at + 8] = base;
+      d[at + 9] = count0;
+      d[at + 10] = perPeak;
+      d[at + 11] = levels;
+      d[at + 12] = shape.gain;
+      d[at + 13] = shape.fadeIn;
+      d[at + 14] = shape.fadeOut;
+      d[at + 15] = 1;
+      d[at + 16] = shape.fadeInExponent;
+      d[at + 17] = shape.fadeOutExponent;
+      d[at + 18] = 0;
+      d[at + 19] = 0;
       endTick = Math.max(endTick, clip.start + clip.length);
 
       if (!near) continue;
@@ -223,41 +284,46 @@ export function layoutClips(view: SessionView, deps: ClipLayoutDeps, into?: Clip
         const note = deps.label('Not on this machine', 'clipNote');
         const colour = palette.colours.missingText;
         if (warn !== undefined) {
-          names.push([clip.start, row, end, lod.tag, ...rectValues(warn), ...colour, pad, top, size.clipPad, fade]);
+          pushLabel(names, clip.start, row, end, lod.tag, warn, colour, pad, top, size.clipPad, fade);
           // Too narrow for words: the warning alone, in the middle.
-          names.push([clip.start, row, end, -lod.tag, ...rectValues(warn), ...colour, 0, 0, 0, fade]);
+          pushLabel(names, clip.start, row, end, -lod.tag, warn, colour, 0, 0, 0, fade);
+          reach(clip.length, -lod.tag);
         }
         const nameX = warn === undefined ? pad : pad + iconSize + space[1];
         if (name !== undefined) {
-          names.push([clip.start, row, end, lod.tag, ...rectValues(name), ...colour, nameX, top, size.clipPad, fade]);
+          pushLabel(names, clip.start, row, end, lod.tag, name, colour, nameX, top, size.clipPad, fade);
+          reach(clip.length, lod.tag);
         }
         if (note !== undefined) {
-          names.push([clip.start, row, end, lod.tag, ...rectValues(note), ...colour, pad, bottom, size.clipPad, fade]);
+          pushLabel(names, clip.start, row, end, lod.tag, note, colour, pad, bottom, size.clipPad, fade);
+          reach(clip.length, lod.tag);
         }
       } else {
         const glyph = deps.label(clip.sample.name, 'clip');
-        if (glyph !== undefined && clip.id === deps.selected) {
-          selectedName = glyph;
-        } else if (glyph !== undefined) {
+        if (glyph !== undefined) {
+          clipNames[record] = names.count;
           const middle = geometry.inset + geometry.strip / 2;
-          names.push([
+          const minWidth = Math.max(lod.name, geometry.stripW);
+          reach(clip.length, minWidth);
+          pushLabel(
+            names,
             clip.start,
             row,
             end,
-            Math.max(lod.name, geometry.stripW),
-            ...rectValues(glyph),
-            ...palette.colours.clipText,
+            minWidth,
+            glyph,
+            palette.colours.clipText,
             pad,
             middle,
             size.clipPad,
             fade,
-          ]);
+          );
         }
       }
     }
   });
 
-  return { clips, names, tracks, endTick, missing, loading, selectedName };
+  return { clips, names, tracks, endTick, missing, loading, drawnLoading, namesUpTo, clipIds, clipNames };
 }
 
 // ---------------------------------------------------------------------------- the frame
@@ -276,7 +342,7 @@ export interface FrameInput {
   readonly marks?: readonly FrameMark[];
   /** The colours, sizes and fonts to lay out with; Signal Ink if not given. */
   readonly palette?: Palette;
-  /** The selected clip's name, which `layoutClips` left out (`ClipLayout.selectedName`), placed with its `selected` mark. */
+  /** The selected clip's name (`nameGlyph`), placed with its `selected` mark. */
   readonly selectedName?: AtlasRect | undefined;
 }
 
@@ -362,35 +428,12 @@ export function layoutFrame(
   /** A line `line` wide, at least one device pixel. */
   const thin = Math.max(snap(line), 1 / size.dpr);
   const rect = (list: FloatList, x: number, y: number, w: number, h: number, colour: Rgba): void => {
-    if (w > 0 && h > 0) list.push([x, y, w, h, ...colour]);
-  };
-  const mark = (
-    list: FloatList,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    fill: Rgba,
-    shape: { radius?: number; line?: number; lineColour?: Rgba; kind?: number; dash?: number } = {},
-  ): void => {
-    if (w <= 0 || h <= 0) return;
-    list.push([
-      x,
-      y,
-      w,
-      h,
-      ...fill,
-      ...(shape.lineColour ?? fill),
-      shape.radius ?? 0,
-      shape.line ?? 0,
-      shape.kind ?? MarkShape.box,
-      shape.dash ?? 0,
-    ]);
+    if (w > 0 && h > 0) pushRect(list, x, y, w, h, colour);
   };
   /** A label with its top left at `x`, `y`, fading out before `maxX`. */
   const text = (t: string, font: FontName, x: number, y: number, maxX: number, colour: Rgba): AtlasRect | undefined => {
     const glyph = label(t, font);
-    if (glyph !== undefined) labels.push([x, y, maxX, 0, ...rectValues(glyph), ...colour, 0, 0, 0, space[4]]);
+    if (glyph !== undefined) pushLabel(labels, x, y, maxX, 0, glyph, colour, 0, 0, 0, space[4]);
     return glyph;
   };
   /** A label with its middle at `y`. */
@@ -404,7 +447,7 @@ export function layoutFrame(
   ): AtlasRect | undefined => {
     const glyph = label(t, font);
     if (glyph !== undefined) {
-      labels.push([x, y - glyph.height / size.dpr / 2, maxX, 0, ...rectValues(glyph), ...colour, 0, 0, 0, space[4]]);
+      pushLabel(labels, x, y - glyph.height / size.dpr / 2, maxX, 0, glyph, colour, 0, 0, 0, space[4]);
     }
     return glyph;
   };
@@ -461,13 +504,13 @@ export function layoutFrame(
     if (glyph !== undefined) {
       const x = area.x + (area.width - glyph.width / size.dpr) / 2;
       const y = belowTop + (belowHeight - glyph.height / size.dpr) / 2;
-      labels.push([x, y, size.width, 0, ...rectValues(glyph), ...c.hintText, 0, 0, 0, space[4]]);
+      pushLabel(labels, x, y, size.width, 0, glyph, c.hintText, 0, 0, 0, space[4]);
     }
   }
 
   // The selection, its handles and the drop hint, over the clips.
   const marks = input.marks ?? [];
-  for (const m of marks) layoutMark(m, area, palette, overMarks, mark);
+  for (const m of marks) layoutMark(m, area, palette, overMarks);
   if (hasStrip(palette.clip, camera.trackHeight) && input.selectedName !== undefined) {
     layoutSelectedName(input.selectedName, marks, area, palette, size.dpr, selectedName);
   }
@@ -521,12 +564,10 @@ export function layoutFrame(
       s.playheadTab,
       s.playheadTabH,
       c.playhead,
-      {
-        radius: radius.xs,
-        line: s.keyline,
-        lineColour: c.keyline,
-        kind: MarkShape.tab,
-      },
+      radius.xs,
+      s.keyline,
+      c.keyline,
+      MarkShape.tab,
     );
   }
 
@@ -538,15 +579,13 @@ export function layoutFrame(
     const bottom = top + camera.trackHeight;
     const inset = Math.min(space[2], camera.trackHeight / 4);
     const barTop = Math.max(area.y, top + inset);
-    mark(chromeMarks, space[2], barTop, s.trackBar, bottom - inset - barTop, trackColour(palette, row), {
-      radius: radius.xs,
-    });
+    mark(chromeMarks, space[2], barTop, s.trackBar, bottom - inset - barTop, trackColour(palette, row), radius.xs);
     rect(chrome, 0, snap(bottom) - thin, area.x, thin, c.headerSeam);
     // The top row, as tall as a small control, or the middle of a short track.
     const middle = top + Math.min(space[2] + s.controlSm / 2, camera.trackHeight / 2);
     if (middle - s.controlSm / 4 >= area.y && camera.trackHeight >= s.controlSm) {
       const right = area.x - space[3];
-      const number = textAt(String(row + 1).padStart(2, '0'), 'trackNumber', left, middle, right, c.headerNumber);
+      const number = textAt(trackNumber(row), 'trackNumber', left, middle, right, c.headerNumber);
       const nameX = left + (number === undefined ? 0 : number.width / size.dpr + space[0] + space[2]);
       const name = input.tracks[row]?.name ?? '';
       textAt(name === '' ? 'Untitled' : name, 'trackName', nameX, middle, right, c.headerText);
@@ -563,15 +602,127 @@ export function layoutFrame(
   return { ...into, showClipNames: hasStrip(palette.clip, camera.trackHeight), gridStep: step };
 }
 
-type MarkPush = (
+/**
+ * A shape for `markProgram`, if it has an area: its box, fill, corner radius, a line of
+ * `line` width along its edge in `lineColour`, its kind (`MarkShape`) and a dash length.
+ */
+function mark(
   list: FloatList,
   x: number,
   y: number,
   w: number,
   h: number,
   fill: Rgba,
-  shape?: { radius?: number; line?: number; lineColour?: Rgba; kind?: number; dash?: number },
-) => void;
+  radius = 0,
+  line = 0,
+  lineColour: Rgba = fill,
+  kind: number = MarkShape.box,
+  dash = 0,
+): void {
+  if (w <= 0 || h <= 0) return;
+  const at = list.add();
+  const d = list.data;
+  d[at] = x;
+  d[at + 1] = y;
+  d[at + 2] = w;
+  d[at + 3] = h;
+  d[at + 4] = fill[0];
+  d[at + 5] = fill[1];
+  d[at + 6] = fill[2];
+  d[at + 7] = fill[3];
+  d[at + 8] = lineColour[0];
+  d[at + 9] = lineColour[1];
+  d[at + 10] = lineColour[2];
+  d[at + 11] = lineColour[3];
+  d[at + 12] = radius;
+  d[at + 13] = line;
+  d[at + 14] = kind;
+  d[at + 15] = dash;
+}
+
+/** A rectangle for `rectProgram`: x, y, width, height and straight RGBA. */
+function pushRect(list: FloatList, x: number, y: number, w: number, h: number, colour: Rgba): void {
+  const at = list.add();
+  const d = list.data;
+  d[at] = x;
+  d[at + 1] = y;
+  d[at + 2] = w;
+  d[at + 3] = h;
+  d[at + 4] = colour[0];
+  d[at + 5] = colour[1];
+  d[at + 6] = colour[2];
+  d[at + 7] = colour[3];
+}
+
+/** A label for `labelProgram`: its anchor, its glyph's place in the label texture, its colour and its offset. */
+function pushLabel(
+  list: FloatList,
+  a0: number,
+  a1: number,
+  a2: number,
+  a3: number,
+  glyph: AtlasRect,
+  colour: Rgba,
+  o0: number,
+  o1: number,
+  o2: number,
+  o3: number,
+): void {
+  const at = list.add();
+  const d = list.data;
+  d[at] = a0;
+  d[at + 1] = a1;
+  d[at + 2] = a2;
+  d[at + 3] = a3;
+  d[at + 4] = glyph.x;
+  d[at + 5] = glyph.y;
+  d[at + 6] = glyph.width;
+  d[at + 7] = glyph.height;
+  d[at + 8] = colour[0];
+  d[at + 9] = colour[1];
+  d[at + 10] = colour[2];
+  d[at + 11] = colour[3];
+  d[at + 12] = o0;
+  d[at + 13] = o1;
+  d[at + 14] = o2;
+  d[at + 15] = o3;
+}
+
+/** A track's number as its header shows it, `01` on: made once, not every frame. */
+const trackNumbers: string[] = [];
+function trackNumber(row: number): string {
+  return (trackNumbers[row] ??= String(row + 1).padStart(2, '0'));
+}
+
+/** What a clip's record holds besides where it is, worked out once for each version of a clip. */
+interface ClipShape {
+  readonly gain: number;
+  readonly fadeIn: number;
+  readonly fadeOut: number;
+  readonly fadeInExponent: number;
+  readonly fadeOutExponent: number;
+}
+
+/**
+ * Clips are frozen and replaced when they change, so what is worked out from one is kept
+ * by the clip itself: a relayout, every frame of a drag, does not work it out again.
+ */
+const clipShapes = new WeakMap<Clip, ClipShape>();
+function clipShape(clip: Clip): ClipShape {
+  let shape = clipShapes.get(clip);
+  if (shape === undefined) {
+    const fades = effectiveFades(clip);
+    shape = {
+      gain: 10 ** (clip.gain / 20),
+      fadeIn: fades.fadeIn,
+      fadeOut: fades.fadeOut,
+      fadeInExponent: fadeExponent(clip.fadeInCurve),
+      fadeOutExponent: fadeExponent(clip.fadeOutCurve),
+    };
+    clipShapes.set(clip, shape);
+  }
+  return shape;
+}
 
 /**
  * The selected clip's name, as Signal places it (signal.html, the clip sketch): as any
@@ -602,60 +753,76 @@ function layoutSelectedName(
   const gain = marks.find((m) => m.kind === 'gainHandle');
   if (gain !== undefined) maxX = Math.min(maxX, gain.x + gain.width / 2 - s.handle);
   const middle = selected.y + clip.strip / 2;
-  list.push([
+  pushLabel(
+    list,
     area.x + x,
     area.y + middle - glyph.height / dpr / 2,
     area.x + maxX,
     0,
-    ...rectValues(glyph),
-    ...colours.clipText,
+    glyph,
+    colours.clipText,
     0,
     0,
     0,
     space[4],
-  ]);
+  );
 }
 
 /** One mark from the clip editor, as Signal draws it. */
-function layoutMark(m: FrameMark, area: Area, palette: Palette, list: FloatList, mark: MarkPush): void {
+function layoutMark(m: FrameMark, area: Area, palette: Palette, list: FloatList): void {
   const { colours: c, theme, clip } = palette;
   const { size: s, space, radius } = theme;
   const x = area.x + m.x;
   const y = area.y + m.y;
-  const keyline = { line: s.keyline, lineColour: c.keyline };
   switch (m.kind) {
     case 'selected': {
       // The clip as the shader draws it, a line in from each end; the band flush outside it.
       const w = Math.max(m.width - 2 * clip.line, 1);
       const r = Math.min(clip.radius, w / 2, m.height / 2);
       const out = s.line;
-      mark(list, x + clip.line - out, y - out, w + 2 * out, m.height + 2 * out, c.selection, {
-        radius: r + out,
-        line: s.lineBold,
-        kind: MarkShape.ring,
-      });
+      const ring = MarkShape.ring;
+      mark(
+        list,
+        x + clip.line - out,
+        y - out,
+        w + 2 * out,
+        m.height + 2 * out,
+        c.selection,
+        r + out,
+        s.lineBold,
+        c.selection,
+        ring,
+      );
       if (m.handles === true) {
         const barY = y + space[1];
         const barH = m.height - 2 * space[1];
-        mark(list, x + clip.line, barY, s.trim, barH, c.selection, { radius: radius.xs });
-        mark(list, x + clip.line + w - s.trim, barY, s.trim, barH, c.selection, { radius: radius.xs });
+        mark(list, x + clip.line, barY, s.trim, barH, c.selection, radius.xs);
+        mark(list, x + clip.line + w - s.trim, barY, s.trim, barH, c.selection, radius.xs);
       }
       return;
     }
     // A handle is drawn at the theme's size, centred where the clip editor says a press
     // takes it; the press may reach further (`editing.ts`'s `handles`).
     case 'fadeHandle':
-      mark(list, x + (m.width - s.handle) / 2, y, s.handle, s.handle, c.selection, keyline);
+      mark(list, x + (m.width - s.handle) / 2, y, s.handle, s.handle, c.selection, 0, s.keyline, c.keyline);
       return;
     case 'gainHandle':
-      mark(list, x + (m.width - s.handle) / 2, y, s.handle, s.handle, c.selection, {
-        ...keyline,
-        kind: MarkShape.circle,
-      });
+      mark(
+        list,
+        x + (m.width - s.handle) / 2,
+        y,
+        s.handle,
+        s.handle,
+        c.selection,
+        0,
+        s.keyline,
+        c.keyline,
+        MarkShape.circle,
+      );
       return;
     case 'gainLine':
       // Its height is the palette's: a line, centred on the gain.
-      mark(list, x, y - s.line / 2, m.width, s.line, c.gainLine, { dash: s.dashGap });
+      mark(list, x, y - s.line / 2, m.width, s.line, c.gainLine, 0, 0, c.gainLine, MarkShape.box, s.dashGap);
       return;
     case 'dropLane':
       mark(list, x, y, m.width, m.height, c.dropLane);
@@ -664,8 +831,4 @@ function layoutMark(m: FrameMark, area: Area, palette: Palette, list: FloatList,
       mark(list, x, y, m.width, m.height, c.dropLine);
       return;
   }
-}
-
-function rectValues(r: AtlasRect): [number, number, number, number] {
-  return [r.x, r.y, r.width, r.height];
 }

@@ -16,6 +16,8 @@ import {
   LABEL_FLOATS,
   layoutClips,
   layoutFrame,
+  nameGlyph,
+  nameIndex,
   MARK_FLOATS,
   MarkShape,
   type FrameMark,
@@ -95,6 +97,18 @@ describe('FloatList', () => {
     expect([...list.used]).toEqual([0, 0, 1, 10, 2, 20, 3, 30, 4, 40]);
     list.clear();
     expect(list.used.length).toBe(0);
+  });
+
+  it('makes room for a record for the caller to write, growing as it must', () => {
+    const list = new FloatList(3, 1);
+    for (let i = 0; i < 4; i++) {
+      const at = list.add();
+      list.data[at] = i;
+      list.data[at + 1] = i + 0.5;
+      list.data[at + 2] = -i;
+    }
+    expect(list.count).toBe(4);
+    expect([...list.used]).toEqual([0, 0.5, -0, 1, 1.5, -1, 2, 2.5, -2, 3, 3.5, -3]);
   });
 });
 
@@ -216,17 +230,34 @@ describe('the clip buffers', () => {
     expect(near.loading).toBe(1);
   });
 
-  it('leaves the selected clip’s name for the frame to place, unless the clip is missing', () => {
+  it('records where each clip’s name is, so a selected one is hidden and placed by the frame, unless the clip is missing', () => {
     const deps = { peaks: (s: { fileHash: string }) => states[s.fileHash]!, place: () => 0, label: labelAt };
-    const kick = layoutClips(session(), { ...deps, selected: 'c1' });
-    expect(kick.selectedName).toEqual(labelAt('Kick.wav'));
-    expect(kick.names.count).toBe(3);
-    expect(kick.names.used[4]).toBe('Soon.wav'.length);
+    const all = layoutClips(session(), deps);
+    // Every name stays in the list: selecting a clip lays nothing out again.
+    expect(all.names.count).toBe(4);
+    const kick = nameIndex(all, 'c1');
+    expect(kick).toBeDefined();
+    expect(all.names.used[(kick ?? 0) * LABEL_FLOATS + 6]).toBe(labelAt('Kick.wav').width);
+    expect(nameGlyph(all, kick)).toEqual(labelAt('Kick.wav'));
     // A missing clip's name and note stay where they are, in its corners.
-    const gone = layoutClips(session(), { ...deps, selected: 'c2' });
-    expect(gone.selectedName).toBeUndefined();
-    expect(gone.names.count).toBe(4);
-    expect(layoutClips(session(), deps).selectedName).toBeUndefined();
+    expect(nameIndex(all, 'c2')).toBeUndefined();
+    expect(nameIndex(all, 'nowhere')).toBeUndefined();
+    expect(nameIndex(all, undefined)).toBeUndefined();
+    expect(nameGlyph(all, undefined)).toBeUndefined();
+    // Laid out again into itself, as the timeline does, now with no room for Kick's name: the
+    // records are written over in place, and no name is found where it no longer is.
+    const again = layoutClips(
+      session(),
+      { ...deps, label: (text: string) => (text === 'Kick.wav' ? undefined : labelAt(text)) },
+      all,
+    );
+    expect(again).not.toBe(all);
+    expect(again.clipIds).toBe(all.clipIds);
+    expect(nameIndex(again, 'c1')).toBeUndefined();
+    for (const id of again.clipIds.slice(0, again.clips.count)) {
+      const index = nameIndex(again, id);
+      if (index !== undefined) expect(nameGlyph(again, index)?.width).toBe(again.names.used[index * LABEL_FLOATS + 6]);
+    }
   });
 
   it('leaves a name out when the label texture is full, and draws the clip anyway', () => {

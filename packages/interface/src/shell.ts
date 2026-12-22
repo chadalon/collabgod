@@ -741,6 +741,7 @@ export class Shell {
         clipsOnScreen: () => timeline.clipsOnScreen(),
         lastDrawMs: () => timeline.stats().drawMs,
         loading: () => timeline.stats().loading,
+        counters: () => timeline.counters(),
       },
       plan,
     );

@@ -43,7 +43,7 @@ import {
   zoomTracks,
 } from './camera';
 import { barTicks, snapTick } from './grid';
-import { LabelAtlas, loadLabelFonts } from './labels';
+import { LabelAtlas, labelsUseFamily, loadLabelFonts } from './labels';
 import {
   arrangementArea,
   CLIP_FLOATS,
@@ -53,12 +53,14 @@ import {
   layoutClips,
   layoutFrame,
   type FrameMark,
+  nameGlyph,
+  nameIndex,
   type Size,
 } from './layout';
 import { OverflowGuard } from './overflow';
 import { defaultPalette, type Palette } from './palette';
 import { PeakCache, type PeakSource } from './peakCache';
-import { TimelineRenderer } from './renderer';
+import { type DrawCounters, emptyCounters, TimelineRenderer } from './renderer';
 import { DragPointer, type RulerContext, type RulerEffect, RulerGesture, type RulerPointer } from './ruler';
 
 export interface TimelineOptions {
@@ -128,8 +130,16 @@ export class Timeline implements Painter {
   private clipLayout: ClipLayout | undefined;
   private frame: FrameLayout = emptyFrameLayout();
   private dirty = true;
-  /** The clip whose name the clip layout left for the frame to place. */
-  private selectedClip: string | undefined;
+  /** Upload the clips on the next layout even if they are the same: the benchmark's worst case. */
+  private forceUpload = false;
+  /** Counts clip layouts, so the selected clip's name is looked up again only after one. */
+  private layouts = 0;
+  /** The selected clip, the layout its name was looked up in, and where it is in `names` (`nameIndex`). */
+  private hidden: { clip: string | undefined; layout: number; index: number | undefined } = {
+    clip: undefined,
+    layout: -1,
+    index: undefined,
+  };
   /** Counts changes to what is drawn: sessions, edits, peaks arriving, pan and zoom. */
   private version = 0;
   private lastCamera: Camera | undefined;
@@ -147,6 +157,8 @@ export class Timeline implements Painter {
   private fontsArrived = false;
   /** Listening for faces that finish loading later, such as a subset a name first needs. */
   private fontsWatched = false;
+  /** Faces that have loaded and been acted on: each clears the label texture once at most. */
+  private readonly facesSeen = new WeakSet<FontFace>();
   /** Whether the person asked for less motion: the loading shimmer stands still. */
   private reduceMotion = false;
   private drag:
@@ -165,6 +177,8 @@ export class Timeline implements Painter {
   private canvas: HTMLCanvasElement | undefined;
   /** Said once: the web view refused to lock the pointer for a ruler drag. */
   private lockRefusalReported = false;
+  /** What drawing has asked of WebGL so far, kept across lost contexts, for the benchmark. */
+  private readonly counts: DrawCounters = emptyCounters();
 
   constructor(
     gl: WebGL2RenderingContext,
@@ -219,6 +233,7 @@ export class Timeline implements Painter {
     if (palette === this.palette) return;
     this.palette = palette;
     this.atlas.setFonts(palette.fonts);
+    this.counts.labelClears += 1;
     this.loadFonts(palette);
     this.dirty = true;
     this.version += 1;
@@ -295,6 +310,12 @@ export class Timeline implements Painter {
   /** Lays the clips out again on the next frame even if nothing changed: the benchmark's worst case for edits. */
   relayoutNextFrame(): void {
     this.dirty = true;
+    this.forceUpload = true;
+  }
+
+  /** What drawing has asked of WebGL since the timeline was made: calls, uploads, layouts and label clears. */
+  counters(): DrawCounters {
+    return { ...this.counts };
   }
 
   stats(): TimelineStats {
@@ -342,6 +363,8 @@ export class Timeline implements Painter {
     // ratio is worked out from the canvas's size, so it wavers in its last digits as a
     // window at a fractional scale is resized; that is not a new ratio.
     if (Math.abs(this.atlas.pixelRatio - size.dpr) > 0.01 || this.fontsArrived) {
+      if (this.fontsArrived) this.counts.fontClears += 1;
+      this.counts.labelClears += 1;
       this.fontsArrived = false;
       this.atlas.clear(size.dpr);
       this.dirty = true;
@@ -360,21 +383,27 @@ export class Timeline implements Painter {
     // labels or waveforms are left out until the next change (`OverflowGuard`).
     const full = this.atlas.full || renderer.peaksFull;
     if (this.overflow.shouldClear(full, this.version, started)) {
-      if (this.atlas.full) this.atlas.clear();
+      if (this.atlas.full) {
+        this.atlas.clear();
+        this.counts.labelClears += 1;
+      }
       if (renderer.peaksFull) renderer.clearPeaks();
       this.visibleOnly = true;
       this.dirty = true;
     }
 
-    // The selected clip's name is placed with its handles, every frame (`layoutFrame`): a new
-    // selection lays the clips' names out again without it.
+    this.layoutIfDirty(before);
+    // The selected clip's name is placed with its handles, every frame (`layoutFrame`), and
+    // hidden among the clips' names, so a new selection lays nothing out again.
     const marks = this.input?.marks() ?? [];
     const selected = marks.find((m) => m.kind === 'selected')?.clipId;
-    if (selected !== this.selectedClip) {
-      this.selectedClip = selected;
-      this.dirty = true;
+    const layout = this.clipLayout;
+    const hidden = this.hidden;
+    if (hidden.clip !== selected || hidden.layout !== this.layouts) {
+      hidden.clip = selected;
+      hidden.layout = this.layouts;
+      hidden.index = layout === undefined ? undefined : nameIndex(layout, selected);
     }
-    this.layoutIfDirty(before);
     const camera = this.cameraNow();
     this.camera = camera;
 
@@ -389,13 +418,15 @@ export class Timeline implements Painter {
         status: this.status,
         marks,
         palette: this.palette,
-        selectedName: this.clipLayout?.selectedName,
+        selectedName: layout === undefined ? undefined : nameGlyph(layout, hidden.index),
       },
       (text, font) => this.atlas.get(text, font),
       this.frame,
     );
-    // The shimmer over a clip still loading moves with the clock, not with frames drawn.
+    // The shimmer over a clip still loading moves with the clock, not with frames drawn. With
+    // no clip drawn loading it is not drawn, so it stays put rather than set every frame.
     const sweep = this.palette.theme.motion.duration.shimmer;
+    const shimmering = (this.clipLayout?.drawnLoading ?? 0) > 0 && !this.reduceMotion && sweep > 0;
     renderer.draw({
       size,
       camera,
@@ -403,7 +434,8 @@ export class Timeline implements Painter {
       frame: this.frame,
       atlas: this.atlas,
       palette: this.palette,
-      shimmer: this.reduceMotion || sweep <= 0 ? -1 : (started % sweep) / sweep,
+      shimmer: shimmering ? (started % sweep) / sweep : -1,
+      hiddenName: hidden.index ?? -1,
     });
     this.lastDrawMs = performance.now() - started;
   }
@@ -415,7 +447,7 @@ export class Timeline implements Painter {
 
   contextRestored(gl: WebGL2RenderingContext): void {
     try {
-      this.renderer = new TimelineRenderer(gl);
+      this.renderer = new TimelineRenderer(gl, this.counts);
     } catch (e) {
       this.renderer = undefined;
       this.options.report('error', `The timeline cannot draw: ${e instanceof Error ? e.message : String(e)}`);
@@ -423,6 +455,7 @@ export class Timeline implements Painter {
     this.dirty = true;
     // Labels are uploaded whole to a new context.
     this.atlas.clear(this.atlas.pixelRatio);
+    this.counts.labelClears += 1;
   }
 
   /** The GPU drawing the timeline, as the web view names it; undefined while it cannot draw. */
@@ -460,12 +493,14 @@ export class Timeline implements Painter {
         icon: (name, iconSize, stroke) => this.atlas.icon(name, iconSize, stroke),
         palette: this.palette,
         ...(this.visibleOnly ? { visible } : {}),
-        ...(this.selectedClip === undefined ? {} : { selected: this.selectedClip }),
       },
       this.clipLayout,
     );
+    this.layouts += 1;
     this.peaks.endUse();
-    renderer.setClips(this.clipLayout.clips, this.clipLayout.names);
+    renderer.setClips(this.clipLayout.clips, this.clipLayout.names, this.forceUpload, this.clipLayout.namesUpTo);
+    this.forceUpload = false;
+    this.counts.relayouts += 1;
   }
 
   /** What the camera must stay inside: the content and a little past it, and the arrangement's size. */
@@ -483,13 +518,24 @@ export class Timeline implements Painter {
   /**
    * Asks the web view for the palette's fonts, which are bundled (ADR-0029) and load only
    * when asked for, in every subset. Labels drawn before a face arrives are in a fallback
-   * face, so they are all drawn again once it has, including a subset that arrives later.
+   * face, so they are all drawn again once `load` resolves. That is the only redraw in
+   * WKWebView, which never fires `loadingdone`. WebView2 and Chromium fire it, so there a
+   * face that arrives later draws them again too, but only a face in a family the labels
+   * are drawn in, and only once: clearing the label texture lays every clip out again and
+   * draws every label, which is a slow frame, and the page loads faces of its own (#171).
    */
   private loadFonts(palette: Palette): void {
     if (typeof document === 'undefined' || typeof document.fonts === 'undefined') return;
     if (!this.fontsWatched) {
       this.fontsWatched = true;
-      document.fonts.addEventListener('loadingdone', () => (this.fontsArrived = true));
+      document.fonts.addEventListener('loadingdone', (e) => {
+        const fonts = Object.values(this.palette.fonts);
+        for (const face of e.fontfaces) {
+          if (this.facesSeen.has(face) || !labelsUseFamily(face.family, fonts)) continue;
+          this.facesSeen.add(face);
+          this.fontsArrived = true;
+        }
+      });
     }
     loadLabelFonts(document.fonts, Object.values(palette.fonts))
       .then(() => {

@@ -127,6 +127,10 @@ describe('a run', () => {
     let loading = loadingFrames;
     const relayouts: number[] = [];
     let frame = 0;
+    // As a timeline counts: 25 calls and 1 KB a frame, and on frames that lay clips out
+    // again (one in ten here), 2 more calls and 100 KB more.
+    const counts = { calls: 0, uploadBytes: 0, relayouts: 0, labelClears: 0, fontClears: 0 };
+    let counted = -1;
     const t: BenchmarkTarget = {
       setCamera: (c) => (camera = c),
       fit: () => (camera = fitAll(bounds)),
@@ -138,6 +142,16 @@ describe('a run', () => {
       clipsOnScreen: () => 1000,
       lastDrawMs: () => 0.7,
       loading: () => Math.max(0, loading--),
+      counters: () => {
+        // Each frame drawn since the last call adds its own.
+        for (; counted < frame; counted++) {
+          const relayout = (counted + 1) % 10 === 0;
+          counts.calls += relayout ? 27 : 25;
+          counts.uploadBytes += relayout ? 1024 + 102_400 : 1024;
+          counts.relayouts += relayout ? 1 : 0;
+        }
+        return { ...counts };
+      },
     };
     return { t, relayouts, tick: () => (frame += 1) };
   }
@@ -167,6 +181,37 @@ describe('a run', () => {
       expect(p.drawMedianMs).toBe(1);
     }
     expect(relayouts.length).toBeGreaterThanOrEqual(59);
+  });
+
+  it('reports what each phase asked of WebGL, frame by frame', () => {
+    const { t, tick } = target();
+    const run = new BenchmarkRun(t, quickPlan);
+    drive(run, 1000 / 60, tick);
+    for (const p of run.phases) {
+      expect(p.glCallsMedian).toBe(25);
+      expect(p.glCallsMax).toBe(27);
+      expect(p.uploadBytesMedian).toBe(1024);
+      // One frame in ten laid every clip out again.
+      expect(p.relayouts).toBeGreaterThanOrEqual(5);
+      expect(p.relayouts).toBeLessThanOrEqual(7);
+      // Every frame drawn in the phase, the one after its last timestamp included.
+      expect(p.uploadBytesTotal - p.relayouts * 102_400).toBe((p.frames + 1) * 1024);
+      expect(p.labelClears).toBe(0);
+      expect(p.fontClears).toBe(0);
+    }
+    expect(
+      formatReport({
+        clips: 1,
+        tracks: 1,
+        missing: 0,
+        peaksOffThread: true,
+        gpu: 'x',
+        phases: run.phases,
+        holds60: true,
+      }),
+    ).toMatch(
+      /WebGL calls a frame p50 25 \/ max 27, uploaded p50 1\.0 KB a frame and [\d.]+ KB in all, \d relayouts, 0 label clears \(0 for fonts\)/,
+    );
   });
 
   it('takes the same time whatever the frame rate, and judges a slow one', () => {
