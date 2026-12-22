@@ -62,9 +62,11 @@ std::unique_ptr<te::Edit> createSpikeEdit (te::Engine& engine, const EditPlan& p
         // playhead. Edit::playInStopEnabled does not prevent that here: turning it off
         // frees the playback graph, but ensureContextAllocated, which `play` calls
         // before pressing play, makes one again without looking at it.
+        // 200 ms, because the engine applies the level in steps: a 5 ms fade-in clicked
+        // as loudly as the hand-over to the file does (finding 9).
         tone->levelParam->setParameter (silent, juce::sendNotificationSync);
         curve.addPoint (te::TimePosition(), silent, 0.0f, nullptr);
-        curve.addPoint (te::TimePosition::fromSeconds (0.005), plan.toneLevel, 0.0f, nullptr);
+        curve.addPoint (te::TimePosition::fromSeconds (0.2), plan.toneLevel, 0.0f, nullptr);
     }
     else
     {
