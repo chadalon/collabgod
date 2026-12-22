@@ -424,9 +424,10 @@ int liveCheck (const juce::File& outFolder, bool changeMidiDevices)
 }
 
 /** Runs the simulated sound card with the transport stopped, as `play` does while it
-    waits, and has the engine make a new playback context halfway. Reports what sounded
-    before play and the largest step between two samples: a step well above the sine's
-    own is a click (#101). With silentUntilPlay, passes only if nothing sounded. */
+    waits, through three phases: nothing changes, a MIDI device is added, and the engine
+    makes a new playback context. For each it reports what sounded, the largest step
+    between two samples (well above the sine's own is a click, #101) and how many context
+    changes `play` would have logged. With silentUntilPlay, passes only if nothing sounded. */
 int beforePlayCheck (const juce::File& outFolder, bool silentUntilPlay)
 {
     constexpr double sampleRate = 44100.0;
@@ -457,44 +458,83 @@ int beforePlayCheck (const juce::File& outFolder, bool silentUntilPlay)
         return 1;
     }
 
+    // One left over from an interrupted run would make ours no change at all.
+    {
+        const auto until = juce::Time::getMillisecondCounterHiRes() + 200.0;
+        pumpUntil ([&] { return juce::Time::getMillisecondCounterHiRes() > until; });
+
+        if (findSpikeMidiDevice (engine) != nullptr)
+            removeSpikeMidiDevice (engine);
+    }
+
+    auto& transport = edit->getTransport();
     edit->dispatchPendingUpdatesSynchronously();
-    edit->getTransport().ensureContextAllocated();
+    transport.ensureContextAllocated();
+
+    struct ContextCounter : te::TransportControl::Listener
+    {
+        int changes = 0;
+        void playbackContextChanged() override { ++changes; }
+    } contexts;
+    transport.addListener (&contexts);
 
     juce::AudioBuffer<float> block (2, blockSize);
     juce::MidiBuffer midi;
-    float peak = 0.0f, largestStep = 0.0f, previous = 0.0f;
-    constexpr int numBlocks = 100;
+    float previous = 0.0f, overallPeak = 0.0f;
 
-    for (int i = 0; i < numBlocks; ++i)
+    const auto runPhase = [&] (const juce::String& name, const std::function<void()>& change)
     {
-        if (i == numBlocks / 2)
+        constexpr int numBlocks = 60;
+        float peak = 0.0f, largestStep = 0.0f;
+        contexts.changes = 0;
+
+        for (int i = 0; i < numBlocks; ++i)
         {
-            // What the Mac's log shows at 0.22 s: a new playback context, not only a new graph.
-            edit->getTransport().freePlaybackContext();
-            edit->getTransport().ensureContextAllocated();
+            if (i == numBlocks / 4)
+                change();
+
+            block.clear();
+            hosted.processBlock (block, midi);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+
+            for (int s = 0; s < blockSize; ++s)
+            {
+                const float sample = block.getSample (0, s);
+                peak = juce::jmax (peak, std::abs (sample));
+                largestStep = juce::jmax (largestStep, std::abs (sample - previous));
+                previous = sample;
+            }
         }
 
-        block.clear();
-        hosted.processBlock (block, midi);
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+        overallPeak = juce::jmax (overallPeak, peak);
+        print (name + ": peak " + juce::String (peak, 4) + ", largest step " + juce::String (largestStep, 4)
+               + ", context changes " + juce::String (contexts.changes));
+    };
 
-        for (int s = 0; s < blockSize; ++s)
-        {
-            const float sample = block.getSample (0, s);
-            peak = juce::jmax (peak, std::abs (sample));
-            largestStep = juce::jmax (largestStep, std::abs (sample - previous));
-            previous = sample;
-        }
+    print ("Before play (the sine's own largest step is "
+           + juce::String (level * juce::MathConstants<double>::twoPi * toneHz / sampleRate, 4) + ")");
+    runPhase ("Nothing changes", [] {});
+    runPhase ("MIDI device added", [&] { engine.getDeviceManager().createVirtualMidiDevice (spikeMidiDeviceName); });
+    const bool midiApplied = findSpikeMidiDevice (engine) != nullptr;
+    runPhase ("New playback context", [&]
+    {
+        transport.freePlaybackContext();
+        transport.ensureContextAllocated();
+    });
+
+    transport.removeListener (&contexts);
+    removeSpikeMidiDevice (engine);
+
+    if (! midiApplied)
+    {
+        print ("FAIL the engine did not apply the MIDI device in time, so its effect was not measured");
+        return 1;
     }
-
-    const auto sineStep = level * juce::MathConstants<double>::twoPi * toneHz / sampleRate;
-    print ("Before play: peak " + juce::String (peak, 4) + ", largest step " + juce::String (largestStep, 4)
-           + " (the sine's own is " + juce::String (sineStep, 4) + ")");
 
     if (! silentUntilPlay)
         return 0;
 
-    const bool silent = peak <= 0.0f;
+    const bool silent = overallPeak <= 0.0f;
     print (silent ? "PASS nothing sounds before play" : "FAIL something sounds before play");
     return silent ? 0 : 1;
 }
