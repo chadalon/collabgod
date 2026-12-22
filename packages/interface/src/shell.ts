@@ -6,10 +6,11 @@
 import { BridgeClient, CommandBatchError, CommandQueue, type EventName, type JuceBackend } from '@collabgod/bridge';
 import { ink } from '@collabgod/design';
 import { AudioPanel, type AudioStatus } from './audio';
-import { isTempo, isTimeSignature } from '@collabgod/session';
+import { isTempo, isTimeSignature, type SessionView } from '@collabgod/session';
 import { ClipEditor } from './clipEditor';
 import { type Diagnostics, formatDiagnostics, type HostInfo, ProbeTracker } from './diagnostics';
 import { attachDrop, findWebView2, webView2Paths } from './drop';
+import { beatsDrag, FieldDrag, tempoDrag } from './fieldDrag';
 import { EngineProjector, holdsEngineCommands } from './engine/projector';
 import { type FrameDelivery, FrameFeed } from './feed';
 import type { ShaderGl } from './glsl';
@@ -31,7 +32,7 @@ import { GeneratedSamples } from './timeline/generated';
 import { appSource, generatedSource } from './timeline/peakCache';
 import { type PeakComputer, startPeakComputer } from './timeline/peakWorker';
 import { Timeline } from './timeline/timeline';
-import { formatLoopRange, idleTransport, PlayheadClock, positionParts, Transport } from './transport';
+import { idleTransport, PlayheadClock, positionParts, Transport } from './transport';
 
 export interface ShellOptions {
   /** The peak worker's bundled script; without it peaks are built on the main thread. */
@@ -73,8 +74,6 @@ export interface PositionReadout {
   readonly clock: HTMLElement;
   /** Shown while play waits for the audio output to settle. */
   readonly waiting: HTMLElement;
-  /** The loop's range, shown while it loops. */
-  readonly loop: HTMLElement;
 }
 
 /** The open project in the transport bar. */
@@ -118,6 +117,8 @@ export class Shell {
   readonly transport: Transport;
   private readonly clock = new PlayheadClock();
   private readonly bar: TransportBar | undefined;
+  /** The tempo and beats-in-a-bar fields' drags, so the bar leaves them alone while they move. */
+  private readonly fieldDrags: FieldDrag[] = [];
   private readonly projectBar: ProjectBar | undefined;
   private readonly audioButton: HTMLElement | undefined;
   private readonly feed: FrameFeed;
@@ -595,12 +596,8 @@ export class Shell {
     setText(readout.beat, parts.beat);
     setText(readout.sixteenth, parts.sixteenth);
     setText(readout.clock, parts.clock);
-    const looping = this.transport.isLooping && loop !== undefined;
-    // A longer loop range widens the bar as much as showing it does: fit the bar again.
-    const loopTextMoved = looping && setText(readout.loop, formatLoopRange(loop, view.timeline.timeSignature));
-    const waitingMoved = setHidden(readout.waiting, !state.waiting);
-    const loopMoved = setHidden(readout.loop, !looping);
-    if (waitingMoved || loopMoved || loopTextMoved) bar.changed?.();
+    // The waiting note widens the bar: fit it again. The loop shows only on the ruler.
+    if (setHidden(readout.waiting, !state.waiting)) bar.changed?.();
     if (bar.root !== undefined) {
       setAttribute(bar.root, 'data-state', this.transport.playing ? 'playing' : 'stopped');
       setAttribute(bar.root, 'data-loop', this.transport.isLooping ? 'on' : 'off');
@@ -609,9 +606,12 @@ export class Shell {
     setPressed(bar.loop, this.transport.isLooping);
     setPressed(bar.metronome, this.transport.metronome);
     const focused = typeof document === 'undefined' ? undefined : document.activeElement;
+    // A field being typed in or dragged shows what the person is doing, not the session.
+    const [tempoDrag, beatsDrag] = this.fieldDrags;
     // Two decimals, as the field takes them: 120.00.
-    if (focused !== bar.tempo) setValue(bar.tempo, view.timeline.tempo.toFixed(2));
-    if (focused !== bar.numerator) setValue(bar.numerator, String(view.timeline.timeSignature.numerator));
+    if (focused !== bar.tempo && tempoDrag?.dragging !== true) setValue(bar.tempo, view.timeline.tempo.toFixed(2));
+    if (focused !== bar.numerator && beatsDrag?.dragging !== true)
+      setValue(bar.numerator, String(view.timeline.timeSignature.numerator));
     if (focused !== bar.denominator) setValue(bar.denominator, String(view.timeline.timeSignature.denominator));
   }
 
@@ -679,6 +679,22 @@ export class Shell {
     const signature = (): void => this.setTimeSignature(Number(bar.numerator.value), Number(bar.denominator.value));
     bar.numerator.addEventListener('change', signature);
     bar.denominator.addEventListener('change', signature);
+    // Dragged up or down, each is one edit when the button comes up (#237).
+    const timeline = (): SessionView['timeline'] => this.project.view.timeline;
+    this.fieldDrags.push(
+      new FieldDrag(
+        bar.tempo,
+        tempoDrag,
+        () => timeline().tempo,
+        (tempo) => this.setTempo(tempo),
+      ),
+      new FieldDrag(
+        bar.numerator,
+        beatsDrag,
+        () => timeline().timeSignature.numerator,
+        (beats) => this.setTimeSignature(beats, timeline().timeSignature.denominator),
+      ),
+    );
   }
 
   private status(): string {

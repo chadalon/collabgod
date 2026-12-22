@@ -64,8 +64,7 @@ describe('index.html', () => {
       'no-webgl',
     ])
       expect(tag(id), id).toBeDefined();
-    for (const part of ['bar', 'beat', 'sixteenth', 'clock', 'waiting', 'loop'])
-      expect(html).toContain(`data-part="${part}"`);
+    for (const part of ['bar', 'beat', 'sixteenth', 'clock', 'waiting']) expect(html).toContain(`data-part="${part}"`);
   });
 
   it('keeps the controls that the keys depend on native', () => {

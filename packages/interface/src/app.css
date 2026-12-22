@@ -475,15 +475,6 @@ body {
   color: var(--color-text-2);
 }
 
-.loop-chip {
-  padding: var(--space-1) var(--space-2);
-  font: var(--weight-medium) var(--text-2xs) / 1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-2);
-  border: var(--size-line) solid var(--color-line);
-  border-radius: var(--radius-xs);
-}
-
 /* Tempo and time signature: native number fields and a native list, so Space still plays
    and stops in them and the keys of the timeline leave them alone. */
 .field {
@@ -538,6 +529,18 @@ body {
   width: 2ch;
 }
 
+/* Dragged up or down to change them (src/fieldDrag.ts); a click types in them. */
+#tempo,
+#numerator {
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+#tempo:focus,
+#numerator:focus {
+  cursor: text;
+}
+
 #denominator {
   width: 2ch;
   text-align: left;
@@ -560,8 +563,7 @@ body {
 }
 
 /* Narrow windows. The page fits the bar on resize (src/toolbar.ts): the labels give way to
-   their icons first, and the clock and the loop chip go, since the ruler under the bar shows
-   the loop; the tempo keeps its unit, so it still reads as a tempo. Then the bar wraps onto
+   their icons first, and the clock goes; the tempo keeps its unit, so it still reads as a tempo. Then the bar wraps onto
    more lines, so it never covers the ruler. While it measures, the project's name keeps up
    to a track header's width. */
 .transport[data-measuring] .tp-project {
@@ -571,8 +573,7 @@ body {
 
 .transport[data-fit='compact'] .label,
 .transport[data-fit='wrap'] .label,
-.transport[data-fit='compact'] .clock,
-.transport[data-fit='compact'] .loop-chip {
+.transport[data-fit='compact'] .clock {
   display: none;
 }
 

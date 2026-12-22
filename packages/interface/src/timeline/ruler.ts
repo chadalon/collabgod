@@ -13,13 +13,14 @@
 //   drag follows the mouse's own movement with no edge (`DragPointer`). Where it does not,
 //   the drag follows the pointer, and the mouse's movement where the pointer is stopped at
 //   the edge of the screen, if the web view reports it there.
-//   A press within `PLAYHEAD_GRAB_PX` of the playhead takes hold of it instead: dragging
-//   moves the playhead with the pointer, playing or not, seeking as it goes. Its tab sits
-//   on the ruler's bottom edge, over the loop band, so there too a press that near it takes
-//   the playhead, not the loop: what is drawn on top is what is taken. An end of the loop
-//   nearer the press, or as near, wins: a new loop starts at the playhead's bar, so its
-//   start is often under the playhead, and must still be draggable. The playhead is still
-//   taken above the band there.
+//   The playhead is drawn on the ruler only as its tab, on the ruler's bottom edge, over
+//   the loop band, so only a press on the tab takes hold of it (`playheadTop` down, within
+//   `PLAYHEAD_GRAB_PX` either side): dragging moves the playhead with the pointer, playing
+//   or not, seeking as it goes. Above the tab the ruler is the ruler's, so a pan or zoom
+//   that starts over the playhead does not take it, and a click there still moves it
+//   there. What is drawn on top is what is taken. An end of the loop nearer the press, or
+//   as near, wins: a new loop starts at the playhead's bar, so its start is often under
+//   the playhead, and must still be draggable.
 // - The loop band, along the bottom of the ruler, from the palette's `loopBandTop` down,
 //   its bottom line included. Drag an end of the loop to move that end,
 //   or anywhere else in the band to draw a new loop, over the old one too; Alt-drag the
@@ -32,7 +33,7 @@ import { type Bounds, type Camera, clampCamera, tickToX, xToTick, zoomTime } fro
 export const DRAG_THRESHOLD_PX = 4;
 /** How near an end of the loop, in pixels, grabs that end. */
 export const EDGE_GRAB_PX = 5;
-/** How near the playhead, in pixels, a press on the ruler takes hold of it. */
+/** How near the playhead, in pixels either side, a press on its tab takes hold of it. */
 export const PLAYHEAD_GRAB_PX = 5;
 /** A drag of this many pixels down, past the dead zone, zooms in by a factor of e; up zooms out. */
 export const ZOOM_PX_PER_E = 100;
@@ -131,12 +132,12 @@ export function rulerCursor(part: RulerPart | undefined, grab: LoopGrab | undefi
 export type RulerPart = 'ruler' | 'playhead' | 'loopBand';
 
 /**
- * What a press at `p` takes hold of, or undefined off the ruler: near the playhead, the
- * playhead, in the band too, unless an end of the loop there is as near or nearer.
+ * What a press at `p` takes hold of, or undefined off the ruler: on the playhead's tab, the
+ * playhead, unless an end of the loop there is as near or nearer.
  */
 function partAt(context: RulerContext, p: RulerPointer): RulerPart | undefined {
   const part = rulerPart(p.y, context.rulerHeight, context.loopBandTop);
-  if (part === undefined || context.playhead === undefined) return part;
+  if (part === undefined || context.playhead === undefined || p.y < context.playheadTop) return part;
   const toPlayhead = Math.abs(p.x - tickToX(context.camera, context.playhead));
   if (toPlayhead > PLAYHEAD_GRAB_PX) return part;
   if (part === 'loopBand' && context.canLoop) {
@@ -176,6 +177,11 @@ export interface RulerContext {
   readonly canLoop: boolean;
   /** Where the playhead is drawn, in ticks, for a press on it to take hold of it. */
   readonly playhead?: number;
+  /**
+   * Where the playhead's tab begins, from the canvas's top: the ruler's height less the
+   * theme's `playheadTabH`. Only a press from here down takes the playhead.
+   */
+  readonly playheadTop: number;
 }
 
 /** What the timeline does with a gesture's move or end. */

@@ -88,7 +88,6 @@ if (juce === undefined) {
         sixteenth: part('sixteenth'),
         clock: part('clock'),
         waiting: part('waiting'),
-        loop: part('loop'),
       },
       root: byId('toolbar'),
       changed: fit,

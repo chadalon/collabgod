@@ -20,7 +20,7 @@ import { AudioPanel } from '../src/audio';
 import { formatDiagnostics } from '../src/diagnostics';
 import { PagePrompts } from '../src/prompts';
 import { DisclosureMenu, fitToolbar, shortcutText } from '../src/toolbar';
-import { formatLoopRange, positionParts } from '../src/transport';
+import { positionParts } from '../src/transport';
 import { h } from './dom';
 
 // ---------------------------------------------------------------------------- forced states
@@ -189,7 +189,6 @@ export interface BarState {
 }
 
 const timelineValues: TimelineValues = { tempo: 124, timeSignature: { numerator: 4, denominator: 4 } };
-const loopRange = { start: 4 * 3840, end: 8 * 3840 };
 
 function el(doc: Document, id: string): HTMLElement {
   const found = doc.getElementById(id);
@@ -199,7 +198,7 @@ function el(doc: Document, id: string): HTMLElement {
 
 /**
  * Sets the bar up as the shell does (`Shell.drawTransport` and `drawProjectBar`): the
- * buttons' aria-pressed, the readout's parts, the loop chip and the project's name, and
+ * buttons' aria-pressed, the readout's parts and the project's name, and
  * fits it to the window. Its toggles can be pressed; they change only what is shown.
  */
 export function setUpBar(doc: Document, win: Window, state: BarState): void {
@@ -220,9 +219,6 @@ export function setUpBar(doc: Document, win: Window, state: BarState): void {
     part('sixteenth').textContent = parts.sixteenth;
     part('clock').textContent = parts.clock;
     part('waiting').hidden = !s.waiting;
-    const chip = part('loop');
-    chip.hidden = !s.looping;
-    chip.textContent = formatLoopRange(loopRange, timelineValues.timeSignature);
     fitToolbar(bar);
   };
   let now = state;

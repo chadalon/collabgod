@@ -476,22 +476,3 @@ export function formatPosition(seconds: number, timeline: TimelineValues): strin
   const p = positionParts(seconds, timeline);
   return `${p.bar}.${p.beat}.${p.sixteenth} · ${p.clock}`;
 }
-
-/** A place on the timeline as bar and beat, each from 1: `5.1` for the start of bar 5. */
-export function formatBarBeat(tick: number, timeSignature: TimelineValues['timeSignature']): string {
-  const bar = barTicks(timeSignature);
-  const beat = bar / timeSignature.numerator;
-  const whole = Math.max(0, tick);
-  const bars = Math.floor(whole / bar);
-  const beats = Math.floor((whole - bars * bar) / beat);
-  return `${bars + 1}.${beats + 1}`;
-}
-
-/**
- * The loop range for the transport bar's loop chip: `5.1 – 9.1`, the end being where it goes
- * back. An en dash, not Signal's arrow: the bundled JetBrains Mono subsets have no U+2192, so
- * an arrow would come from another font in the middle of the readout.
- */
-export function formatLoopRange(range: TickRange, timeSignature: TimelineValues['timeSignature']): string {
-  return `${formatBarBeat(range.start, timeSignature)} – ${formatBarBeat(range.end, timeSignature)}`;
-}

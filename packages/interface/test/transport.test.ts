@@ -11,8 +11,6 @@ import { EngineProjector } from '../src/engine/projector';
 import {
   DEFAULT_LOOP_BARS,
   EASE,
-  formatBarBeat,
-  formatLoopRange,
   formatPosition,
   idleTransport,
   JUMP_SECONDS,
@@ -532,21 +530,5 @@ describe('positionParts', () => {
   it('gives the readout its parts, which formatPosition joins', () => {
     expect(positionParts(2.75, at120)).toEqual({ bar: '2', beat: '2', sixteenth: '3', clock: '0:02.750' });
     expect(positionParts(-1, at120)).toEqual({ bar: '1', beat: '1', sixteenth: '1', clock: '0:00.000' });
-  });
-});
-
-describe('formatLoopRange', () => {
-  const fourFour = { numerator: 4, denominator: 4 };
-  const bar = secondsToTicks(2, 120);
-
-  it('shows a loop from bar and beat to bar and beat, the end being where it goes back', () => {
-    expect(formatLoopRange({ start: 4 * bar, end: 8 * bar }, fourFour)).toBe('5.1 – 9.1');
-    expect(formatLoopRange({ start: bar + bar / 4, end: 2 * bar + bar / 2 }, fourFour)).toBe('2.2 – 3.3');
-  });
-
-  it('counts beats in the time signature', () => {
-    // 6/8: a beat is an eighth note, so half a quarter.
-    const eighth = secondsToTicks(0.25, 120);
-    expect(formatBarBeat(7 * eighth, { numerator: 6, denominator: 8 })).toBe('2.2');
   });
 });

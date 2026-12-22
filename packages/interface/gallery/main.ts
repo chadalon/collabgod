@@ -326,7 +326,7 @@ open(
   row(transport),
   {
     title: 'Looping, waiting for the audio output.',
-    note: 'The loop chip says the range; the metronome is on; the tempo field has the focus.',
+    note: 'The loop button is lit and the ruler shows the range; the metronome is on; the tempo field has the focus.',
     height: 47,
   },
   (doc, win) =>
@@ -350,7 +350,7 @@ open(
   narrow,
   {
     title: 'At 900 px.',
-    note: 'Labels give way to icons; the clock and the loop chip go (the ruler shows the loop).',
+    note: 'Labels give way to icons; the clock goes.',
     height: 47,
     width: 900,
   },
