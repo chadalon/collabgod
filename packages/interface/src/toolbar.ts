@@ -41,7 +41,7 @@ export function fitToolbar(bar: FitTarget): ToolbarFit {
 export type MenuButton = Pick<HTMLElement, 'setAttribute' | 'addEventListener' | 'contains' | 'focus'>;
 export type MenuPanel = Pick<HTMLElement, 'hidden' | 'addEventListener' | 'contains' | 'querySelectorAll'>;
 /** Where keys and a press elsewhere are heard while the menu is open: the document. */
-export type MenuDocument = Pick<Document, 'activeElement' | 'addEventListener' | 'body'>;
+export type MenuDocument = Pick<Document, 'activeElement' | 'addEventListener' | 'body' | 'querySelector'>;
 
 /**
  * The project menu: the button shows and hides it and says which with aria-expanded.
@@ -49,7 +49,10 @@ export type MenuDocument = Pick<Document, 'activeElement' | 'addEventListener' |
  * own Escape (which drops the selection); a press anywhere outside it closes it; choosing
  * an item closes it, and the item's own click runs the command. The arrow keys, Home and
  * End move between the items, and reach nothing else. Space is left alone: it plays and
- * stops wherever the focus is.
+ * stops wherever the focus is. A shortcut such as Ctrl+N closes it and goes on to the page,
+ * and while a question is open (a `dialog[open]`, modal or not) every key is the question's:
+ * the menu closes without taking the key or the focus, so the first Escape cancels the
+ * question.
  *
  * While it is open its keys are heard on the document, before anything else: in WKWebView
  * a click on a button does not focus it, so after the project name is clicked the focus
@@ -107,6 +110,13 @@ export class DisclosureMenu {
   /** A key while the menu is open, heard on the document before anything else hears it. */
   private key(e: KeyboardEvent): void {
     if (!this.open) return;
+    // A question in front of the menu, or a shortcut that may open one: the key is not the
+    // menu's, and the focus stays where it is. Before Safari 15.4 a question is not modal,
+    // so giving the focus to the button would put it behind the question.
+    if (e.ctrlKey || e.metaKey || this.doc.querySelector('dialog[open]') !== null) {
+      this.close(false);
+      return;
+    }
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();

@@ -8,7 +8,9 @@
 // When the texture fills up, it is cleared and filled again with what is on screen:
 // `generation` counts the clears so the timeline knows to ask again. The fonts come from
 // the palette (`palette.ts`); new fonts, or a bundled font that has finished loading, clear
-// it too, since what was drawn before was drawn in another face.
+// it too, since what was drawn before was drawn in another face. `loadLabelFonts` asks for
+// every subset up front; the timeline also listens for any face that finishes loading later,
+// since a subset the web view fetches when a name first needs it changes that label too.
 //
 // A few glyphs that are shapes, not text (`IconName`), are drawn into it the same way, as a
 // white mask tinted per instance.
@@ -214,4 +216,21 @@ const icons: Record<IconName, (g: CanvasRenderingContext2D) => void> = {
 
 function drawIcon(g: CanvasRenderingContext2D, name: IconName): void {
   icons[name](g);
+}
+
+/**
+ * Text with a letter in each subset of the bundled fonts (ADR-0029): Latin, and Latin
+ * Extended, from U+0100. `FontFaceSet.load` with no text loads only the faces that cover a
+ * space, which is the Latin file, so a name such as `Łódź` would wait for its own face.
+ */
+export const FONT_SAMPLE = 'A\u0100';
+
+/** The part of `document.fonts` that loads a face. */
+export interface FontLoader {
+  load(font: string, text?: string): Promise<unknown>;
+}
+
+/** Loads each font in every subset of the bundled fonts; resolves once all have loaded. */
+export async function loadLabelFonts(set: FontLoader, fonts: readonly string[]): Promise<void> {
+  await Promise.all(fonts.map((font) => set.load(font, FONT_SAMPLE)));
 }

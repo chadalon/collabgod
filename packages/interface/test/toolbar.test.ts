@@ -75,8 +75,8 @@ class Target {
   }
 }
 
-function key(name: string) {
-  return { key: name, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+function key(name: string, modifiers: { ctrlKey?: boolean; metaKey?: boolean } = {}) {
+  return { key: name, ctrlKey: false, metaKey: false, ...modifiers, preventDefault: vi.fn(), stopPropagation: vi.fn() };
 }
 
 function menuSetup() {
@@ -84,6 +84,12 @@ function menuSetup() {
   const doc = new (class extends Target {
     activeElement: unknown = body;
     readonly body = body;
+    /** The page's question, when one is open: what `dialog[open]` finds. */
+    question: unknown = null;
+    querySelector(selector: string): unknown {
+      expect(selector).toBe('dialog[open]');
+      return this.question;
+    }
   })();
   const items = [0, 1, 2].map((i) => ({
     i,
@@ -164,6 +170,52 @@ describe('the project menu', () => {
     expect(up.preventDefault).not.toHaveBeenCalled();
     expect(doc.activeElement).toBe(field);
     expect(panel.hidden).toBe(false);
+  });
+
+  it('lets the first Escape cancel a question opened in front of it', () => {
+    const { button, panel, doc } = menuSetup();
+    button.fire('click', {});
+    // Ctrl+N with unsaved changes: the shortcut closes the menu and goes on to the page,
+    // which asks the question.
+    const shortcut = key('n', { ctrlKey: true });
+    doc.fire('keydown', shortcut);
+    expect(panel.hidden).toBe(true);
+    expect(shortcut.stopPropagation).not.toHaveBeenCalled();
+    expect(shortcut.preventDefault).not.toHaveBeenCalled();
+    expect(doc.activeElement).not.toBe(button);
+
+    // With the menu open again behind a question (one the window's close asked), Escape is
+    // the question's: the menu closes without taking it or the focus.
+    button.fire('click', {});
+    const save = {};
+    doc.question = {};
+    doc.activeElement = save;
+    const escape = key('Escape');
+    doc.fire('keydown', escape);
+    expect(panel.hidden).toBe(true);
+    expect(escape.stopPropagation).not.toHaveBeenCalled();
+    expect(escape.preventDefault).not.toHaveBeenCalled();
+    expect(doc.activeElement).toBe(save);
+  });
+
+  it('leaves the arrow keys to a question in front of it', () => {
+    const { button, panel, doc } = menuSetup();
+    button.fire('click', {});
+    doc.question = {};
+    const down = key('ArrowDown');
+    doc.fire('keydown', down);
+    expect(down.stopPropagation).not.toHaveBeenCalled();
+    expect(down.preventDefault).not.toHaveBeenCalled();
+    expect(panel.hidden).toBe(true);
+  });
+
+  it('closes on a Cmd shortcut too, as on a Mac', () => {
+    const { button, panel, doc } = menuSetup();
+    button.fire('click', {});
+    const shortcut = key('s', { metaKey: true });
+    doc.fire('keydown', shortcut);
+    expect(panel.hidden).toBe(true);
+    expect(shortcut.stopPropagation).not.toHaveBeenCalled();
   });
 
   it('closes on a press outside it, and not on one inside', () => {

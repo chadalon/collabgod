@@ -43,7 +43,7 @@ import {
   zoomTracks,
 } from './camera';
 import { barTicks, snapTick } from './grid';
-import { LabelAtlas } from './labels';
+import { LabelAtlas, loadLabelFonts } from './labels';
 import {
   arrangementArea,
   CLIP_FLOATS,
@@ -145,6 +145,8 @@ export class Timeline implements Painter {
   private palette: Palette;
   /** The palette's fonts have loaded since labels were last drawn: draw them again. */
   private fontsArrived = false;
+  /** Listening for faces that finish loading later, such as a subset a name first needs. */
+  private fontsWatched = false;
   /** Whether the person asked for less motion: the loading shimmer stands still. */
   private reduceMotion = false;
   private drag:
@@ -480,13 +482,16 @@ export class Timeline implements Painter {
 
   /**
    * Asks the web view for the palette's fonts, which are bundled (ADR-0029) and load only
-   * when asked for. Labels drawn before they arrive are in a fallback face, so they are all
-   * drawn again once they have.
+   * when asked for, in every subset. Labels drawn before a face arrives are in a fallback
+   * face, so they are all drawn again once it has, including a subset that arrives later.
    */
   private loadFonts(palette: Palette): void {
     if (typeof document === 'undefined' || typeof document.fonts === 'undefined') return;
-    const fonts: string[] = Object.values(palette.fonts);
-    void Promise.all(fonts.map((font) => document.fonts.load(font)))
+    if (!this.fontsWatched) {
+      this.fontsWatched = true;
+      document.fonts.addEventListener('loadingdone', () => (this.fontsArrived = true));
+    }
+    loadLabelFonts(document.fonts, Object.values(palette.fonts))
       .then(() => {
         if (this.palette === palette) this.fontsArrived = true;
       })
