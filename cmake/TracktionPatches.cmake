@@ -683,6 +683,13 @@ bool FadeInOutNode::renderingNeeded (const TimeRange timelineRange)
 #    replaces, as the last sample is, so an edit during the 10 ms does not jump to the full
 #    level. It allocates nothing and takes no lock: a counter, and a multiply per sample for
 #    10 ms. --projection-test plays clips from files not read before and fails without it.
+#
+#    What is remembered of a missed read is for the block that follows it. A read that lands
+#    where the clip starts in the block, or where play has jumped to (play pressed, a seek), is
+#    a start of its own, with Tracktion's own 40 samples where it jumped: what an earlier
+#    missed read left is dropped there. Without that, a read that missed, a stop, and play from
+#    before the clip once its file was mapped faded the clip's first 10 ms in, and its attack
+#    was gone; --projection-test plays that and fails without it.
 #    Upstream: to be reported (#182).
 collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.h"
 "    std::shared_ptr<std::vector<float>> channelState;
@@ -724,6 +731,24 @@ collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
         lastSampleFadeLength = std::min (numFrames, 40u);
         isFirstBlock = true; // Fade in the next block to avoid clicks"
     "a clip back from a missed read: the missed block is silent (#185)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
+"    if (editReader->read (sectionEditBeats, sectionEditTime, pc.buffers.audio, isContiguous, getPlaybackSpeedRatio()))
+    {
+        if (! isContiguous && (! getPlayHeadState().isFirstBlockOfLoop()) && (! sectionContainsStartOfClip))"
+"    if (editReader->read (sectionEditBeats, sectionEditTime, pc.buffers.audio, isContiguous, getPlaybackSpeedRatio()))
+    {
+        // CollabGod patch (cmake/TracktionPatches.cmake): a read that lands where the clip starts in this
+        // block, or where play jumped to, is a start of its own, with the 40 samples below where it
+        // jumped: what a read that missed before it left is dropped, or the clip's start would be faded
+        // in over 10 ms long after the miss (#185).
+        if (sectionContainsStartOfClip || (! isContiguous && ! getPlayHeadState().isFirstBlockOfLoop()))
+        {
+            missedRead->lastBlock = false;
+            missedRead->framesLeft = 0;
+        }
+
+        if (! isContiguous && (! getPlayHeadState().isFirstBlockOfLoop()) && (! sectionContainsStartOfClip))"
+    "a clip back from a missed read: not at a start of its own (#185)")
 collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
 "    // Crossfade if a fade needs to be applied
     jassert (numChannels <= (choc::buffer::ChannelCount) channelState->size()); // this should always have been made big enough

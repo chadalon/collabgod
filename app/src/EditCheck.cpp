@@ -49,8 +49,9 @@ namespace collabgod
         /**
             A click: the output's second difference, x[n] - 2x[n-1] + x[n-2], above this. The
             tones' own is under 0.002 at the loudest; a cut through one of them is a step of up
-            to its level after the master gain (0.04), and a gap where every clip missed the
-            file cache is the whole signal. Clicks closer together than clickGapSeconds count once.
+            to its level after the master gain (0.04). Clicks closer together than clickGapSeconds
+            count once. A gap where a clip's read missed the file cache is not found this way since
+            the clip comes back from one over 10 ms (#185): Result::missedReads counts those.
         */
         constexpr float clickThreshold = 0.01f;
         constexpr double clickGapSeconds = 0.05;
@@ -448,6 +449,10 @@ namespace collabgod
             juce::int64 batches = 0, commands = 0, refused = 0, fades = 0, lateFades = 0;
             juce::int64 late = 0, dropouts = -1, ruleBreaks = 0, callbacks = 0;
             int transportStops = 0;
+            /** Times the check found, looking every pass of its loop (about a millisecond), that a
+                clip's read had missed Tracktion's file cache since it last looked: the clip was
+                silent for that block, a gap, and came back over 10 ms, with no click to find (#185). */
+            juce::int64 missedReads = 0;
             std::vector<double> rebuildMs;
             std::vector<double> clicks; ///< seconds from the start of the recording
             /** Of the clicks, those at the first block start after a batch whose fade was late:
@@ -759,6 +764,10 @@ namespace collabgod
                 tap->recording.store (true, std::memory_order_release);
                 transport.play (false);
                 pumpFor (300);
+                // Every file is one the session opened with, read by now: a read that misses from here on
+                // is a gap in a clip.
+                auto& fileCache = host->getEngine().getAudioFileManager().cache;
+                fileCache.hasCacheMissed (true);
 
                 // From where the transport stopped to where it was playing again, in the recording.
                 std::vector<std::pair<std::size_t, std::size_t>> stops;
@@ -843,6 +852,8 @@ namespace collabgod
                                 nextEdit =
                                     std::max (nextEdit + 1000.0 * (storm ? frameSeconds : 1.0 / editsPerSecond), now);
                             }
+                            if (fileCache.hasCacheMissed (true))
+                                ++r.missedReads;
                             juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
                         }
 
@@ -944,9 +955,14 @@ namespace collabgod
                                                              [this] (double c) { return ! cutByLateFade (c); });
                             problems.add (name + ": "
                                           + juce::String (static_cast<int> (r.clicks.size() - r.lateCuts.size()))
-                                          + " clicks or gaps in what the engine played, the first at " + clock (*first)
+                                          + " clicks in what the engine played, the first at " + clock (*first)
                                           + " in output.wav");
                         }
+                        // A gap, with no click to find since a clip comes back from one over 10 ms (#185).
+                        if (r.missedReads > 0)
+                            problems.add (name + ": a clip's read missed the file cache " + juce::String (r.missedReads)
+                                          + " times: the clip was silent for that block, a gap with no click "
+                                            "(docs/realtime.md, \"Files not read before\")");
                         // A cut where a fade was late: the graph rebuild took longer than the
                         // look-ahead allowed, which is the machine's timing, like a late callback.
                         if (! r.lateCuts.empty())
@@ -1025,10 +1041,11 @@ namespace collabgod
                 md.add ("");
                 md.add ("| Pass | Phase | Seconds | Batches | Commands | Fades | Late fades | Graph rebuild, median "
                         "(max) | Late "
-                        "callbacks | Driver dropouts | Rule breaks per block | Clicks or gaps | Ticks at block starts "
-                        "(dB) | Blocks bent at their start | "
+                        "callbacks | Driver dropouts | Rule breaks per block | Clicks | Missed reads | Ticks at block "
+                        "starts (dB) | Blocks bent at their start | "
                         "Transport stops |");
-                md.add ("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+                md.add ("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | "
+                        "--- |");
                 for (const auto& r : results)
                     md.add (
                         "| " + juce::String (r.loaded ? "busy CPUs" : "as is") + " | " + nameOf (r.phase) + " | "
@@ -1045,6 +1062,7 @@ namespace collabgod
                                                        / static_cast<double> (std::max<juce::int64> (1, r.callbacks))))
                                : juce::String ("not counted"))
                         + " | " + juce::String (static_cast<int> (r.clicks.size())) + " | "
+                        + juce::String (r.missedReads) + " | "
                         + (r.blocks == 0 || ! std::isfinite (r.blockTickDb) ? juce::String ("-")
                                                                             : juce::String (r.blockTickDb, 0))
                         + " | " + (r.blocks == 0 ? juce::String ("-") : juce::String (bentPercent (r), 2) + " %")
@@ -1060,7 +1078,10 @@ namespace collabgod
                       "engine played is clean. Rule breaks (counted on Linux only) "
                       "are the engine's "
                       "known locks and allocations on the audio thread (docs/realtime.md, E1 to E9), per block, to "
-                      "compare phases. A click is a step in what the engine played that no tone or fade makes. Ticks "
+                      "compare phases. A click is a step in what the engine played that no tone or fade makes. A "
+                      "missed read is a time the check found, looking about every millisecond, that a clip's read "
+                      "had missed Tracktion's file cache: the clip is silent for that block and comes back over "
+                      "10 ms, a gap with no click. Ticks "
                       "at "
                       "block starts is how sharply blocks bend at their very start, at the median: each too small to "
                       "be a click, but heard as crackle when most blocks do, as with Tracktion's default resampler. "
@@ -1087,7 +1108,7 @@ namespace collabgod
                     juce::StringArray at;
                     for (std::size_t i = 0; i < std::min<std::size_t> (allClicks.size(), 20); ++i)
                         at.add (clock (allClicks[i]));
-                    md.add ("Clicks or gaps in output.wav at " + at.joinIntoString (", ")
+                    md.add ("Clicks in output.wav at " + at.joinIntoString (", ")
                             + (allClicks.size() > 20 ? ", and more" : "") + ".");
                     md.add ("");
                     md.add ("At a block start, a click is most likely a new playback graph that started where the "
@@ -1146,6 +1167,7 @@ namespace collabgod
                     p->setProperty ("driverDropouts", r.dropouts);
                     p->setProperty ("ruleBreaks", r.ruleBreaks);
                     p->setProperty ("transportStops", r.transportStops);
+                    p->setProperty ("missedReads", r.missedReads);
                     juce::Array<juce::var> clicks;
                     for (const auto c : r.clicks)
                         clicks.add (c);
