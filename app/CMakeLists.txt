@@ -246,8 +246,10 @@ set_tests_properties(app_realtime PROPERTIES TIMEOUT 180)
 # The engine projection (#29): the examples shared with the page's tests, carried out on
 # Tracktion's edit; random edits sent batch by batch and the same session rebuilt from
 # nothing, which must read back the same; edits while playing heard where they now are;
-# fades on edits to sounding clips; headroom; and files that cannot be read. Simulated
-# sound cards, no window. `--engine-bench` measures, and is not run here.
+# fades on edits to sounding clips; headroom; files that cannot be read; and clips from files
+# not read before, which come in from silence with no hard edge (#185). Simulated sound cards,
+# no window. `--engine-bench` measures, and is not run here, but for a short run of
+# `--cold-files`.
 add_test(NAME app_projection COMMAND collabgod --projection-test)
 # About 30 s here and 3 minutes on CI's Mac runner, mostly the sweeps of edits through the
 # look-ahead.

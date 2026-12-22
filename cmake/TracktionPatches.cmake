@@ -662,3 +662,104 @@ bool FadeInOutNode::renderingNeeded (const TimeRange timelineRange)
     if (timelineRange.isEmpty())
         return false;"
     "a stop inside a fade: go by the block's range (#228)")
+
+# 7. A clip whose read missed the file cache comes back in over 10 ms, not 10 samples (#185).
+#
+#    The product plays clips through WaveNodeRealTime, whose reads never wait (docs/realtime.md,
+#    "The engine's own code"): a read the file cache cannot answer at once leaves the clip
+#    silent for the block. That happens to a file Tracktion has not read before: it maps a WAV
+#    or AIFF file on a thread that looks for new files every 20 ms, and decodes a compressed
+#    file from its start on another, so a clip is silent until the map lands or the decoder has
+#    reached where it plays. The first read that lands was blended in over 10 samples from the
+#    silence: the waveform at its full level within a quarter of a millisecond, wherever it had
+#    got to, a click. Pressing play on a clip just made, or adding a clip under the playhead
+#    from a file not read before while the machine or the disk is busy, did it; so did a long
+#    compressed file played from far in.
+#
+#    The patch plays a block whose read missed as silence, all of it (a reader that fails part
+#    way through a block leaves the rest of the block as it was), and multiplies the clip by a
+#    straight line from silence to its level over the 10 ms after the first read that lands.
+#    How far the line has got is shared with the node for the same clip in the graph a new one
+#    replaces, as the last sample is, so an edit during the 10 ms does not jump to the full
+#    level. It allocates nothing and takes no lock: a counter, and a multiply per sample for
+#    10 ms. --projection-test plays clips from files not read before and fails without it.
+#    Upstream: to be reported (#182).
+collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.h"
+"    std::shared_ptr<std::vector<float>> channelState;
+"
+"    std::shared_ptr<std::vector<float>> channelState;
+
+    // CollabGod patch (cmake/TracktionPatches.cmake): a read that missed the file cache, and how much
+    // is left of the 10 ms over which the clip comes back in after it (#185). Shared with the node for
+    // the same clip in the graph this one replaces, as channelState is.
+    struct MissedRead
+    {
+        bool thisBlock = false, lastBlock = false;
+        uint32_t framesLeft = 0;
+    };
+    std::shared_ptr<MissedRead> missedRead = std::make_shared<MissedRead>();
+"
+    "a clip back from a missed read: what to remember (#185)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
+"    // This will be used to fade out the last block if the state hash is different
+    channelState = other.channelState;
+"
+"    // This will be used to fade out the last block if the state hash is different
+    channelState = other.channelState;
+    // CollabGod patch (cmake/TracktionPatches.cmake): and how far it has come back in from a missed read (#185).
+    missedRead = other.missedRead;
+"
+    "a clip back from a missed read: keep it across a new graph (#185)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
+"    else
+    {
+        lastSampleFadeLength = std::min (numFrames, 40u);
+        isFirstBlock = true; // Fade in the next block to avoid clicks"
+"    else
+    {
+        // CollabGod patch (cmake/TracktionPatches.cmake): the read missed the file cache. The block is
+        // silent, all of it: a reader that fails part way through leaves the rest as it was (#185).
+        pc.buffers.audio.clear();
+        missedRead->thisBlock = true;
+        lastSampleFadeLength = std::min (numFrames, 40u);
+        isFirstBlock = true; // Fade in the next block to avoid clicks"
+    "a clip back from a missed read: the missed block is silent (#185)")
+collabgod_patch_source("${_te}/playback/graph/tracktion_WaveNode.cpp"
+"    // Crossfade if a fade needs to be applied
+    jassert (numChannels <= (choc::buffer::ChannelCount) channelState->size()); // this should always have been made big enough
+"
+"    // CollabGod patch (cmake/TracktionPatches.cmake): back from a read that missed the file cache, the
+    // clip comes in over 10 ms from silence, not over the 10 samples below (#185). A stopped block has
+    // an empty range and reads nothing: it neither starts the 10 ms nor uses them up.
+    if (std::exchange (missedRead->thisBlock, false))
+    {
+        missedRead->lastBlock = true;
+        missedRead->framesLeft = 0;
+    }
+    else if (! sectionEditTime.isEmpty())
+    {
+        const auto rampFrames = static_cast<uint32_t> (std::max (1.0, 0.01 * outputSampleRate));
+
+        if (std::exchange (missedRead->lastBlock, false))
+            missedRead->framesLeft = rampFrames;
+
+        if (const auto left = std::min (missedRead->framesLeft, rampFrames); left > 0)
+        {
+            const auto framesNow = std::min (static_cast<uint32_t> (numFrames), left);
+
+            for (choc::buffer::ChannelCount channel = 0; channel < numChannels; ++channel)
+            {
+                const auto dest = pc.buffers.audio.getIterator (channel).sample;
+
+                for (uint32_t i = 0; i < framesNow; ++i)
+                    dest[i] *= static_cast<float> (rampFrames - left + i) / static_cast<float> (rampFrames);
+            }
+
+            missedRead->framesLeft = left - framesNow;
+        }
+    }
+
+    // Crossfade if a fade needs to be applied
+    jassert (numChannels <= (choc::buffer::ChannelCount) channelState->size()); // this should always have been made big enough
+"
+    "a clip back from a missed read: come in over 10 ms (#185)")
