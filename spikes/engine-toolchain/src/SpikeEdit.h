@@ -15,6 +15,7 @@ struct EditPlan
     float toneLevel = 0.25f;      // linear gain of the tone generator
     double toneSeconds = 1.0;     // the tone plays from 0 to here
     juce::File audioFile;         // starts where the tone stops
+    bool silentUntilPlay = false; // the tone fades in once the playhead moves, so nothing sounds before play (#101)
 };
 
 /** Registers the plugin types the spike uses that the engine does not register itself. */
