@@ -129,7 +129,7 @@ To run it on a spinning disk or a USB stick:
    - macOS: `build/app/collabgod_artefacts/Release/CollabGod.app/Contents/MacOS/CollabGod --engine-bench --cold-files /Volumes/STICK/samples`
 4. Paste what it prints into #185, with what the disk is. Then run it again without ejecting, for the same files once the system has read them.
 
-What to look for: **blocks over 10 ms** are the audio thread waiting, and a real sound card would have dropped out in each; **missed reads after the first second** and **clips heard late** are clips that started late, with a fade since patch 7. On the cloud machine, 240 WAV files of 3 to 7 s put out of the system's cache first (`posix_fadvise`, on a disk that answers in well under a millisecond): opened and played at once, 1 or 2 blocks of 1,600 had a missed read, in the first 20 ms; added under the playhead, about 200 of 3,150 had one, all inside the look-ahead, so no clip was heard late; no block took over 3.6 ms.
+What to look for: **blocks over 10 ms** are the audio thread waiting, and a real sound card would have dropped out in each; **missed reads after the first second** and **clips heard late** are clips that started late, with a fade since patch 7. On the cloud machine, 240 WAV files of 3 to 7 s put out of the system's cache first (`posix_fadvise`; its disk is a fast one, so this shows the bench working, not a slow disk): opened and played at once, 1 or 2 blocks of 1,600 had a missed read, in the first 20 ms; added under the playhead, about 200 of 3,150 had one, all inside the look-ahead, so no clip was heard late; no block took over 3.6 ms.
 
 ## The block size
 
