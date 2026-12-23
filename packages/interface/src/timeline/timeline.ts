@@ -60,7 +60,7 @@ import {
 import { OverflowGuard } from './overflow';
 import { defaultPalette, type Palette } from './palette';
 import { PeakCache, type PeakSource } from './peakCache';
-import { type DrawCounters, emptyCounters, TimelineRenderer } from './renderer';
+import { type DrawCounters, emptyCounters, Stamp, STAMPS, TimelineRenderer } from './renderer';
 import { DragPointer, type RulerContext, type RulerEffect, RulerGesture, type RulerPointer } from './ruler';
 
 export interface TimelineOptions {
@@ -179,6 +179,13 @@ export class Timeline implements Painter {
   private lockRefusalReported = false;
   /** What drawing has asked of WebGL so far, kept across lost contexts, for the benchmark. */
   private readonly counts: DrawCounters = emptyCounters();
+  /**
+   * Where the last frame's time on the page went (`Stamp`), for the benchmark. Always taken:
+   * nine `performance.now()` a frame cost far less than the millisecond WebKit's clock
+   * resolves, and the frames measured are then the frames drawn every day, with no mode to
+   * leave on or forget.
+   */
+  private readonly stamps = new Float64Array(STAMPS);
 
   constructor(
     gl: WebGL2RenderingContext,
@@ -318,6 +325,22 @@ export class Timeline implements Painter {
     return { ...this.counts };
   }
 
+  /**
+   * The last frame's times (`Stamp`), in milliseconds from `performance.now()`. The array is
+   * the timeline's own, written again by every draw: read it before the next.
+   */
+  frameStamps(): Float64Array {
+    return this.stamps;
+  }
+
+  /**
+   * How long one WebGL call that waits for an answer takes, in microseconds
+   * (`TimelineRenderer.roundTripMicros`); undefined while the timeline cannot draw.
+   */
+  glRoundTripMicros(calls = 1000): number | undefined {
+    return this.renderer?.roundTripMicros(calls);
+  }
+
   stats(): TimelineStats {
     const layout = this.clipLayout;
     return {
@@ -358,6 +381,8 @@ export class Timeline implements Painter {
     this.size = size;
     const renderer = this.renderer;
     if (renderer === undefined) return;
+    const stamps = this.stamps;
+    stamps[Stamp.start] = started;
 
     // Text is drawn at the display's pixel ratio; a new ratio needs it drawn again. The
     // ratio is worked out from the canvas's size, so it wavers in its last digits as a
@@ -392,7 +417,7 @@ export class Timeline implements Painter {
       this.dirty = true;
     }
 
-    this.layoutIfDirty(before);
+    if (!this.layoutIfDirty(before)) stamps[Stamp.laidOut] = stamps[Stamp.uploaded] = performance.now();
     // The selected clip's name is placed with its handles, every frame (`layoutFrame`), and
     // hidden among the clips' names, so a new selection lays nothing out again.
     const marks = this.input?.marks() ?? [];
@@ -423,6 +448,7 @@ export class Timeline implements Painter {
       (text, font) => this.atlas.get(text, font),
       this.frame,
     );
+    stamps[Stamp.frameLaidOut] = performance.now();
     // The shimmer over a clip still loading moves with the clock, not with frames drawn. With
     // no clip drawn loading it is not drawn, so it stays put rather than set every frame.
     const sweep = this.palette.theme.motion.duration.shimmer;
@@ -437,7 +463,7 @@ export class Timeline implements Painter {
       shimmer: shimmering ? (started % sweep) / sweep : -1,
       hiddenName: hidden.index ?? -1,
     });
-    this.lastDrawMs = performance.now() - started;
+    this.lastDrawMs = (stamps[Stamp.end] ?? started) - started;
   }
 
   contextLost(): void {
@@ -447,7 +473,7 @@ export class Timeline implements Painter {
 
   contextRestored(gl: WebGL2RenderingContext): void {
     try {
-      this.renderer = new TimelineRenderer(gl, this.counts);
+      this.renderer = new TimelineRenderer(gl, this.counts, this.stamps);
     } catch (e) {
       this.renderer = undefined;
       this.options.report('error', `The timeline cannot draw: ${e instanceof Error ? e.message : String(e)}`);
@@ -468,9 +494,10 @@ export class Timeline implements Painter {
     return this.renderer;
   }
 
-  private layoutIfDirty(camera: Camera): void {
+  /** Lays the clips out and uploads them if anything changed; true if it did, with its times in `stamps`. */
+  private layoutIfDirty(camera: Camera): boolean {
     const renderer = this.renderer;
-    if (!this.dirty || renderer === undefined) return;
+    if (!this.dirty || renderer === undefined) return false;
     this.dirty = false;
     const area = arrangementArea(this.size, this.palette);
     // Near the screen: within half a screen of it either way.
@@ -498,9 +525,12 @@ export class Timeline implements Painter {
     );
     this.layouts += 1;
     this.peaks.endUse();
+    this.stamps[Stamp.laidOut] = performance.now();
     renderer.setClips(this.clipLayout.clips, this.clipLayout.names, this.forceUpload, this.clipLayout.namesUpTo);
+    this.stamps[Stamp.uploaded] = performance.now();
     this.forceUpload = false;
     this.counts.relayouts += 1;
+    return true;
   }
 
   /** What the camera must stay inside: the content and a little past it, and the arrangement's size. */

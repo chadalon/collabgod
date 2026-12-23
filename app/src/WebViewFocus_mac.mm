@@ -38,4 +38,31 @@ namespace collabgod
             [window makeFirstResponder:view];
         }
     }
+
+    void letTabReachEveryControl (juce::WebBrowserComponent& browser)
+    {
+        // WebKit on the Mac moves Tab to buttons and other form controls only when the system's
+        // Keyboard navigation (full keyboard access) is on, or with this preference; otherwise
+        // only to text fields, selects and elements with a tabindex. WebView2 (Chromium) reaches
+        // them always, so this matches Windows. It adds Tab stops and never removes one. With
+        // Keyboard navigation off, Option+Tab then skips buttons, as with Safari's "Press Tab to
+        // highlight each item". Public since macOS 10.12.3, below the app's macOS 12, so no
+        // availability check. The configuration is a copy, but its preferences are the web
+        // view's own, and a change to them reaches the page at once.
+
+        // JUCE hosts the WKWebView in an NSViewComponent, the browser's only child.
+        for (auto* child : browser.getChildren())
+        {
+            auto* host = dynamic_cast<juce::NSViewComponent*> (child);
+            if (host == nullptr)
+                continue;
+
+            auto* view = static_cast<NSView*> (host->getView());
+            if (view == nil || ! [view isKindOfClass:[WKWebView class]])
+                continue;
+
+            auto* webView = static_cast<WKWebView*> (view);
+            webView.configuration.preferences.tabFocusesLinks = YES;
+        }
+    }
 }

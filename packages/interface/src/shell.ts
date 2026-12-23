@@ -19,6 +19,7 @@ import { runSelfCheck } from './selfcheck';
 import { RateMeter, RollingTimings } from './stats';
 import { Surface } from './surface';
 import {
+  AfterPageProbe,
   BenchmarkRun,
   type BenchmarkReport,
   benchmarkSession,
@@ -136,7 +137,8 @@ export class Shell {
   private readonly samples = new GeneratedSamples();
   /** Undefined if this web view has no WebGL2, or the timeline's programs would not build. */
   readonly timeline: Timeline | undefined;
-  private benchmark: { run: BenchmarkRun; done: (report: BenchmarkReport) => void } | undefined;
+  private benchmark:
+    { run: BenchmarkRun; done: (report: BenchmarkReport) => void; probe: AfterPageProbe | undefined } | undefined;
   private lastBenchmark: string | undefined;
   /** Whether the benchmark's session is on screen in place of the open project's. */
   private benchmarkOnScreen = false;
@@ -539,6 +541,7 @@ export class Shell {
   }
 
   private tick(timestamp: number): void {
+    this.benchmark?.probe?.frameStarted(timestamp);
     requestAnimationFrame((t) => this.tick(t));
     this.drawRate.tick(timestamp);
 
@@ -563,9 +566,11 @@ export class Shell {
         formatDiagnostics(this.host, this.diagnostics(), this.audio, this.feed.latest?.lateCallbacks),
         this.timelineLine(),
         this.engineLine(),
-        this.lastBenchmark ?? 'B runs the timeline benchmark: 1,000 clips, about 25 seconds; leave the window alone',
+        this.lastBenchmark ?? 'B runs the timeline benchmark: 1,000 clips, about 30 seconds; leave the window alone',
       ].join('\n');
     }
+    // Last: the time from here to the probe's message is the browser's, after the page's.
+    this.benchmark?.probe?.frameEnded();
   }
 
   /**
@@ -745,6 +750,8 @@ export class Shell {
     this.editor.cancel();
     timeline.setInput(undefined);
     timeline.setSession(benchmarkSession(this.samples));
+    // One listener for the run (`AfterPageProbe`), on the page's own window.
+    const probe = typeof window === 'undefined' ? undefined : new AfterPageProbe(window);
     const run = new BenchmarkRun(
       {
         setCamera: (c) => timeline.setCamera(c),
@@ -758,13 +765,18 @@ export class Shell {
         lastDrawMs: () => timeline.stats().drawMs,
         loading: () => timeline.stats().loading,
         counters: () => timeline.counters(),
+        frameStamps: () => timeline.frameStamps(),
+        afterPage: () => probe,
+        glRoundTripMicros: (calls) => timeline.glRoundTripMicros(calls),
       },
       plan,
     );
     return new Promise((resolve) => {
       this.benchmark = {
         run,
+        probe,
         done: (report) => {
+          probe?.close();
           this.lastBenchmark = formatReport(report);
           void this.client
             .call('log', { level: 'info', message: `${this.lastBenchmark}\n${JSON.stringify(report)}` })
@@ -784,6 +796,14 @@ export class Shell {
       missing: s?.missing ?? 0,
       peaksOffThread: this.peakComputer.offThread,
       gpu: this.timeline?.gpu ?? 'no GPU: the timeline is not drawn',
+      glRoundTripMicros: run.glRoundTripMicros,
+      canvas: {
+        cssWidth: this.surface.size.width,
+        cssHeight: this.surface.size.height,
+        deviceWidth: this.surface.canvas.width,
+        deviceHeight: this.surface.canvas.height,
+        pixelRatio: this.surface.size.dpr,
+      },
       phases: run.phases,
       holds60: run.phases.length > 0 && run.phases.every((p) => p.holds60),
     };
@@ -884,7 +904,7 @@ export class Shell {
       );
     } else if (bare && !this.panel.hidden && e.key.toLowerCase() === 'b') {
       if (this.benchmark === undefined) {
-        this.lastBenchmark = 'Timeline benchmark running: leave the window alone for about 25 seconds';
+        this.lastBenchmark = 'Timeline benchmark running: leave the window alone for about 30 seconds';
         this.runBenchmark().catch((err: unknown) => this.report('warning', `Benchmark: ${message(err)}`));
       }
     } else if (isSpace(e) && !takesSpace(e.target)) {

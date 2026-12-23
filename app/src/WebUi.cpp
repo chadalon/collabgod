@@ -39,6 +39,7 @@ namespace collabgod
         browser = std::make_unique<PageView> (makeOptions());
         browser->onPageLoaded = [this] { focusPage(); };
         matchWebViewBackground (*browser, juce::Colour (bridge::backgroundArgb));
+        letTabReachEveryControl (*browser);
         takeFileDrops (*browser,
                        // A drop runs a moment later, so it may come after this is gone.
                        [this, open = pageOpen] (const juce::StringArray& paths, juce::Point<float> where)

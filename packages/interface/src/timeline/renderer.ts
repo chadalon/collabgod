@@ -84,9 +84,15 @@ interface Batch {
 /**
  * A list uploaded to one of a few buffers in turn, each with its own vertex array, so an
  * upload never writes into a buffer the GPU may still be drawing from. WebKit's WebGL on
- * Metal (ANGLE in Safari 15.0 to 15.4; 16's was not read) keeps one copy of a STATIC_DRAW
- * buffer, and writing to it waits until the GPU has finished every frame that read it: on
- * a relayout or a drag, the page would wait for the last frame's whole draw (#171).
+ * Metal keeps one copy of a STATIC_DRAW buffer, and writing to it waits until the GPU has
+ * finished every frame that read it (#171). Read in ANGLE's `BufferMtl.mm` in Safari 15.0
+ * and 15.4 (WebKit 612 and 613), and in Safari 16.6 (WebKit 615, tag
+ * releases/Apple/Safari-16.6-macOS-13.7): there `setDataImpl` gives a STATIC_DRAW buffer
+ * one Metal buffer (`maxBuffers = 1`), and `setSubDataImpl` writes it through
+ * `Buffer::map` (`mtl_resources.mm`), which, while the GPU uses it, flushes and waits
+ * (`ensureResourceReadyForCPU`). WebKit 615 runs WebGL in the GPU process, so the wait is
+ * there: the page's calls are queued and do not wait, and the frame is shown later, a
+ * longer frame interval rather than more page work.
  */
 interface Ring {
   readonly slots: readonly Batch[];
@@ -102,8 +108,15 @@ interface LastUpload {
   length: number;
 }
 
-/** Buffers in a ring: one being drawn, one the GPU may still be reading, one to write. */
-const RING_SLOTS = 3;
+/**
+ * Buffers in a ring. WebKit 615 lets up to 3 frames be in flight (`maxPendingFrames`: each
+ * frame waits for the fence of the frame 3 before it), so a buffer drawn in any of the last
+ * 3 frames may still be read by the GPU. The ring moves on once an upload, so with at most
+ * one upload a frame the one written with 4 was last drawn 4 frames back, which has
+ * finished: 4 is the fewest that never wait. A resize can make two uploads in a frame (the
+ * `ResizeObserver` draws too), and then one may wait; the benchmark leaves the window alone.
+ */
+export const RING_SLOTS = 4;
 
 type Uniforms<N extends string> = Record<N, WebGLUniformLocation | null>;
 
@@ -123,11 +136,46 @@ export interface DrawCounters {
   labelClears: number;
   /** Of those, the times a font had arrived. */
   fontClears: number;
+  /**
+   * Label pixels read back from the label canvas (`getImageData`, one a region), to upload
+   * them. Canvas 2D runs in WebKit's GPU process too, so each read waits for an answer.
+   */
+  readbacks: number;
 }
 
 export function emptyCounters(): DrawCounters {
-  return { calls: 0, uploadBytes: 0, relayouts: 0, labelClears: 0, fontClears: 0 };
+  return { calls: 0, uploadBytes: 0, relayouts: 0, labelClears: 0, fontClears: 0, readbacks: 0 };
 }
+
+/**
+ * Where the page's time in a frame went, for the benchmark: `performance.now()` at fixed
+ * points of `Timeline.draw` and `TimelineRenderer.draw`, written into one array made once,
+ * so timing a frame makes no garbage. A part that did not run this frame takes no time: its
+ * stamp is the one before it. Each names the point the part before it ends at.
+ */
+export const Stamp = {
+  /** `Timeline.draw` begins. */
+  start: 0,
+  /** The clips laid out again (`layoutClips`), or not, as most frames. */
+  laidOut: 1,
+  /** The clips and their names sent to WebGL (`setClips`). */
+  uploaded: 2,
+  /** `layoutFrame`: the grid, ruler, headers, playhead and labels for this frame. */
+  frameLaidOut: 3,
+  /** New peaks and labels uploaded, label pixels read back first (`flushLabels`). */
+  labels: 4,
+  /** The per-frame lists uploaded, those that changed. */
+  lists: 5,
+  /** The canvas cleared. */
+  cleared: 6,
+  /** The lanes and the clips drawn. */
+  clips: 7,
+  /** Everything else drawn: names, marks, the ruler and headers. `Timeline.draw` ends. */
+  end: 8,
+} as const;
+
+/** How many stamps a frame has. */
+export const STAMPS = 9;
 
 export interface DrawInput {
   readonly size: Size;
@@ -224,11 +272,14 @@ export class TimelineRenderer {
 
   /**
    * Builds every program and buffer. Throws, with the reason, if WebGL2 refuses one.
-   * `counters` is added to as WebGL is called; the timeline keeps it across lost contexts.
+   * `counters` is added to as WebGL is called; the timeline keeps it across lost contexts,
+   * and `stamps`, which each draw writes its times into.
    */
   constructor(
     private readonly gl: WebGL2RenderingContext,
     readonly counters: DrawCounters = emptyCounters(),
+    /** Where the frame's time went (`Stamp`); the timeline owns it and reads it after a draw. */
+    private readonly stamps: Float64Array = new Float64Array(STAMPS),
   ) {
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     this.gpu = String(gl.getParameter(info === null ? gl.RENDERER : info.UNMASKED_RENDERER_WEBGL));
@@ -375,8 +426,10 @@ export class TimelineRenderer {
     const width = canvas.width;
     const height = canvas.height;
 
+    const stamps = this.stamps;
     this.flushPeaks();
     this.flushLabels(input.atlas);
+    stamps[Stamp.labels] = performance.now();
     this.upload(this.underBatch, frame.under, gl.DYNAMIC_DRAW);
     this.upload(this.overBatch, frame.over, gl.DYNAMIC_DRAW);
     this.upload(this.overMarkBatch, frame.overMarks, gl.DYNAMIC_DRAW);
@@ -384,6 +437,7 @@ export class TimelineRenderer {
     this.upload(this.chromeMarkBatch, frame.chromeMarks, gl.DYNAMIC_DRAW);
     this.upload(this.labelBatch, frame.labels, gl.DYNAMIC_DRAW);
     this.upload(this.selectedNameBatch, frame.selectedName, gl.DYNAMIC_DRAW);
+    stamps[Stamp.lists] = performance.now();
 
     this.viewport(width, height);
     const [r, g, b] = input.palette.colours.background;
@@ -391,6 +445,7 @@ export class TimelineRenderer {
     this.scissorTest(false);
     this.counters.calls += 1;
     gl.clear(gl.COLOR_BUFFER_BIT);
+    stamps[Stamp.cleared] = performance.now();
 
     // Inside the arrangement: lanes and grid, clips, their names, the playhead.
     this.scissorTest(true);
@@ -424,6 +479,7 @@ export class TimelineRenderer {
       this.setClipStyle(input.palette);
       this.drawInstances(clipBatch);
     }
+    stamps[Stamp.clips] = performance.now();
 
     // Zoomed out past every clip's names, the draw is skipped: the label program would
     // collapse every one of them (`labelProgram`'s a_anchor.w), so nothing is lost. A
@@ -441,6 +497,25 @@ export class TimelineRenderer {
     this.drawRects(this.chromeBatch, size);
     this.drawMarks(this.chromeMarkBatch, size);
     this.drawLabels(this.labelBatch, input, cameraVector, false);
+    stamps[Stamp.end] = performance.now();
+  }
+
+  /**
+   * The mean time of one `gl.getError()` in microseconds, `calls` of them timed as one
+   * interval, since WebKit gives `performance.now()` in whole milliseconds. Each must wait
+   * for an answer: tens of microseconds or more means WebGL runs in another process (the
+   * GPU process), about 1 that it runs in the page's own. For the benchmark's report, before
+   * its phases, never in a frame it judges. Not counted in `counters`, since it draws
+   * nothing. It clears WebGL's error flags, which only the self-check's pixel test reads,
+   * after drawing its own frame.
+   */
+  roundTripMicros(calls = 1000): number {
+    const { gl } = this;
+    // One first, untimed: it waits for whatever was queued before it, which is not a round trip.
+    gl.getError();
+    const started = performance.now();
+    for (let i = 0; i < calls; i++) gl.getError();
+    return ((performance.now() - started) * 1000) / Math.max(1, calls);
   }
 
   /** The colour drawn at a point, in CSS pixels from the top left, as 0 to 255. For the self-check. */
@@ -773,13 +848,16 @@ export class TimelineRenderer {
       this.labelGeneration = atlas.generation;
       const rows = atlas.takeAll();
       if (rows !== undefined) {
+        this.counters.readbacks += 1;
         this.counters.calls += 1;
         this.counters.uploadBytes += rows.width * rows.height * 4;
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, rows);
       }
       return;
     }
-    for (const { rect, pixels } of atlas.takeDirty()) {
+    const regions = atlas.takeDirty();
+    this.counters.readbacks += regions.length;
+    for (const { rect, pixels } of regions) {
       this.counters.calls += 1;
       this.counters.uploadBytes += rect.width * rect.height * 4;
       gl.texSubImage2D(gl.TEXTURE_2D, 0, rect.x, rect.y, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
