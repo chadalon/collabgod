@@ -12,6 +12,12 @@
 // Every stage says `precision highp float`, so a uniform used in both stages has the
 // same precision in both, which WebKit enforces and Chromium does not (finding 2).
 // GLSL ES 3.00 guarantees highp in fragment shaders.
+//
+// A `flat` output must be the same on every vertex of an instance: worked out from the
+// instance's attributes, uniforms and gl_InstanceID, never from `a_corner`. The renderer
+// takes flat outputs from the first vertex where it can (`WEBGL_provoking_vertex`), to
+// spare ANGLE on Metal a wait for the GPU on every draw, and where it cannot, from whichever
+// vertex the back end uses (ADR-0021).
 
 export interface ShaderProgramSource {
   /** Unique; names the program in check failures. */

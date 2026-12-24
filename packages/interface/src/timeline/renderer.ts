@@ -90,9 +90,9 @@ interface Batch {
  * releases/Apple/Safari-16.6-macOS-13.7): there `setDataImpl` gives a STATIC_DRAW buffer
  * one Metal buffer (`maxBuffers = 1`), and `setSubDataImpl` writes it through
  * `Buffer::map` (`mtl_resources.mm`), which, while the GPU uses it, flushes and waits
- * (`ensureResourceReadyForCPU`). WebKit 615 runs WebGL in the GPU process, so the wait is
- * there: the page's calls are queued and do not wait, and the frame is shown later, a
- * longer frame interval rather than more page work.
+ * (`ensureResourceReadyForCPU`). On the maintainer's Mac, WebKit 615 runs WebGL in the
+ * page's own process: its `getError` takes about 1 microsecond, not a round trip. So the
+ * wait is inside `bufferSubData`, in the page's work.
  */
 interface Ring {
   readonly slots: readonly Batch[];
@@ -120,10 +120,23 @@ export const RING_SLOTS = 4;
 
 type Uniforms<N extends string> = Record<N, WebGLUniformLocation | null>;
 
+/** `WEBGL_provoking_vertex`, which TypeScript's DOM types do not have. */
+interface ProvokingVertexExtension {
+  readonly FIRST_VERTEX_CONVENTION_WEBGL: number;
+  provokingVertexWEBGL(provokeMode: number): void;
+}
+
+/** The extensions the renderer asks for, by name. */
+interface Extensions {
+  readonly WEBGL_debug_renderer_info: WEBGL_debug_renderer_info;
+  readonly WEBGL_provoking_vertex: ProvokingVertexExtension;
+}
+
 /**
  * What the timeline has asked of WebGL, counted as it goes, for the benchmark's report
- * (#171): WKWebView pays a fixed cost per call, and the GPU process waits on uploads, so
- * these say where a slow frame went on a machine whose GPU cannot be timed from the page.
+ * (#171): WKWebView pays a fixed cost per call, and WebGL on Metal waits for the GPU on
+ * uploads (and, with `flat` outputs, on every draw), so these say where a slow frame went
+ * on a machine whose GPU cannot be timed from the page.
  */
 export interface DrawCounters {
   /** WebGL calls made. */
@@ -138,7 +151,8 @@ export interface DrawCounters {
   fontClears: number;
   /**
    * Label pixels read back from the label canvas (`getImageData`, one a region), to upload
-   * them. Canvas 2D runs in WebKit's GPU process too, so each read waits for an answer.
+   * them. WebKit 615's defaults put Canvas 2D in the GPU process on macOS (not measured
+   * here), so each read would wait for an answer.
    */
   readbacks: number;
 }
@@ -269,6 +283,12 @@ export class TimelineRenderer {
    * fallback to software; WebKit masks it as "Apple GPU" (webview-ui finding 4).
    */
   readonly gpu: string;
+  /**
+   * Whether `flat` outputs are taken from the first vertex of each triangle
+   * (`WEBGL_provoking_vertex`), which spares every clip, name and mark draw a wait for the
+   * GPU in ANGLE on Metal; false where the web view lacks the extension.
+   */
+  readonly firstVertex: boolean;
 
   /**
    * Builds every program and buffer. Throws, with the reason, if WebGL2 refuses one.
@@ -281,8 +301,29 @@ export class TimelineRenderer {
     /** Where the frame's time went (`Stamp`); the timeline owns it and reads it after a draw. */
     private readonly stamps: Float64Array = new Float64Array(STAMPS),
   ) {
-    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const info = this.extension('WEBGL_debug_renderer_info');
     this.gpu = String(gl.getParameter(info === null ? gl.RENDERER : info.UNMASKED_RENDERER_WEBGL));
+    // Flat outputs from the first vertex of a triangle, not the last, which is WebGL's
+    // default. ANGLE on Metal, which WebKit draws WebGL with on the Mac, cannot take them
+    // from the last vertex natively: for a program with `flat` outputs it builds an index
+    // buffer on the GPU and reads it back (`ContextMtl::drawArraysProvokingVertexImpl` in
+    // `ContextMtl.mm`, `ProvokingVertexHelper.mm`), and the read (`mapReadOnly`,
+    // `mtl_resources.mm`) commits what is recorded so far and waits for the GPU to finish
+    // it, on every such draw. Read in WebKit 615's ANGLE (tag
+    // releases/Apple/Safari-16.6-macOS-13.7). The clip, label and mark programs have flat
+    // outputs; each is worked out from the instance's attributes, uniforms and
+    // gl_InstanceID, never from the corner, so it is the same on every vertex of an instance
+    // and nothing drawn changes (`shaders.ts`). Where the extension is missing, as in WebKit
+    // 613.2 to 614 (Safari 15.5 to 16.3), those draws still wait; WebKit 612 and 613.1
+    // (Safari 15.0 to 15.4) rewrite only indexed draws, so the timeline's never waited there.
+    // WebView2 has the extension too: ANGLE's D3D11 back end draws flat outputs under the
+    // last-vertex convention through a geometry shader it makes
+    // (`ProgramExecutableD3D::usesGeometryShader`), and the first-vertex convention drops it,
+    // so the Windows draw changes as well, with the same pixels (ADR-0021). A new context
+    // makes a new renderer, so this is set again after a lost context comes back.
+    const provoking = this.extension('WEBGL_provoking_vertex');
+    if (provoking !== null) provoking.provokingVertexWEBGL(provoking.FIRST_VERTEX_CONVENTION_WEBGL);
+    this.firstVertex = provoking !== null;
     const build = (source: ShaderProgramSource): WebGLProgram => {
       const result = buildProgram(gl, source);
       if (!result.ok) throw new Error(result.error);
@@ -557,6 +598,11 @@ export class TimelineRenderer {
   }
 
   // -------------------------------------------------------------------------- helpers
+
+  /** An extension by name, or null where the web view lacks it. Asked for once, when the renderer is made, so not counted. */
+  private extension<K extends keyof Extensions>(name: K): Extensions[K] | null {
+    return this.gl.getExtension(name) as Extensions[K] | null;
+  }
 
   private drawRects(batch: Batch, size: Size): void {
     if (batch.count === 0) return;

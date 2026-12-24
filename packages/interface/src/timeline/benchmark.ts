@@ -214,8 +214,9 @@ export interface PagePart {
 
 /**
  * How many WebGL calls that wait for an answer are timed, as one interval, before the phases.
- * At about 20 microseconds each, 1,000 take about 20 ms, so WebKit's whole-millisecond clock
- * leaves about 5% error, in a frame that is not judged.
+ * In another process, at about 20 microseconds each, 1,000 take about 20 ms, so WebKit's
+ * whole-millisecond clock leaves about 5% error, in a frame that is not judged. In the page's
+ * own, as on the maintainer's Mac, they take a millisecond or less.
  */
 export const ROUND_TRIP_CALLS = 1000;
 /** A part of the page's work, or the rest of the callback, this long or longer, in whole milliseconds, is counted. */
@@ -317,7 +318,8 @@ export interface ProbeWindow {
  * call to another process, in WebKit 615 (`DOMWindow::postMessage`) as in Chromium. That
  * task runs once the browser's rendering update after the callback is done, and after any
  * task queued ahead of it: style, layout, the canvas handed to the compositor (in WebKit 615
- * a synchronous wait on the GPU process, which waits for the frame 3 before) and the layers
+ * a wait for the GPU's frame 3 before, `GraphicsContextGLCocoa::prepareForDisplay`, in the
+ * page's own process when WebGL runs there, as on the maintainer's Mac) and the layers
  * sent. So the gap from the end of the callback to the message is the rendering update plus
  * any task queued ahead of it. A `MessageChannel` would not do: in WebKit a port's messages
  * are fetched from the network process, a round trip after the update. If the next frame's
@@ -496,6 +498,12 @@ export interface BenchmarkReport {
    * before the phases (`TimelineRenderer.roundTripMicros`); undefined if not measured.
    */
   readonly glRoundTripMicros: number | undefined;
+  /**
+   * Whether `flat` outputs were taken from the first vertex (`TimelineRenderer.firstVertex`):
+   * if not, in WebKit 613.2 to 614 (Safari 15.5 to 16.3) every clip, name and mark draw waits
+   * for the GPU in ANGLE on Metal (ADR-0021). Undefined if the timeline was not drawn.
+   */
+  readonly firstVertex: boolean | undefined;
   /** The canvas's size, which the frame time grows with; undefined if not known. */
   readonly canvas: BenchmarkCanvas | undefined;
   readonly phases: readonly PhaseResult[];
@@ -623,6 +631,7 @@ export function formatReport(report: BenchmarkReport): string {
     report.glRoundTripMicros === undefined
       ? 'WebGL round trip not measured'
       : `WebGL round trip ${roundTrip(report.glRoundTripMicros)}: tens of microseconds or more means WebGL runs in another process (the GPU process), about 1 in the page's own`,
+    `Flat outputs taken from the first vertex: ${firstVertex(report.firstVertex)}`,
   ];
   for (const p of report.phases) {
     // The first line as it always was, so runs compare line for line; `still again` is
@@ -643,10 +652,21 @@ export function formatReport(report: BenchmarkReport): string {
  * that each took less than its share of one.
  */
 function roundTrip(micros: number): string {
-  if (micros >= 0.5) return `${Math.round(micros)} microseconds a call`;
+  if (micros >= 0.5) {
+    const whole = Math.round(micros);
+    return `${whole} microsecond${whole === 1 ? '' : 's'} a call`;
+  }
   const share = 1000 / ROUND_TRIP_CALLS;
   const under = `under ${share} microsecond${share === 1 ? '' : 's'} a call`;
   return micros > 0 ? under : `${under} (${ROUND_TRIP_CALLS} took less than a tick of the clock)`;
+}
+
+/** Whether flat outputs came from the first vertex, in words. */
+function firstVertex(on: boolean | undefined): string {
+  if (on === undefined) return 'not known, the timeline was not drawn';
+  return on
+    ? 'yes'
+    : 'no, WEBGL_provoking_vertex is missing; in WebKit 613.2 to 614 (Safari 15.5 to 16.3) every clip, name and mark draw then waits for the GPU';
 }
 
 /** A phase's page work in parts. */
@@ -754,8 +774,8 @@ export class BenchmarkRun {
     this.lastCounters = counters;
 
     if (this.phase < 0) {
-      // WebGL's round trip, once, in a frame of its own before any phase: it waits on the GPU
-      // process `ROUND_TRIP_CALLS` times, which would make a judged frame late.
+      // WebGL's round trip, once, in a frame of its own before any phase: it waits for an
+      // answer `ROUND_TRIP_CALLS` times, which would make a judged frame late.
       if (!this.probed) {
         this.probed = true;
         this.roundTrip = t.glRoundTripMicros?.(ROUND_TRIP_CALLS);

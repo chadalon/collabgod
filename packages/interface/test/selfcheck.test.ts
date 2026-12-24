@@ -42,6 +42,7 @@ const slowBenchmark: BenchmarkReport = {
   peaksOffThread: true,
   gpu: 'ANGLE (Microsoft Basic Render Driver)',
   glRoundTripMicros: 60,
+  firstVertex: false,
   canvas: undefined,
   holds60: false,
   phases: [

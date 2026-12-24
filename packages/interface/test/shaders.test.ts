@@ -29,6 +29,63 @@ describe('the shipped shader programs', () => {
   });
 });
 
+/**
+ * The vertex shader's names that may differ between the vertices of an instance: `a_corner`,
+ * and every name assigned from one that may, followed through the shader's assignments.
+ * A rough reading of GLSL, enough for the shaders here: statements end at `;`, `{` or `}`.
+ * It follows assignments only, not control flow, so an output assigned inside a branch on
+ * `a_corner` would pass; no shader here branches on it.
+ */
+function perVertexNames(vertex: string): Set<string> {
+  const statements = vertex
+    .replace(/\/\/.*$/gm, '')
+    .split(/[;{}]/)
+    .map((s) => s.trim());
+  const varying = new Set(['a_corner', 'gl_VertexID']);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const statement of statements) {
+      const m = /^(?:\w+\s+)?(\w+)(?:\.\w+)?\s*[-+*/]?=(?!=)([\s\S]*)$/.exec(statement);
+      if (m === null || varying.has(m[1] as string)) continue;
+      const names = (m[2] as string).match(/\b[A-Za-z_]\w*\b/g) ?? [];
+      if (names.some((n) => varying.has(n))) {
+        varying.add(m[1] as string);
+        changed = true;
+      }
+    }
+  }
+  return varying;
+}
+
+describe('flat outputs', () => {
+  // The renderer takes flat outputs from the first vertex where it can
+  // (`WEBGL_provoking_vertex`), and where it cannot from whichever vertex the back end uses,
+  // so each must be the same on every vertex.
+  it.each(shaderPrograms.map((p) => [p.name, p] as const))('%s: each is the same on every vertex', (_, program) => {
+    const flat = [...program.vertex.matchAll(/\bflat\s+out\s+\w+\s+(\w+)\s*;/g)].map((m) => m[1] as string);
+    // Every flat declaration is one this reads, so one with a qualifier or a list fails here.
+    expect(flat).toHaveLength([...program.vertex.matchAll(/\bflat\s+out\b/g)].length);
+    const perVertex = perVertexNames(program.vertex);
+    expect(flat.filter((name) => perVertex.has(name))).toEqual([]);
+    // The reading finds what does differ: the position, from the corner.
+    expect(perVertex.has('gl_Position')).toBe(true);
+  });
+
+  it('are those of the clip, label and mark programs only', () => {
+    const flat = shaderPrograms
+      .filter((p) => /\bflat\s+out\b/.test(p.vertex))
+      .map((p) => p.name)
+      .sort();
+    expect(flat).toEqual(['timeline: clips', 'timeline: labels', 'timeline: marks']);
+  });
+
+  it('a flat output worked out from the corner is caught', () => {
+    const vertex =
+      'in vec2 a_corner;\nflat out vec2 v_bad;\nvoid main() {\n  vec2 local = a_corner * 2.0;\n  v_bad = local;\n}';
+    expect(perVertexNames(vertex).has('v_bad')).toBe(true);
+  });
+});
+
 describe('where shaders may live', () => {
   // Every file under src, whatever its extension, as text, keyed by path. A shader in a
   // .glsl file imported with ?raw must not get past these checks.

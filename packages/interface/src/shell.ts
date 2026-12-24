@@ -797,6 +797,7 @@ export class Shell {
       peaksOffThread: this.peakComputer.offThread,
       gpu: this.timeline?.gpu ?? 'no GPU: the timeline is not drawn',
       glRoundTripMicros: run.glRoundTripMicros,
+      firstVertex: this.timeline?.firstVertex,
       canvas: {
         cssWidth: this.surface.size.width,
         cssHeight: this.surface.size.height,

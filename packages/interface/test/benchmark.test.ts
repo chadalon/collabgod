@@ -384,6 +384,7 @@ describe('a run', () => {
         peaksOffThread: true,
         gpu: 'x',
         glRoundTripMicros: undefined,
+        firstVertex: true,
         canvas: undefined,
         phases: run.phases,
         holds60: true,
@@ -408,6 +409,7 @@ describe('a run', () => {
       peaksOffThread: true,
       gpu: 'ANGLE (Fake GPU)',
       glRoundTripMicros: run.glRoundTripMicros,
+      firstVertex: true,
       canvas: undefined,
       phases: run.phases,
       holds60: false,
@@ -473,6 +475,7 @@ describe('a run', () => {
       peaksOffThread: true,
       gpu: 'x',
       glRoundTripMicros: run.glRoundTripMicros,
+      firstVertex: true,
       canvas: { cssWidth: 1512, cssHeight: 945, deviceWidth: 3024, deviceHeight: 1890, pixelRatio: 2 },
       phases: run.phases,
       holds60: true,
@@ -482,6 +485,7 @@ describe('a run', () => {
     expect(lines[4]).toBe(
       "WebGL round trip 48 microseconds a call: tens of microseconds or more means WebGL runs in another process (the GPU process), about 1 in the page's own",
     );
+    expect(lines[5]).toBe('Flat outputs taken from the first vertex: yes');
     // Each phase's first line as before, padded to 8, then three more, indented, with where the time went.
     const still = lines.findIndex((l) => l.startsWith('  still    holds'));
     expect(lines[still + 1]).toMatch(
@@ -504,6 +508,7 @@ describe('a run', () => {
         peaksOffThread: true,
         gpu: 'x',
         glRoundTripMicros,
+        firstVertex: true,
         canvas: undefined,
         phases: [],
         holds60: false,
@@ -514,8 +519,40 @@ describe('a run', () => {
     // WebView2's clock has fractions: a call that took less than one still did not take none.
     expect(report(0.3)).toContain('WebGL round trip under 1 microsecond a call: tens');
     expect(report(19.6)).toContain('WebGL round trip 20 microseconds a call: tens');
+    // One is singular, as the maintainer's Mac measured it (#171).
+    expect(report(1)).toContain('WebGL round trip 1 microsecond a call: tens');
+    expect(report(1.4)).toContain('WebGL round trip 1 microsecond a call: tens');
+    expect(report(1.5)).toContain('WebGL round trip 2 microseconds a call: tens');
+    expect(report(0.5)).toContain('WebGL round trip 1 microsecond a call: tens');
     expect(report(undefined)).toContain('WebGL round trip not measured');
     expect(report(undefined)).toContain('Canvas size not known');
+  });
+
+  it('says whether flat outputs came from the first vertex, on a line of its own after the round trip', () => {
+    const report = (firstVertex: boolean | undefined): string[] =>
+      formatReport({
+        clips: 1,
+        tracks: 1,
+        missing: 0,
+        peaksOffThread: true,
+        gpu: 'x',
+        glRoundTripMicros: 1,
+        firstVertex,
+        canvas: undefined,
+        phases: [],
+        holds60: false,
+      }).split('\n');
+    for (const value of [true, false, undefined]) {
+      expect(report(value)[4]).toMatch(/^WebGL round trip /);
+      expect(report(value)).toHaveLength(6);
+    }
+    expect(report(true)[5]).toBe('Flat outputs taken from the first vertex: yes');
+    expect(report(false)[5]).toBe(
+      'Flat outputs taken from the first vertex: no, WEBGL_provoking_vertex is missing; in WebKit 613.2 to 614 (Safari 15.5 to 16.3) every clip, name and mark draw then waits for the GPU',
+    );
+    expect(report(undefined)[5]).toBe(
+      'Flat outputs taken from the first vertex: not known, the timeline was not drawn',
+    );
   });
 
   it('measures WebGL’s round trip once, in a frame of its own before any phase', () => {

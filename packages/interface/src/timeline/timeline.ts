@@ -489,6 +489,14 @@ export class Timeline implements Painter {
     return this.renderer?.gpu;
   }
 
+  /**
+   * Whether `flat` outputs are taken from the first vertex (`TimelineRenderer.firstVertex`);
+   * undefined while it cannot draw.
+   */
+  get firstVertex(): boolean | undefined {
+    return this.renderer?.firstVertex;
+  }
+
   /** The renderer, for the self-check's pixel test. */
   get rendererForCheck(): TimelineRenderer | undefined {
     return this.renderer;
