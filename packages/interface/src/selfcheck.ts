@@ -20,6 +20,7 @@ import {
   type Infer,
   type SelfCheckReport,
 } from '@collabgod/bridge';
+import { checkPresenceGolden, fontFamilies, themes } from '@collabgod/design';
 import { SampleLocations } from '@collabgod/project';
 import { canonical, type Change, Session, type SessionView } from '@collabgod/session';
 import type { Diagnostics, HostInfo, ProbeTracker } from './diagnostics';
@@ -45,6 +46,8 @@ export interface SelfCheckDeps {
   pushedFrames: () => number;
   /** The computed background colours of the page's root and body, as CSS. */
   backgrounds: () => string[];
+  /** Loads a bundled font family from the page's files; true if it loaded and can be drawn (ADR-0029). */
+  fontLoaded: (family: string) => Promise<boolean>;
   diagnostics: () => Diagnostics;
   /** audioChanged events received so far. */
   audioEvents: () => number;
@@ -79,7 +82,7 @@ export interface SelfCheckDeps {
 
 export type Report = Infer<typeof SelfCheckReport>;
 
-/** `#0b0d12` as a browser reports it computed: `rgb(11, 13, 18)`. */
+/** `#07080b` as a browser reports it computed: `rgb(7, 8, 11)`. */
 export function cssRgb(hex: string): string {
   const n = Number.parseInt(hex.slice(1), 16);
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
@@ -605,6 +608,27 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<Report> {
     const report = await withTimeout(deps.benchmark(), 60_000, 'did not finish');
     check(report.phases.length > 0, 'timeline benchmark: no phase ran');
     await call('log', { level: 'info', message: `Informational, never a gate: ${formatReport(report)}` });
+  });
+
+  // The bundled fonts (ADR-0029), served by the app beside the page: each family loads, and
+  // the document can draw it. Without them the page and the timeline's labels fall back to
+  // the system's fonts, and nothing else would say so.
+  await step('fonts', async () => {
+    for (const family of fontFamilies) {
+      const loaded = await withTimeout(deps.fontLoaded(family), timeout, `font ${family}: did not load`);
+      check(loaded, `font ${family}: not loaded from the app's files, so the page draws a fallback`);
+    }
+  });
+
+  // A member's presence colour is derived per theme (ADR-0030) with thresholds and rounding,
+  // so JavaScriptCore and V8 must agree with the golden values to the last bit.
+  await step('presence colours', () => {
+    const differences = checkPresenceGolden(themes);
+    check(
+      differences.length === 0,
+      `presence colours: ${differences.length} differ from the golden values in this web view: ${differences.slice(0, 3).join('; ')}`,
+    );
+    return Promise.resolve();
   });
 
   const expected = cssRgb(backgroundColour);

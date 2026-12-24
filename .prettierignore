@@ -4,6 +4,9 @@
 # Throwaway code with its own conventions (AGENTS.md).
 spikes/
 
+# Design explorations kept as a record of the choice in #33, not product code.
+docs/design/directions/
+
 # Prose: wrapping and tables are written by hand.
 *.md
 

@@ -1,0 +1,868 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+
+   The page's components, in Signal (#33, ADR-0028). They read the design system's tokens
+   only: theme.css, which build.mjs writes from @collabgod/design, sets every one of them on
+   :root. No colour, size, radius, alpha or duration is written here as a literal, and
+   nothing here may be newer than Safari 15.0's WebKit (macOS 12, the oldest the app
+   supports): test/css.test.ts checks both. build.mjs copies this file to dist/app.css. */
+
+/* ---------------------------------------------------------------------------- the page */
+
+* {
+  box-sizing: border-box;
+  /* What a focused control adds to its box-shadow; nothing unless it has the focus. */
+  --ring: 0 0 0 0 transparent;
+}
+
+:root {
+  color-scheme: var(--color-scheme);
+  /* Signal's focus ring: a light ring outside an ink gap, drawn as a box-shadow so it
+     follows the corners in every web view. */
+  --focus-ring:
+    0 0 0 var(--size-focus-gap) var(--color-focus-gap),
+    0 0 0 calc(var(--size-focus-gap) + var(--size-focus)) var(--color-focus);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  /* The toolbar on top, the timeline below it: nothing covers the ruler (#187). */
+  display: flex;
+  flex-direction: column;
+  color: var(--color-text);
+  font: var(--weight-regular) var(--text-md) / var(--leading-body) var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+#surface {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+}
+
+.sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.icon {
+  display: block;
+  flex: none;
+  width: var(--size-icon);
+  height: var(--size-icon);
+}
+
+.icon--sm {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+/* Focus: the ring shows for the keyboard. WebKit before Safari 15.4 has no :focus-visible
+   and would drop a whole rule that names it, so it gets the ring on :focus instead. The
+   transparent outline is for Windows' high contrast mode, which draws it. */
+:focus {
+  outline: var(--size-focus) solid transparent;
+  outline-offset: var(--size-focus-gap);
+  --ring: var(--focus-ring);
+}
+
+@supports selector(:focus-visible) {
+  :focus {
+    outline: none;
+    --ring: 0 0 0 0 transparent;
+  }
+
+  :focus-visible {
+    outline: var(--size-focus) solid transparent;
+    outline-offset: var(--size-focus-gap);
+    --ring: var(--focus-ring);
+  }
+}
+
+/* ---------------------------------------------------------------------------- buttons */
+
+.btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--size-control);
+  margin: 0;
+  padding: 0 var(--space-3);
+  font: var(--weight-medium) var(--text-sm) / 1 var(--font-ui);
+  color: var(--color-text);
+  background: var(--color-surface-3);
+  border: var(--size-line) solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--ring);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    transform var(--motion-instant) var(--ease-out);
+}
+
+.btn:hover {
+  background: var(--color-surface-4);
+}
+
+.btn:active {
+  transform: translateY(var(--size-line));
+  background: var(--color-surface-1);
+}
+
+/* Primary: Enter's button in a question. Its hover is a shape change, an inset ink ring. */
+.btn--primary {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  font-weight: var(--weight-bold);
+}
+
+.btn--primary:hover {
+  background: var(--color-accent);
+  box-shadow:
+    inset 0 0 0 var(--size-line) var(--color-accent),
+    inset 0 0 0 var(--size-ring) var(--color-on-accent),
+    var(--ring);
+}
+
+.btn--primary:active {
+  background: var(--color-accent-pressed);
+  border-color: var(--color-accent-pressed);
+}
+
+.btn--ghost,
+.btn--icon {
+  color: var(--color-text-2);
+  background: transparent;
+  border-color: transparent;
+}
+
+.btn--ghost:hover,
+.btn--icon:hover {
+  color: var(--color-text);
+  background: var(--color-surface-3);
+}
+
+.btn--ghost:active,
+.btn--icon:active {
+  color: var(--color-text);
+  background: var(--color-surface-4);
+}
+
+.btn--icon,
+.btn--toggle {
+  width: var(--size-control);
+  padding: 0;
+}
+
+.btn--toggle {
+  color: var(--color-text-2);
+  background: transparent;
+}
+
+/* A toggle with a word beside its icon, such as Snap. */
+.btn--toggle.btn--labelled {
+  width: auto;
+  padding: 0 var(--space-3) 0 var(--space-2);
+}
+
+/* Pressed: a fill step, a light icon and a bar along the bottom edge. Three cues, none of them hue. */
+.btn--toggle[aria-pressed='true'] {
+  color: var(--color-text);
+  background: var(--color-toggle-on);
+  border-color: var(--color-line-strong);
+  box-shadow:
+    inset 0 calc(-1 * var(--size-toggle-bar)) 0 var(--color-toggle-bar),
+    var(--ring);
+}
+
+.btn--toggle[aria-pressed='true']:hover {
+  background: var(--color-surface-3);
+}
+
+/* Play and stop, one toggle: an outline ring at rest; playing, a fill step and a ring in the
+   playhead's colour, and the stop glyph. */
+.btn--play {
+  width: var(--size-play);
+  height: var(--size-play);
+  padding: 0;
+  color: var(--color-text);
+  background: transparent;
+  border: var(--size-line-bold) solid var(--color-line-strong);
+  border-radius: var(--radius-pill);
+}
+
+.btn--play[aria-pressed='true'] {
+  background: var(--color-toggle-on);
+  border: var(--size-toggle-bar) solid var(--color-playhead);
+}
+
+.btn--play[aria-pressed='true']:hover {
+  background: var(--color-surface-3);
+}
+
+.btn--play .i-stop,
+.btn--play[aria-pressed='true'] .i-play {
+  display: none;
+}
+
+.btn--play[aria-pressed='true'] .i-stop {
+  display: block;
+}
+
+.btn--danger {
+  color: var(--color-danger);
+}
+
+/* Danger hover keeps the surface, which its text needs for 4.5:1, and turns the edge red. */
+.btn--danger:hover {
+  background: var(--color-surface-3);
+  border-color: var(--color-danger);
+}
+
+.btn--danger:active {
+  background: var(--color-surface-2);
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  transform: none;
+  color: var(--color-text-disabled);
+  background: transparent;
+  border: var(--size-line) dashed var(--color-line);
+  box-shadow: var(--ring);
+}
+
+.btn--icon:disabled {
+  border-color: transparent;
+}
+
+/* ---------------------------------------------------------------------------- the transport bar */
+
+#top {
+  position: relative;
+  flex: none;
+  z-index: 2;
+}
+
+.transport {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--size-transport);
+  padding: 0 var(--space-3) 0 var(--space-4);
+  background: var(--color-surface-2);
+  border-bottom: var(--size-line) solid var(--color-line);
+}
+
+.tp-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.tp-project {
+  flex: 0 1 auto;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.tp-transport,
+.tp-fields,
+.tp-actions {
+  gap: var(--space-2);
+}
+
+.tp-sep {
+  flex: none;
+  width: var(--size-line);
+  height: var(--size-control-sm);
+  background: var(--color-line);
+}
+
+.tp-grow {
+  flex: 1 1 0;
+}
+
+.logo {
+  flex: none;
+  width: var(--size-logo);
+  height: var(--size-logo);
+  color: var(--color-text);
+}
+
+/* The project's name, which opens the project menu. */
+.project {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.project-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--size-control);
+  margin: 0 0 0 calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  font: var(--weight-bold) var(--text-md) / 1 var(--font-ui);
+  color: var(--color-text);
+  background: transparent;
+  border: var(--size-line) solid transparent;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--ring);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-out);
+}
+
+.project-button:hover,
+.project-button[aria-expanded='true'] {
+  background: var(--color-surface-3);
+}
+
+.project-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.unsaved {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-3);
+}
+
+.unsaved::before {
+  content: '';
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-pill);
+  background: var(--color-text);
+}
+
+.project-button .chevron {
+  color: var(--color-text-2);
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+
+.project-button[aria-expanded='true'] .chevron {
+  transform: rotate(180deg);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: calc(-1 * var(--space-2));
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-width: calc(var(--size-header) + var(--space-7));
+  padding: var(--space-1);
+  background: var(--color-surface-2);
+  border: var(--size-line) solid var(--color-line-strong);
+  border-radius: var(--radius-md);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  height: var(--size-control);
+  margin: 0;
+  padding: 0 var(--space-3);
+  font: var(--weight-medium) var(--text-sm) / 1 var(--font-ui);
+  color: var(--color-text);
+  text-align: left;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--ring);
+  cursor: pointer;
+}
+
+.menu-item:hover {
+  background: var(--color-surface-3);
+}
+
+.menu-item:active {
+  background: var(--color-surface-4);
+}
+
+.menu-item .keys {
+  margin-left: auto;
+  font: var(--weight-medium) var(--text-2xs) / 1 var(--font-mono);
+  color: var(--color-text-3);
+}
+
+/* Where the playhead is: bar, beat and sixteenth, then minutes and seconds. */
+.readout {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: var(--space-3);
+  height: var(--size-readout);
+  padding: 0 var(--space-4);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(var(--size-readout) - 2 * var(--size-line));
+  white-space: nowrap;
+  background: var(--color-surface-0);
+  border: var(--size-line) solid var(--color-line);
+  border-radius: var(--radius-md);
+}
+
+/* min-widths in ch: the readout fits its digits in tabular mono, whatever the font size.
+   Signal's 8.5ch fits its bar.beat.ticks (7.2.240); ours is bar.beat.sixteenth, 999.4.4 at most. */
+.readout .bbt {
+  min-width: 7ch;
+  font-size: var(--text-readout);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-readout);
+  color: var(--color-text);
+}
+
+.readout .bbt i {
+  font-style: normal;
+  color: var(--color-text-3);
+}
+
+.readout .clock {
+  min-width: 8ch;
+  font-size: var(--text-sm);
+  color: var(--color-text-2);
+}
+
+.readout .waiting {
+  font: var(--weight-medium) var(--text-2xs) / 1 var(--font-ui);
+  color: var(--color-text-3);
+}
+
+/* Hollow while stopped, filled while playing. */
+.readout .live {
+  flex: none;
+  align-self: center;
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border: var(--size-line) solid var(--color-line-strong);
+  border-radius: var(--radius-pill);
+}
+
+.transport[data-state='playing'] .readout .live {
+  background: var(--color-playhead);
+  border-color: var(--color-playhead);
+}
+
+.transport[data-state='stopped'] .readout .bbt {
+  color: var(--color-text-2);
+}
+
+/* Tempo and time signature: native number fields and a native list, so Space still plays
+   and stops in them and the keys of the timeline leave them alone. */
+.field {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  font: var(--weight-medium) var(--text-sm) / 1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+  background: var(--color-surface-0);
+  border: var(--size-line) solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--ring);
+}
+
+.field:focus-within {
+  --ring: var(--focus-ring);
+}
+
+.field:hover {
+  border-color: var(--color-text-3);
+}
+
+.field input,
+.field select {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: right;
+  background: transparent;
+  border: 0;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.field input::-webkit-inner-spin-button,
+.field input::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+#tempo {
+  width: 6ch;
+}
+
+#numerator {
+  width: 2ch;
+}
+
+/* Dragged up or down to change them (src/fieldDrag.ts); a click types in them. */
+#tempo,
+#numerator {
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+#tempo:focus,
+#numerator:focus {
+  cursor: text;
+}
+
+#denominator {
+  width: 2ch;
+  text-align: left;
+  cursor: pointer;
+}
+
+.field .unit {
+  font: var(--weight-bold) var(--text-2xs) / 1 var(--font-ui);
+  letter-spacing: var(--tracking-caps);
+  color: var(--color-text-3);
+}
+
+.field .slash {
+  color: var(--color-text-3);
+}
+
+/* The time signature reads as one value, 4/4. */
+.field--signature {
+  gap: 0;
+}
+
+/* Narrow windows. The page fits the bar on resize (src/toolbar.ts): the labels give way to
+   their icons first, and the clock goes; the tempo keeps its unit, so it still reads as a tempo. Then the bar wraps onto
+   more lines, so it never covers the ruler. While it measures, the project's name keeps up
+   to a track header's width. */
+.transport[data-measuring] .tp-project {
+  flex: none;
+  max-width: var(--size-header);
+}
+
+.transport[data-fit='compact'] .label,
+.transport[data-fit='wrap'] .label,
+.transport[data-fit='compact'] .clock {
+  display: none;
+}
+
+.transport[data-fit='compact'] .btn--labelled,
+.transport[data-fit='wrap'] .btn--labelled {
+  width: var(--size-control);
+  padding: 0;
+}
+
+.transport[data-fit='wrap'] {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+}
+
+.transport[data-fit='wrap'] .tp-grow {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------------- the audio settings */
+
+#audio {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: var(--space-3);
+  z-index: 3;
+  width: var(--size-dialog);
+  max-width: calc(100vw - 2 * var(--space-3));
+  padding: var(--space-5) var(--space-5) var(--space-4);
+  color: var(--color-text);
+  background: var(--color-surface-2);
+  border: var(--size-line) solid var(--color-line-strong);
+  border-radius: var(--radius-lg);
+}
+
+#audio h2 {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-heavy);
+  letter-spacing: var(--tracking-tight);
+}
+
+#audio label {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-2);
+}
+
+/* The lists are native, so they keep the web view's own keyboard use; the chevron is drawn here. */
+#audio select {
+  min-width: 0;
+  height: var(--size-control);
+  margin: 0;
+  padding: 0 calc(var(--space-3) + var(--space-4)) 0 var(--space-3);
+  font: var(--weight-medium) var(--text-sm) / 1 var(--font-ui);
+  color: var(--color-text);
+  text-overflow: ellipsis;
+  background: var(--color-surface-0);
+  border: var(--size-line) solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--ring);
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+#audio select:hover {
+  border-color: var(--color-text-3);
+}
+
+#audio select:disabled {
+  cursor: not-allowed;
+  color: var(--color-text-disabled);
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--color-line);
+}
+
+#audio label::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: var(--space-4);
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-top: calc(-1 * var(--space-1));
+  border-right: var(--size-line-bold) solid var(--color-text-2);
+  border-bottom: var(--size-line-bold) solid var(--color-text-2);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+#audio p {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+}
+
+#audio .state {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-2);
+}
+
+#audio .state.none {
+  color: var(--color-danger);
+}
+
+/* What the app says about the output, such as a device that was unplugged. */
+#audio .message {
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  color: var(--color-text);
+  background: var(--color-surface-3);
+  border-radius: var(--radius-sm);
+  box-shadow: inset var(--size-track-bar) 0 0 var(--color-danger);
+}
+
+#audio .hint {
+  font-size: var(--text-xs);
+  color: var(--color-text-3);
+}
+
+/* ---------------------------------------------------------------------------- questions */
+
+/* The project's questions (#161). Styled whole here, without the web view's own dialog
+   styles: WebKit before Safari 15.4 has no <dialog>, and shows it only by its open attribute.
+   The dialog covers the window; its scrim and its box are inside it. */
+#prompt {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 10;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--space-5);
+  color: var(--color-text);
+  background: transparent;
+  border: 0;
+}
+
+#prompt[open] {
+  display: flex;
+}
+
+#prompt::backdrop {
+  background: transparent;
+}
+
+#prompt::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--color-shade);
+  opacity: var(--alpha-scrim);
+}
+
+#prompt .box {
+  position: relative;
+  width: var(--size-dialog);
+  max-width: 100%;
+  padding: var(--space-5) var(--space-5) var(--space-4);
+  background: var(--color-surface-2);
+  border: var(--size-line) solid var(--color-line-strong);
+  border-radius: var(--radius-lg);
+}
+
+#prompt h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-heavy);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-tight);
+}
+
+#prompt p {
+  margin: 0 0 var(--space-5);
+  font-size: var(--text-md);
+  color: var(--color-text-2);
+  white-space: pre-line;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#prompt .buttons {
+  display: flex;
+  gap: var(--space-2);
+}
+
+#prompt .buttons .grow {
+  flex: 1;
+}
+
+/* ---------------------------------------------------------------------------- the notice */
+
+/* What an edit could not do (#32), for a few seconds: Signal's toast, at the bottom. */
+#notice {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-6);
+  z-index: 5;
+  width: max-content;
+  max-width: min(var(--size-dialog), calc(100% - 2 * var(--space-5)));
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow: hidden;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  background: var(--color-surface-3);
+  border: var(--size-line) solid var(--color-line);
+  border-radius: var(--radius-md);
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: notice-in var(--motion-base) var(--ease-out);
+}
+
+#notice::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--size-track-bar);
+  background: var(--color-text-3);
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, var(--space-3));
+  }
+
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* ---------------------------------------------------------------------------- diagnostics */
+
+#diagnostics {
+  position: fixed;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  z-index: 4;
+  max-width: calc(100% - 2 * var(--space-6));
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  font: var(--weight-regular) var(--text-sm) / var(--leading-body) var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-2);
+  white-space: pre-wrap;
+  background: var(--color-surface-1);
+  border: var(--size-line) solid var(--color-line);
+  border-radius: var(--radius-md);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* ---------------------------------------------------------------------------- no WebGL2 */
+
+/* There is no other way to draw the timeline: this is all a person sees. */
+#no-webgl {
+  position: fixed;
+  top: 40%;
+  left: 50%;
+  width: var(--size-dialog);
+  max-width: calc(100% - 2 * var(--space-5));
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--text-md);
+  color: var(--color-text);
+  background: var(--color-surface-2);
+  border: var(--size-line) solid var(--color-line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: inset var(--size-track-bar) 0 0 var(--color-danger);
+  transform: translateX(-50%);
+}

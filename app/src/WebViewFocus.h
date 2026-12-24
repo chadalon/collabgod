@@ -23,4 +23,11 @@ namespace collabgod
         macOS: makes the WKWebView its window's first responder.
         Linux: nothing. */
     void focusWebView (juce::WebBrowserComponent&);
+
+    /** Lets Tab reach every control in the page, buttons included, as it does on Windows.
+        Call once the web view exists.
+
+        macOS: sets the WKWebView's tabFocusesLinks preference.
+        Windows and Linux: nothing; their web views already do. */
+    void letTabReachEveryControl (juce::WebBrowserComponent&);
 }

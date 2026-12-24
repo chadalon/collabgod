@@ -24,9 +24,10 @@ export const contractVersion = 6;
 /**
  * Behind the page, in the web view and the window, so nothing flashes white before the
  * page draws or while the window resizes (webview-ui finding 11). The design system
- * (#33) owns the palette; this is the one colour the app needs before the page runs.
+ * (@collabgod/design, #33) owns the palette; this is the one colour the app needs before
+ * the page runs: Signal Ink's `--color-bg`, which the interface's tests hold it to.
  */
-export const backgroundColour = '#0b0d12';
+export const backgroundColour = '#07080b';
 
 // ---------------------------------------------------------------------------- types
 

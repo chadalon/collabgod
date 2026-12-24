@@ -7,8 +7,11 @@
     <link rel="icon" href="data:," />
     <!--
       The background is the contract's backgroundColour (packages/bridge/src/contract.ts),
-      which the web view and the window use too; test/page.test.ts checks they match.
-      It is inline so it applies before anything else loads.
+      which the web view and the window use too, and Signal Ink's --color-bg;
+      test/page.test.ts and test/theme.test.ts check they match. It is inline so it applies
+      before anything else loads. Everything else is in theme.css (the design system's
+      tokens and the bundled fonts, written by build.mjs from @collabgod/design) and app.css
+      (the components, src/app.css), which read only tokens (ADR-0028).
     -->
     <style>
       html,
@@ -16,286 +19,314 @@
         margin: 0;
         height: 100%;
         overflow: hidden;
-        background: #0b0d12;
-        color: #d8dde8;
-        font:
-          13px system-ui,
-          -apple-system,
-          'Segoe UI',
-          sans-serif;
-      }
-      /* The toolbar on top, the timeline below it: nothing covers the ruler (#187). */
-      body {
-        display: flex;
-        flex-direction: column;
-      }
-      #surface {
-        display: block;
-        flex: 1 1 auto;
-        width: 100%;
-        min-height: 0;
-      }
-      #diagnostics {
-        position: fixed;
-        right: 12px;
-        bottom: 12px;
-        margin: 0;
-        padding: 10px 12px;
-        max-width: calc(100% - 48px);
-        background: rgb(20 23 31 / 92%);
-        border: 1px solid #262b38;
-        border-radius: 6px;
-        font:
-          12px/1.5 ui-monospace,
-          Menlo,
-          Consolas,
-          monospace;
-        white-space: pre-wrap;
-        user-select: text;
-      }
-      /* The toolbar, in a strip of its own above the timeline, until the design system (#33)
-         restyles it. A narrow window wraps it onto more lines rather than cover the ruler. */
-      #top {
-        position: relative;
-        flex: none;
-      }
-      #toolbar {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 4px 6px;
-        padding: 4px 8px;
-        border-bottom: 1px solid rgb(38 43 56);
-      }
-      #toolbar button {
-        font: inherit;
-        font-size: 12px;
-        padding: 1px 8px;
-        color: rgb(216 221 232);
-        background: rgb(30 35 46);
-        border: 1px solid rgb(48 55 70);
-        border-radius: 4px;
-      }
-      #toolbar button[aria-pressed='true'] {
-        background: rgb(42 66 112);
-        border-color: rgb(79 140 255);
-      }
-      #toolbar input,
-      #toolbar select {
-        font: inherit;
-        font-size: 12px;
-        color: rgb(216 221 232);
-        background: rgb(30 35 46);
-        border: 1px solid rgb(48 55 70);
-        border-radius: 4px;
-      }
-      #toolbar #tempo {
-        width: 64px;
-      }
-      #toolbar #numerator {
-        width: 40px;
-      }
-      #toolbar .readout {
-        align-self: center;
-        font-size: 12px;
-        font-variant-numeric: tabular-nums;
-        color: rgb(163 171 189);
-      }
-      #toolbar #position {
-        min-width: 140px;
-      }
-      #toolbar .group {
-        display: flex;
-        gap: 4px;
-        margin-right: 8px;
-      }
-      /* What an edit could not do (#32), for a few seconds, until the design system (#33) restyles it. */
-      #notice {
-        position: fixed;
-        left: 50%;
-        bottom: 24px;
-        transform: translateX(-50%);
-        max-width: min(560px, calc(100% - 48px));
-        margin: 0;
-        padding: 8px 14px;
-        background: rgb(46 38 20 / 95%);
-        border: 1px solid rgb(120 96 40);
-        border-radius: 6px;
-        color: rgb(250 226 170);
-        pointer-events: none;
-      }
-      /* The project's questions (#161), until the design system (#33) restyles them. */
-      #prompt {
-        max-width: 420px;
-        padding: 16px 18px;
-        color: #d8dde8;
-        background: rgb(20 23 31);
-        border: 1px solid rgb(48 55 70);
-        border-radius: 6px;
-      }
-      #prompt::backdrop {
-        background: rgb(0 0 0 / 45%);
-      }
-      #prompt h2 {
-        margin: 0 0 8px;
-        font-size: 14px;
-      }
-      #prompt p {
-        margin: 0 0 14px;
-        line-height: 1.45;
-        user-select: text;
-      }
-      #prompt .buttons {
-        display: flex;
-        justify-content: flex-end;
-        gap: 8px;
-      }
-      #prompt button {
-        font: inherit;
-        padding: 3px 12px;
-        color: rgb(216 221 232);
-        background: rgb(30 35 46);
-        border: 1px solid rgb(48 55 70);
-        border-radius: 4px;
-      }
-      #prompt button.primary {
-        background: rgb(42 66 112);
-        border-color: rgb(79 140 255);
-      }
-      #no-webgl {
-        position: fixed;
-        top: 40%;
-        width: 100%;
-        margin: 0;
-        text-align: center;
-        color: rgb(240 120 110);
-      }
-      /* The audio settings (#27), below the toolbar, until the design system (#33) restyles them. */
-      #audio {
-        position: absolute;
-        top: calc(100% + 4px);
-        right: 12px;
-        z-index: 1;
-        width: 340px;
-        padding: 12px 14px;
-        background: rgb(20 23 31 / 96%);
-        border: 1px solid rgb(38 43 56);
-        border-radius: 6px;
-      }
-      #audio h2 {
-        margin: 0 0 10px;
-        font-size: 14px;
-      }
-      #audio label {
-        display: grid;
-        grid-template-columns: 110px 1fr;
-        align-items: center;
-        margin: 6px 0;
-      }
-      #audio select {
-        min-width: 0;
-        font: inherit;
-      }
-      #audio .message {
-        color: rgb(240 190 90);
-      }
-      #audio .state.none {
-        color: rgb(240 120 110);
-      }
-      #audio .hint {
-        color: rgb(140 148 165);
-        font-size: 12px;
+        background: #07080b;
+        color-scheme: dark;
       }
     </style>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="app.css" />
   </head>
   <body>
+    <!-- Icons: Signal's, on a 16 px grid with 1.5 px round strokes; solid shapes for the transport verbs. -->
+    <svg class="sprite" aria-hidden="true">
+      <defs>
+        <symbol id="i-logo" viewBox="0 0 20 20">
+          <circle cx="10" cy="10" r="2.4" fill="currentColor" />
+          <path
+            d="M6.2 13.8a5.4 5.4 0 0 1 0-7.6M13.8 6.2a5.4 5.4 0 0 1 0 7.6M3.6 16.4a9 9 0 0 1 0-12.8M16.4 3.6a9 9 0 0 1 0 12.8"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-play" viewBox="0 0 16 16">
+          <path d="M5 3.2c0-.6.7-1 1.2-.7l6.4 4.3c.5.3.5 1.1 0 1.4L6.2 12.5c-.5.3-1.2 0-1.2-.7z" fill="currentColor" />
+        </symbol>
+        <symbol id="i-stop" viewBox="0 0 16 16">
+          <rect x="3.75" y="3.75" width="8.5" height="8.5" rx="1.6" fill="currentColor" />
+        </symbol>
+        <symbol id="i-loop" viewBox="0 0 16 16">
+          <path
+            d="M2.75 9V7.5A3 3 0 0 1 5.75 4.5h6.5M10.5 2.5l2 2-2 2M13.25 7v1.5a3 3 0 0 1-3 3h-6.5M5.5 13.5l-2-2 2-2"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-metro" viewBox="0 0 16 16">
+          <path
+            d="M6.6 2.75h2.8l2.6 10.5H4z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linejoin="round"
+          />
+          <path d="M8 10.25 11.75 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          <circle cx="8" cy="10.25" r="1.1" fill="currentColor" />
+        </symbol>
+        <symbol id="i-undo" viewBox="0 0 16 16">
+          <path
+            d="M5.5 3.5 2.75 6.25 5.5 9M3 6.25h6.25a3.5 3.5 0 0 1 0 7H7"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-redo" viewBox="0 0 16 16">
+          <path
+            d="M10.5 3.5l2.75 2.75L10.5 9M13 6.25H6.75a3.5 3.5 0 0 0 0 7H9"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-import" viewBox="0 0 16 16">
+          <path
+            d="M8 2.5v7.25M5 7l3 3 3-3M2.75 10.5v1.75c0 .7.55 1.25 1.25 1.25h8c.7 0 1.25-.55 1.25-1.25V10.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-plus" viewBox="0 0 16 16">
+          <path
+            d="M8 3.25v9.5M3.25 8h9.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-settings" viewBox="0 0 16 16">
+          <path
+            d="M2.75 4.5h10.5M2.75 8h10.5M2.75 11.5h10.5"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+          <circle cx="5.5" cy="4.5" r="2" fill="currentColor" />
+          <circle cx="10.5" cy="8" r="2" fill="currentColor" />
+          <circle cx="7" cy="11.5" r="2" fill="currentColor" />
+        </symbol>
+        <symbol id="i-snap" viewBox="0 0 16 16">
+          <path d="M3 2.75v10.5M13 2.75v10.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          <rect x="3" y="5.75" width="6.5" height="4.5" rx="1.2" fill="currentColor" />
+        </symbol>
+        <symbol id="i-chevron" viewBox="0 0 16 16">
+          <path
+            d="M4 6.5 8 10.5l4-4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+      </defs>
+    </svg>
+    <!-- The transport bar, in a strip of its own above the timeline, so nothing covers the ruler (#187). -->
     <header id="top">
-      <div id="toolbar">
-        <div class="group" role="group" aria-label="Transport">
-          <button id="play-button" type="button" aria-pressed="false" title="Play or stop (Space)">Play</button>
+      <div id="toolbar" class="transport" data-state="stopped" data-loop="off">
+        <div class="tp-group tp-project">
+          <svg class="logo" aria-hidden="true"><use href="#i-logo" /></svg>
+          <div class="project">
+            <button
+              id="project-button"
+              class="project-button"
+              type="button"
+              aria-expanded="false"
+              aria-controls="project-menu"
+              title="The project: new, open and save"
+            >
+              <span id="project-name" class="project-name">Untitled</span>
+              <span id="project-unsaved" class="unsaved" title="Edited since the last save" hidden>edited</span>
+              <svg class="icon icon--sm chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </button>
+            <div id="project-menu" class="menu" role="group" aria-label="Project" hidden>
+              <button type="button" class="menu-item" data-project="new" title="A new, empty project">
+                New<span class="keys" data-keys="N"></span>
+              </button>
+              <button type="button" class="menu-item" data-project="open" title="Open a project file">
+                Open&hellip;<span class="keys" data-keys="O"></span>
+              </button>
+              <button type="button" class="menu-item" data-project="save" title="Save this project">
+                Save<span class="keys" data-keys="S"></span>
+              </button>
+              <button
+                type="button"
+                class="menu-item"
+                data-project="saveAs"
+                title="Save another copy of this same project somewhere else"
+              >
+                Save As&hellip;<span class="keys" data-keys="Shift+S"></span>
+              </button>
+              <button
+                type="button"
+                class="menu-item"
+                data-project="saveAsNew"
+                title="Save a copy that becomes a different project, to start another song or use as a template"
+              >
+                Save as New Project&hellip;<span class="keys"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <span class="tp-sep" aria-hidden="true"></span>
+        <div class="tp-group" role="group" aria-label="History">
           <button
-            id="loop-button"
+            id="undo-button"
+            class="btn btn--icon"
+            type="button"
+            data-project="undo"
+            aria-label="Undo"
+            title="Undo (Ctrl+Z or Cmd+Z)"
+            disabled
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-undo" /></svg>
+          </button>
+          <button
+            id="redo-button"
+            class="btn btn--icon"
+            type="button"
+            data-project="redo"
+            aria-label="Redo"
+            title="Redo (Ctrl+Shift+Z or Cmd+Shift+Z)"
+            disabled
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-redo" /></svg>
+          </button>
+        </div>
+        <span class="tp-grow"></span>
+        <div class="tp-group tp-transport" role="group" aria-label="Transport">
+          <button
+            id="play-button"
+            class="btn btn--play"
             type="button"
             aria-pressed="false"
+            aria-label="Play"
+            title="Play or stop (Space)"
+          >
+            <svg class="icon i-play" aria-hidden="true"><use href="#i-play" /></svg>
+            <svg class="icon i-stop" aria-hidden="true"><use href="#i-stop" /></svg>
+          </button>
+          <button
+            id="loop-button"
+            class="btn btn--toggle"
+            type="button"
+            aria-pressed="false"
+            aria-label="Loop"
             title="Loop (L). Drag in the strip along the bottom of the ruler to draw the range, or click the loop there"
           >
-            Loop
-          </button>
-          <button id="metronome-button" type="button" aria-pressed="false" title="Metronome">Click</button>
-          <span id="position" class="readout" title="Bar, beat and sixteenth · minutes and seconds"
-            >1.1.1 · 0:00.000</span
-          >
-          <input
-            id="tempo"
-            type="number"
-            min="20"
-            max="999"
-            step="0.01"
-            value="120"
-            title="Tempo in quarter notes a minute: the whole project's, shared with everyone in it"
-            aria-label="Tempo"
-          />
-          <input
-            id="numerator"
-            type="number"
-            min="1"
-            max="32"
-            step="1"
-            value="4"
-            title="Beats in a bar: the whole project's, shared with everyone in it"
-            aria-label="Beats in a bar"
-          />
-          <span class="readout">/</span>
-          <select id="denominator" title="The note value of a beat" aria-label="Beat note value">
-            <option>1</option>
-            <option>2</option>
-            <option selected>4</option>
-            <option>8</option>
-            <option>16</option>
-            <option>32</option>
-          </select>
-        </div>
-        <div class="group" role="group" aria-label="Project">
-          <button type="button" data-project="new" title="A new, empty project (Ctrl+N or Cmd+N)">New</button>
-          <button type="button" data-project="open" title="Open a project file (Ctrl+O or Cmd+O)">Open…</button>
-          <button type="button" data-project="save" title="Save this project (Ctrl+S or Cmd+S)">Save</button>
-          <button
-            type="button"
-            data-project="saveAs"
-            title="Save another copy of this same project somewhere else (Ctrl+Shift+S or Cmd+Shift+S)"
-          >
-            Save As…
+            <svg class="icon" aria-hidden="true"><use href="#i-loop" /></svg>
           </button>
           <button
+            id="metronome-button"
+            class="btn btn--toggle"
             type="button"
-            data-project="saveAsNew"
-            title="Save a copy that becomes a different project, to start another song or use as a template"
+            aria-pressed="false"
+            aria-label="Metronome"
+            title="Metronome"
           >
-            Save as New Project…
+            <svg class="icon" aria-hidden="true"><use href="#i-metro" /></svg>
           </button>
         </div>
-        <div class="group" role="group" aria-label="Edit">
-          <button type="button" data-project="addTrack" title="A new track at the end (Ctrl+T or Cmd+T)">
-            Add track
-          </button>
+        <div id="position" class="readout" title="Bar, beat and sixteenth &middot; minutes and seconds">
+          <span class="live" aria-hidden="true"></span>
+          <span class="bbt"
+            ><span data-part="bar">1</span><i>.</i><span data-part="beat">1</span><i>.</i
+            ><span data-part="sixteenth">1</span></span
+          >
+          <span class="clock" data-part="clock">0:00.000</span>
+          <span class="waiting" data-part="waiting" hidden>waiting for the audio output</span>
+        </div>
+        <div class="tp-group tp-fields">
+          <label class="field" title="Tempo in quarter notes a minute: the whole project's, shared with everyone in it">
+            <input id="tempo" type="number" min="20" max="999" step="0.01" value="120" aria-label="Tempo" />
+            <span class="unit" aria-hidden="true">BPM</span>
+          </label>
+          <span class="field field--signature" title="Time signature: the whole project's, shared with everyone in it">
+            <input
+              id="numerator"
+              type="number"
+              min="1"
+              max="32"
+              step="1"
+              value="4"
+              title="Beats in a bar"
+              aria-label="Beats in a bar"
+            />
+            <span class="slash" aria-hidden="true">/</span>
+            <select id="denominator" title="The note value of a beat" aria-label="Beat note value">
+              <option>1</option>
+              <option>2</option>
+              <option selected>4</option>
+              <option>8</option>
+              <option>16</option>
+              <option>32</option>
+            </select>
+          </span>
+        </div>
+        <span class="tp-grow"></span>
+        <button
+          id="snap-button"
+          class="btn btn--toggle btn--labelled"
+          type="button"
+          aria-pressed="true"
+          aria-label="Snap"
+          title="Snap to the grid on screen"
+        >
+          <svg class="icon" aria-hidden="true"><use href="#i-snap" /></svg><span class="label">Snap</span>
+        </button>
+        <span class="tp-sep" aria-hidden="true"></span>
+        <div class="tp-group tp-actions" role="group" aria-label="Edit">
           <button
+            class="btn btn--labelled"
             type="button"
             data-project="importAudio"
+            aria-label="Import audio&hellip;"
             title="Add audio files to the selected track, or the first, at the playhead (Ctrl+I or Cmd+I). Files can be dropped on a track too"
           >
-            Import audio…
+            <svg class="icon" aria-hidden="true"><use href="#i-import" /></svg
+            ><span class="label">Import audio&hellip;</span>
+          </button>
+          <button
+            class="btn btn--labelled"
+            type="button"
+            data-project="addTrack"
+            aria-label="Add track"
+            title="A new track at the end (Ctrl+T or Cmd+T)"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg><span class="label">Add track</span>
+          </button>
+          <button
+            id="audio-button"
+            class="btn btn--icon"
+            type="button"
+            aria-label="Audio settings"
+            aria-expanded="false"
+            aria-controls="audio"
+            title="Audio settings (Ctrl+, or Cmd+,)"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>
           </button>
         </div>
-        <button id="snap-button" type="button" aria-pressed="true" title="Snap to the grid on screen">Snap</button>
-        <button id="audio-button" type="button" title="Audio settings (Ctrl+, or Cmd+,)">Audio</button>
       </div>
-      <section id="audio" hidden></section>
+      <section id="audio" aria-label="Audio settings" hidden></section>
     </header>
     <canvas id="surface"></canvas>
     <pre id="diagnostics" hidden></pre>
     <p id="no-webgl" hidden>This web view has no WebGL2, so the timeline cannot be drawn.</p>
     <p id="notice" role="status" hidden></p>
-    <dialog id="prompt"></dialog>
+    <dialog id="prompt" aria-labelledby="prompt-title" aria-describedby="prompt-text"></dialog>
     <script type="module" src="app.js"></script>
   </body>
 </html>

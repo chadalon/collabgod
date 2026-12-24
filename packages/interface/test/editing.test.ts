@@ -87,8 +87,11 @@ describe('what is under the pointer', () => {
   it('finds handles at the top of the selected clip, edges at the sides, and the body between', () => {
     const s = session();
     const box = clipBox(clipA(s), 0, camera);
-    expect(box).toMatchObject({ x: 960, width: 960, y: 1, height: 70 });
+    // Signal's clip: 3 px in from the lane's top, 65 px tall above a 3 px inset and the seam.
+    expect(box).toMatchObject({ x: 960, width: 960, y: 3, height: 65 });
     expect(partAt(box, 1440, 40, true)).toBe('body');
+    expect(partAt(box, 1440, 2, true)).toBeUndefined();
+    expect(partAt(box, 1440, 69, true)).toBeUndefined();
     expect(partAt(box, 962, 40, true)).toBe('left');
     expect(partAt(box, 1918, 40, true)).toBe('right');
     expect(partAt(box, 961, 4, true)).toBe('fadeIn');
@@ -114,6 +117,7 @@ describe('what is under the pointer', () => {
       fadeInX: 6,
       fadeOutX: 6,
       bodyTop: 14,
+      bodyBottom: 70,
       fadeInExponent: 1,
       fadeOutExponent: 1,
     };
@@ -139,9 +143,10 @@ describe('what is under the pointer', () => {
     const s = session();
     apply(s, { type: 'clip.fade', clipId: 'a', fadeIn: 1920, fadeOut: 960 });
     const box = clipBox(clipA(s), 0, camera);
-    // Under the clip's 14-pixel name strip, the body runs from y 15 to 71: a straight fade is
-    // halfway up it halfway through, at y 43.
-    expect(box.bodyTop).toBe(14);
+    // Under the clip's 16-pixel name strip and a 2-pixel gap, the waveform's area runs from
+    // y 21 to 65, 3 pixels above the clip's bottom: a straight fade is halfway up it halfway
+    // through, at y 43.
+    expect(box).toMatchObject({ bodyTop: 18, bodyBottom: 62 });
     expect(partAt(box, 960 + 96, 43, true)).toBe('fadeInCurve');
     expect(partAt(box, 960 + 96, 47, true)).toBe('fadeInCurve');
     expect(partAt(box, 960 + 96, 52, true)).toBe('body');
@@ -151,11 +156,11 @@ describe('what is under the pointer', () => {
     apply(s, { type: 'clip.fade', clipId: 'a', fadeInCurve: 1 });
     const bowed = clipBox(clipA(s), 0, camera);
     expect(partAt(bowed, 960 + 96, 43, true)).toBe('body');
-    // 0.5^(1/8) is 0.917 of the way up: y 15 + 56 × 0.083.
-    expect(partAt(bowed, 960 + 96, 20, true)).toBe('fadeInCurve');
+    // 0.5^(1/8) is 0.917 of the way up: y 21 + 44 × 0.083.
+    expect(partAt(bowed, 960 + 96, 25, true)).toBe('fadeInCurve');
     // The handles and the edges come first, and a fade too short to grab has no curve.
     expect(partAt(bowed, 960 + 192, 3, true)).toBe('fadeIn');
-    expect(partAt(bowed, 962, 70, true)).toBe('left');
+    expect(partAt(bowed, 962, 66, true)).toBe('left');
     apply(s, { type: 'clip.fade', clipId: 'a', fadeOut: 60 });
     expect(partAt(clipBox(clipA(s), 0, camera), 960 + 957, 40, true)).toBe('right');
     expect(partAt(clipBox(clipA(s), 0, camera), 960 + 950, 30, true)).toBe('body');
@@ -176,6 +181,7 @@ describe('what is under the pointer', () => {
         fadeInX: wide,
         fadeOutX: 10_000,
         bodyTop: top,
+        bodyBottom: top + height,
         fadeInExponent: exponent,
         fadeOutExponent: 1,
       };

@@ -4,11 +4,13 @@
 // coming (pushed or pulled), draws the timeline, and shows the diagnostics panel.
 
 import { BridgeClient, CommandBatchError, CommandQueue, type EventName, type JuceBackend } from '@collabgod/bridge';
+import { ink } from '@collabgod/design';
 import { AudioPanel, type AudioStatus } from './audio';
-import { isTempo, isTimeSignature } from '@collabgod/session';
+import { isTempo, isTimeSignature, type SessionView } from '@collabgod/session';
 import { ClipEditor } from './clipEditor';
 import { type Diagnostics, formatDiagnostics, type HostInfo, ProbeTracker } from './diagnostics';
 import { attachDrop, findWebView2, webView2Paths } from './drop';
+import { beatsDrag, FieldDrag, tempoDrag } from './fieldDrag';
 import { EngineProjector, holdsEngineCommands } from './engine/projector';
 import { type FrameDelivery, FrameFeed } from './feed';
 import type { ShaderGl } from './glsl';
@@ -17,6 +19,7 @@ import { runSelfCheck } from './selfcheck';
 import { RateMeter, RollingTimings } from './stats';
 import { Surface } from './surface';
 import {
+  AfterPageProbe,
   BenchmarkRun,
   type BenchmarkReport,
   benchmarkSession,
@@ -30,7 +33,7 @@ import { GeneratedSamples } from './timeline/generated';
 import { appSource, generatedSource } from './timeline/peakCache';
 import { type PeakComputer, startPeakComputer } from './timeline/peakWorker';
 import { Timeline } from './timeline/timeline';
-import { formatPosition, idleTransport, PlayheadClock, Transport } from './transport';
+import { idleTransport, PlayheadClock, positionParts, Transport } from './transport';
 
 export interface ShellOptions {
   /** The peak worker's bundled script; without it peaks are built on the main thread. */
@@ -43,9 +46,13 @@ export interface ShellOptions {
   readonly transportBar?: TransportBar;
   /** Where to show, for a few seconds, what an edit could not do (#32). */
   readonly notice?: HTMLElement | null;
+  /** The open project's name, its unsaved mark, and undo and redo, in the transport bar. */
+  readonly projectBar?: ProjectBar;
+  /** The button that shows the audio settings, which says whether they are shown. */
+  readonly audioButton?: HTMLElement | null;
 }
 
-/** The transport bar (#30): plain HTML until the design system (#33) restyles it. */
+/** The transport bar's transport controls (#30), in Signal (#33). */
 export interface TransportBar {
   readonly play: HTMLButtonElement;
   readonly loop: HTMLButtonElement;
@@ -53,14 +60,40 @@ export interface TransportBar {
   readonly tempo: HTMLInputElement;
   readonly numerator: HTMLInputElement;
   readonly denominator: HTMLSelectElement;
-  readonly position: HTMLElement;
+  readonly position: PositionReadout;
+  /** The bar itself, which says by `data-state` and `data-loop` whether it plays and loops. */
+  readonly root?: HTMLElement;
+  /** Called when the readout grew or shrank, so the bar can fit itself again. */
+  readonly changed?: () => void;
+}
+
+/** The position readout's parts, each written only when it changes. */
+export interface PositionReadout {
+  readonly bar: HTMLElement;
+  readonly beat: HTMLElement;
+  readonly sixteenth: HTMLElement;
+  readonly clock: HTMLElement;
+  /** Shown while play waits for the audio output to settle. */
+  readonly waiting: HTMLElement;
+}
+
+/** The open project in the transport bar. */
+export interface ProjectBar {
+  readonly name: HTMLElement;
+  /** Shown while the project has unsaved changes. */
+  readonly unsaved: HTMLElement;
+  /** Disabled while there is nothing to undo or redo. */
+  readonly undo: HTMLButtonElement;
+  readonly redo: HTMLButtonElement;
+  /** Called when what it shows changed, so the bar can fit itself again. */
+  readonly changed?: () => void;
 }
 
 /** The transport commands the bar and the keyboard give. */
 export type TransportCommand = 'play' | 'loop' | 'metronome';
 
-/** How long a notice stays on screen. */
-export const NOTICE_MS = 6000;
+/** How long a notice stays on screen: the shipped theme's toast (#33), as the gallery shows it. */
+export const NOTICE_MS = ink.motion.duration.toast;
 
 /** How often the engine is read back and checked against the session (engine-projection finding 2). */
 export const ENGINE_CHECK_MS = 5000;
@@ -85,7 +118,10 @@ export class Shell {
   readonly transport: Transport;
   private readonly clock = new PlayheadClock();
   private readonly bar: TransportBar | undefined;
-  private shownPosition = '';
+  /** The tempo and beats-in-a-bar fields' drags, so the bar leaves them alone while they move. */
+  private readonly fieldDrags: FieldDrag[] = [];
+  private readonly projectBar: ProjectBar | undefined;
+  private readonly audioButton: HTMLElement | undefined;
   private readonly feed: FrameFeed;
   private readonly probes = new ProbeTracker();
   private readonly roundTrip = new RollingTimings(120);
@@ -101,7 +137,8 @@ export class Shell {
   private readonly samples = new GeneratedSamples();
   /** Undefined if this web view has no WebGL2, or the timeline's programs would not build. */
   readonly timeline: Timeline | undefined;
-  private benchmark: { run: BenchmarkRun; done: (report: BenchmarkReport) => void } | undefined;
+  private benchmark:
+    { run: BenchmarkRun; done: (report: BenchmarkReport) => void; probe: AfterPageProbe | undefined } | undefined;
   private lastBenchmark: string | undefined;
   /** Whether the benchmark's session is on screen in place of the open project's. */
   private benchmarkOnScreen = false;
@@ -177,6 +214,8 @@ export class Shell {
       this.prompts,
       { report: (level, text) => this.report(level, text) },
     );
+    this.projectBar = options.projectBar;
+    this.audioButton = options.audioButton ?? undefined;
     this.project.onChange = () => this.showProject();
     this.project.onNotice = (text) => this.notice(text);
     this.project.onSamplesFound = (hashes) => {
@@ -252,6 +291,7 @@ export class Shell {
     this.queue.addProducer(() => this.transport.produceProbe());
     this.bar = options.transportBar;
     if (this.bar !== undefined) this.attachTransportBar(this.bar);
+    this.drawProjectBar();
     this.feed = new FrameFeed(
       'pull',
       () => this.client.call('pullFrame'),
@@ -339,6 +379,7 @@ export class Shell {
         eventsSeen: this.eventsSeen,
         pushedFrames: () => this.pushedFrames,
         backgrounds: () => [document.documentElement, document.body].map((el) => getComputedStyle(el).backgroundColor),
+        fontLoaded: loadFont,
         diagnostics: () => this.diagnostics(),
         audioEvents: () => this.audioEvents,
         setDelivery: (d) => this.setDelivery(d),
@@ -472,6 +513,7 @@ export class Shell {
   private showProject(projectChanged = true): void {
     // A drag under way is shown, and heard, on the project as it is now.
     if (projectChanged) this.editor.projectChanged();
+    this.drawProjectBar();
     const view = this.editor.preview ?? this.project.view;
     if (this.benchmarkOnScreen) return;
     // Another project, opened or new, starts stopped at the start; the same one keeps its
@@ -499,6 +541,7 @@ export class Shell {
   }
 
   private tick(timestamp: number): void {
+    this.benchmark?.probe?.frameStarted(timestamp);
     requestAnimationFrame((t) => this.tick(t));
     this.drawRate.tick(timestamp);
 
@@ -523,9 +566,11 @@ export class Shell {
         formatDiagnostics(this.host, this.diagnostics(), this.audio, this.feed.latest?.lateCallbacks),
         this.timelineLine(),
         this.engineLine(),
-        this.lastBenchmark ?? 'B runs the timeline benchmark: 1,000 clips, about 25 seconds; leave the window alone',
+        this.lastBenchmark ?? 'B runs the timeline benchmark: 1,000 clips, about 30 seconds; leave the window alone',
       ].join('\n');
     }
+    // Last: the time from here to the probe's message is the browser's, after the page's.
+    this.benchmark?.probe?.frameEnded();
   }
 
   /**
@@ -550,20 +595,48 @@ export class Shell {
     }
     const bar = this.bar;
     if (bar === undefined) return;
-    const text =
-      formatPosition(seconds, { ...view.timeline, tempo: this.transport.framesTempo }) +
-      (state.waiting ? ' · waiting for the audio output' : '');
-    if (text !== this.shownPosition) {
-      this.shownPosition = text;
-      bar.position.textContent = text;
+    const parts = positionParts(seconds, { ...view.timeline, tempo: this.transport.framesTempo });
+    const readout = bar.position;
+    setText(readout.bar, parts.bar);
+    setText(readout.beat, parts.beat);
+    setText(readout.sixteenth, parts.sixteenth);
+    setText(readout.clock, parts.clock);
+    // The waiting note widens the bar: fit it again. The loop shows only on the ruler.
+    if (setHidden(readout.waiting, !state.waiting)) bar.changed?.();
+    if (bar.root !== undefined) {
+      setAttribute(bar.root, 'data-state', this.transport.playing ? 'playing' : 'stopped');
+      setAttribute(bar.root, 'data-loop', this.transport.isLooping ? 'on' : 'off');
     }
     setPressed(bar.play, this.transport.playing);
     setPressed(bar.loop, this.transport.isLooping);
     setPressed(bar.metronome, this.transport.metronome);
     const focused = typeof document === 'undefined' ? undefined : document.activeElement;
-    if (focused !== bar.tempo) setValue(bar.tempo, String(view.timeline.tempo));
-    if (focused !== bar.numerator) setValue(bar.numerator, String(view.timeline.timeSignature.numerator));
+    // A field being typed in or dragged shows what the person is doing, not the session.
+    const [tempoDrag, beatsDrag] = this.fieldDrags;
+    // Two decimals, as the field takes them: 120.00.
+    if (focused !== bar.tempo && tempoDrag?.dragging !== true) setValue(bar.tempo, view.timeline.tempo.toFixed(2));
+    if (focused !== bar.numerator && beatsDrag?.dragging !== true)
+      setValue(bar.numerator, String(view.timeline.timeSignature.numerator));
     if (focused !== bar.denominator) setValue(bar.denominator, String(view.timeline.timeSignature.denominator));
+  }
+
+  /**
+   * The open project in the bar: its name, whether it has unsaved changes, and whether there
+   * is anything to undo or redo. Undo and redo follow the history the project would be saved
+   * with, which is this person's own; with no member yet, as before the first project opens,
+   * there is none.
+   */
+  private drawProjectBar(): void {
+    const bar = this.projectBar;
+    if (bar === undefined) return;
+    const { name, unsaved } = this.project.state;
+    const history = this.project.history;
+    const before = `${bar.name.textContent}|${String(bar.unsaved.hidden)}`;
+    setText(bar.name, name);
+    setHidden(bar.unsaved, !unsaved);
+    setDisabled(bar.undo, history.undo.length === 0);
+    setDisabled(bar.redo, history.redo.length === 0);
+    if (`${name}|${String(!unsaved)}` !== before) bar.changed?.();
   }
 
   /** Runs a transport command from the bar or the keyboard. Personal: never an edit. */
@@ -611,6 +684,22 @@ export class Shell {
     const signature = (): void => this.setTimeSignature(Number(bar.numerator.value), Number(bar.denominator.value));
     bar.numerator.addEventListener('change', signature);
     bar.denominator.addEventListener('change', signature);
+    // Dragged up or down, each is one edit when the button comes up (#237).
+    const timeline = (): SessionView['timeline'] => this.project.view.timeline;
+    this.fieldDrags.push(
+      new FieldDrag(
+        bar.tempo,
+        tempoDrag,
+        () => timeline().tempo,
+        (tempo) => this.setTempo(tempo),
+      ),
+      new FieldDrag(
+        bar.numerator,
+        beatsDrag,
+        () => timeline().timeSignature.numerator,
+        (beats) => this.setTimeSignature(beats, timeline().timeSignature.denominator),
+      ),
+    );
   }
 
   private status(): string {
@@ -661,6 +750,8 @@ export class Shell {
     this.editor.cancel();
     timeline.setInput(undefined);
     timeline.setSession(benchmarkSession(this.samples));
+    // One listener for the run (`AfterPageProbe`), on the page's own window.
+    const probe = typeof window === 'undefined' ? undefined : new AfterPageProbe(window);
     const run = new BenchmarkRun(
       {
         setCamera: (c) => timeline.setCamera(c),
@@ -673,13 +764,19 @@ export class Shell {
         clipsOnScreen: () => timeline.clipsOnScreen(),
         lastDrawMs: () => timeline.stats().drawMs,
         loading: () => timeline.stats().loading,
+        counters: () => timeline.counters(),
+        frameStamps: () => timeline.frameStamps(),
+        afterPage: () => probe,
+        glRoundTripMicros: (calls) => timeline.glRoundTripMicros(calls),
       },
       plan,
     );
     return new Promise((resolve) => {
       this.benchmark = {
         run,
+        probe,
         done: (report) => {
+          probe?.close();
           this.lastBenchmark = formatReport(report);
           void this.client
             .call('log', { level: 'info', message: `${this.lastBenchmark}\n${JSON.stringify(report)}` })
@@ -699,6 +796,15 @@ export class Shell {
       missing: s?.missing ?? 0,
       peaksOffThread: this.peakComputer.offThread,
       gpu: this.timeline?.gpu ?? 'no GPU: the timeline is not drawn',
+      glRoundTripMicros: run.glRoundTripMicros,
+      firstVertex: this.timeline?.firstVertex,
+      canvas: {
+        cssWidth: this.surface.size.width,
+        cssHeight: this.surface.size.height,
+        deviceWidth: this.surface.canvas.width,
+        deviceHeight: this.surface.canvas.height,
+        pixelRatio: this.surface.size.dpr,
+      },
       phases: run.phases,
       holds60: run.phases.length > 0 && run.phases.every((p) => p.holds60),
     };
@@ -742,7 +848,11 @@ export class Shell {
 
   /** Shows or hides the audio settings. */
   toggleAudio(): void {
-    void this.audioPanel?.toggle();
+    const panel = this.audioPanel;
+    if (panel === undefined) return;
+    // The panel shows or hides at once; its lists are read after.
+    void panel.toggle();
+    this.audioButton?.setAttribute('aria-expanded', String(!panel.hidden));
   }
 
   /**
@@ -795,7 +905,7 @@ export class Shell {
       );
     } else if (bare && !this.panel.hidden && e.key.toLowerCase() === 'b') {
       if (this.benchmark === undefined) {
-        this.lastBenchmark = 'Timeline benchmark running: leave the window alone for about 25 seconds';
+        this.lastBenchmark = 'Timeline benchmark running: leave the window alone for about 30 seconds';
         this.runBenchmark().catch((err: unknown) => this.report('warning', `Benchmark: ${message(err)}`));
       }
     } else if (isSpace(e) && !takesSpace(e.target)) {
@@ -928,6 +1038,28 @@ function setValue(input: { value: string }, value: string): void {
   if (input.value !== value) input.value = value;
 }
 
+/** Sets an element's text; true if that changed it. */
+function setText(element: { textContent: string | null }, text: string): boolean {
+  if (element.textContent === text) return false;
+  element.textContent = text;
+  return true;
+}
+
+/** Shows or hides an element; true if that changed. */
+function setHidden(element: Pick<HTMLElement, 'hidden'>, hidden: boolean): boolean {
+  if (element.hidden === hidden) return false;
+  element.hidden = hidden;
+  return true;
+}
+
+function setDisabled(button: { disabled: boolean }, disabled: boolean): void {
+  if (button.disabled !== disabled) button.disabled = disabled;
+}
+
+function setAttribute(element: HTMLElement, name: string, value: string): void {
+  if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+}
+
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -942,6 +1074,17 @@ function waitFor(ready: () => boolean, timeoutMs: number): Promise<void> {
     };
     poll();
   });
+}
+
+/**
+ * Loads one of the bundled font families (ADR-0029) from the page's own files, and says
+ * whether it is there: every face the load matched has loaded, and the document agrees it
+ * can draw the family without waiting. False if no face matched: the family is missing.
+ */
+async function loadFont(family: string): Promise<boolean> {
+  const font = `${ink.type.weight.medium} ${ink.type.size.md}px '${family}'`;
+  const faces = await document.fonts.load(font);
+  return faces.length > 0 && faces.every((face) => face.status === 'loaded') && document.fonts.check(font);
 }
 
 /** A WebGL2 context on a canvas of its own, for the self-check's shader step. */

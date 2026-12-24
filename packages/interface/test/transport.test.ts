@@ -15,6 +15,7 @@ import {
   idleTransport,
   JUMP_SECONDS,
   PlayheadClock,
+  positionParts,
   Transport,
   type TransportState,
 } from '../src/transport';
@@ -522,5 +523,12 @@ describe('formatPosition', () => {
 
   it('never shows a negative position', () => {
     expect(formatPosition(-1, at120)).toBe('1.1.1 · 0:00.000');
+  });
+});
+
+describe('positionParts', () => {
+  it('gives the readout its parts, which formatPosition joins', () => {
+    expect(positionParts(2.75, at120)).toEqual({ bar: '2', beat: '2', sixteenth: '3', clock: '0:02.750' });
+    expect(positionParts(-1, at120)).toEqual({ bar: '1', beat: '1', sixteenth: '1', clock: '0:00.000' });
   });
 });

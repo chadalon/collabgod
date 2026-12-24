@@ -7,11 +7,12 @@
 
 import { describe, expect, it } from 'vitest';
 import { type Camera, xToTick } from '../src/timeline/camera';
+import { defaultPalette } from '../src/timeline/palette';
 import {
   DRAG_THRESHOLD_PX,
   DragPointer,
   draggedLoop,
-  LOOP_BAND_HEIGHT,
+  EDGE_GRAB_PX,
   loopGrab,
   PLAYHEAD_GRAB_PX,
   type RulerContext,
@@ -24,18 +25,24 @@ import {
 
 const GRID = 960;
 const camera: Camera = { originTick: 0, ticksPerPx: 10, scrollY: 0, trackHeight: 72 };
+// Ink's ruler: 28 px, the loop band from y 19 (28 - its 1 px bottom line - the band's 8).
+const BAND_TOP = 19;
+// The playhead's tab: Ink's 10 px, flush with the ruler's bottom.
+const TAB_TOP = 18;
 const context = (extra: Partial<RulerContext> = {}): RulerContext => ({
   rulerHeight: 28,
+  loopBandTop: BAND_TOP,
   camera,
   bounds: { endTick: 1_000_000, tracks: 4, width: 1000, height: 400 },
   snap: (tick, on) => (on ? Math.round(tick / GRID) * GRID : Math.round(tick)),
   snapping: true,
   loop: undefined,
   canLoop: true,
+  playheadTop: TAB_TOP,
   ...extra,
 });
 const RULER = 10;
-const BAND = 28 - LOOP_BAND_HEIGHT / 2;
+const BAND = 23;
 const at = (x: number, y: number, shift = false, alt = false) => ({ x, y, shift, alt });
 
 function cameraOf(effect: RulerEffect | undefined): Camera {
@@ -44,13 +51,20 @@ function cameraOf(effect: RulerEffect | undefined): Camera {
 }
 
 describe('the ruler', () => {
-  it('has the loop band along its bottom, and nothing below it', () => {
-    expect(rulerPart(0, 28)).toBe('ruler');
-    expect(rulerPart(28 - LOOP_BAND_HEIGHT - 1, 28)).toBe('ruler');
-    expect(rulerPart(28 - LOOP_BAND_HEIGHT, 28)).toBe('loopBand');
-    expect(rulerPart(27, 28)).toBe('loopBand');
-    expect(rulerPart(28, 28)).toBeUndefined();
-    expect(rulerPart(-1, 28)).toBeUndefined();
+  it('has the loop band along its bottom, where it is drawn, and nothing below it', () => {
+    // The palette says where the band is drawn (layout.test.ts checks the drawing follows it).
+    expect(defaultPalette.metrics.rulerHeight).toBe(28);
+    expect(defaultPalette.metrics.loopBandTop).toBe(BAND_TOP);
+    expect(rulerPart(0, 28, BAND_TOP)).toBe('ruler');
+    expect(rulerPart(BAND_TOP - 1, 28, BAND_TOP)).toBe('ruler');
+    // The band's top drawn row, and the ruler's bottom line under it.
+    expect(rulerPart(BAND_TOP, 28, BAND_TOP)).toBe('loopBand');
+    expect(rulerPart(27, 28, BAND_TOP)).toBe('loopBand');
+    expect(rulerPart(28, 28, BAND_TOP)).toBeUndefined();
+    expect(defaultPalette.metrics.rulerHeight - defaultPalette.theme.size.playheadTabH).toBe(TAB_TOP);
+    expect(rulerPart(-1, 28, BAND_TOP)).toBeUndefined();
+    expect(RulerGesture.begin(context(), at(100, BAND_TOP))?.kind).toBe('loopBand');
+    expect(RulerGesture.begin(context(), at(100, BAND_TOP - 1))?.kind).toBe('ruler');
   });
 
   it('takes no press below it or over the track headers', () => {
@@ -164,39 +178,79 @@ describe('the ruler', () => {
 });
 
 describe('the playhead on the ruler', () => {
-  // The playhead at tick 2,000: 200 px in.
+  // The playhead at tick 2,000: 200 px in. Its tab is drawn from y 18 to the ruler's bottom.
   const withPlayhead = context({ playhead: 2000 });
 
-  it('is taken hold of by a press on it or a few pixels either side, and nowhere else', () => {
-    expect(RulerGesture.begin(withPlayhead, at(200, RULER))?.kind).toBe('playhead');
-    expect(RulerGesture.begin(withPlayhead, at(200 + PLAYHEAD_GRAB_PX, RULER))?.kind).toBe('playhead');
-    expect(RulerGesture.begin(withPlayhead, at(200 - PLAYHEAD_GRAB_PX, RULER))?.kind).toBe('playhead');
-    expect(RulerGesture.begin(withPlayhead, at(200 + PLAYHEAD_GRAB_PX + 1, RULER))?.kind).toBe('ruler');
-    // The loop band is the loop's, even under the playhead.
-    expect(RulerGesture.begin(withPlayhead, at(200, BAND))?.kind).toBe('loopBand');
-    expect(RulerGesture.hover(withPlayhead, at(202, RULER))).toBe('ew-resize');
-    expect(RulerGesture.hover(withPlayhead, at(300, RULER))).toBe('pointer');
+  it('is taken hold of by a press on its tab or a few pixels either side, and nowhere else', () => {
+    for (const y of [TAB_TOP, BAND, 27]) {
+      expect(RulerGesture.begin(withPlayhead, at(200, y))?.kind).toBe('playhead');
+      expect(RulerGesture.begin(withPlayhead, at(200 + PLAYHEAD_GRAB_PX, y))?.kind).toBe('playhead');
+      expect(RulerGesture.begin(withPlayhead, at(200 - PLAYHEAD_GRAB_PX, y))?.kind).toBe('playhead');
+    }
+    // Beside the tab, the band is the loop's.
+    expect(RulerGesture.begin(withPlayhead, at(200 + PLAYHEAD_GRAB_PX + 1, BAND))?.kind).toBe('loopBand');
+    expect(RulerGesture.hover(withPlayhead, at(201, BAND))).toBe('ew-resize');
+    expect(RulerGesture.hover(withPlayhead, at(202, TAB_TOP))).toBe('ew-resize');
+  });
+
+  it('is not taken above its tab, where it is not drawn: the ruler pans, zooms and seeks there', () => {
+    for (const y of [0, RULER, TAB_TOP - 1]) {
+      expect(RulerGesture.begin(withPlayhead, at(200, y))?.kind).toBe('ruler');
+      expect(RulerGesture.hover(withPlayhead, at(200, y))).toBe('pointer');
+    }
+    // A drag that starts over the playhead pans the view, and never seeks.
+    const pan = RulerGesture.begin(withPlayhead, at(200, RULER))!;
+    expect(pan.move(at(260, RULER))?.type).toBe('camera');
+    expect(pan.end(at(260, RULER))).toBeUndefined();
+    // A click there still moves the playhead there, on the grid.
+    expect(RulerGesture.begin(withPlayhead, at(203, RULER))!.end(at(203, RULER))).toEqual({ type: 'seek', tick: 1920 });
+  });
+
+  it('leaves an end of the loop under it to the loop in the band', () => {
+    // Loop pressed with the playhead on a bar line: the loop starts under the playhead.
+    const onStart = context({ playhead: 1920, loop: { start: 1920, end: 5760 } });
+    for (const x of [192 - EDGE_GRAB_PX, 192, 192 + EDGE_GRAB_PX]) {
+      const g = RulerGesture.begin(onStart, at(x, BAND))!;
+      expect(g.kind).toBe('loopBand');
+      expect(RulerGesture.hover(onStart, at(x, BAND))).toBe('ew-resize');
+    }
+    // Dragging it moves the loop's start, not the playhead.
+    const g = RulerGesture.begin(onStart, at(192, BAND))!;
+    expect(g.move(at(96, BAND))).toEqual({ type: 'loop', range: { start: 960, end: 5760 } });
+    // A click there turns the loop on or off.
+    expect(RulerGesture.begin(onStart, at(192, BAND))!.end(at(192, BAND))).toEqual({ type: 'loopToggle' });
+    // The row of the tab above the band is the playhead's.
+    expect(RulerGesture.begin(onStart, at(192, TAB_TOP))?.kind).toBe('playhead');
+    // The same for the loop's end.
+    const onEnd = context({ playhead: 5760, loop: { start: 1920, end: 5760 } });
+    expect(RulerGesture.begin(onEnd, at(576, BAND))?.kind).toBe('loopBand');
+    // The nearer of the two wins: here the playhead, 4 px right of the loop's start.
+    const near = context({ playhead: 1960, loop: { start: 1920, end: 5760 } });
+    expect(RulerGesture.begin(near, at(196, BAND))?.kind).toBe('playhead');
+    expect(RulerGesture.begin(near, at(193, BAND))?.kind).toBe('loopBand');
+    // With no loop to edit here, the band is the playhead's near it.
+    expect(RulerGesture.begin({ ...onStart, canLoop: false }, at(192, BAND))?.kind).toBe('playhead');
   });
 
   it('moves with the pointer on the grid, sending each new place once, and never zooms', () => {
-    const g = RulerGesture.begin(withPlayhead, at(200, RULER))!;
+    const g = RulerGesture.begin(withPlayhead, at(200, BAND))!;
     // Up and to the right: still the playhead, never the view.
-    expect(g.move(at(290, RULER - 40))).toEqual({ type: 'seek', tick: 2880 });
-    expect(g.move(at(291, RULER - 60))).toBeUndefined();
+    expect(g.move(at(290, BAND - 40))).toEqual({ type: 'seek', tick: 2880 });
+    expect(g.move(at(291, BAND - 60))).toBeUndefined();
     // Still nearest the same grid line.
-    expect(g.move(at(300, RULER))).toBeUndefined();
-    expect(g.move(at(340, RULER))).toEqual({ type: 'seek', tick: 3840 });
+    expect(g.move(at(300, BAND))).toBeUndefined();
+    expect(g.move(at(340, BAND))).toEqual({ type: 'seek', tick: 3840 });
     // Shift: between grid lines.
-    expect(g.move(at(345, RULER, true))).toEqual({ type: 'seek', tick: 3450 });
+    expect(g.move(at(345, BAND, true))).toEqual({ type: 'seek', tick: 3450 });
     // Never before the start.
-    expect(g.move(at(0, RULER))).toEqual({ type: 'seek', tick: 0 });
+    expect(g.move(at(0, BAND))).toEqual({ type: 'seek', tick: 0 });
     // Where it already is when the button comes up: nothing more.
-    expect(g.end(at(0, RULER))).toBeUndefined();
+    expect(g.end(at(0, BAND))).toBeUndefined();
   });
 
-  it('is put where it was pressed by a click on it, as a click anywhere on the ruler does', () => {
-    const g = RulerGesture.begin(withPlayhead, at(203, RULER))!;
-    expect(g.end(at(203, RULER))).toEqual({ type: 'seek', tick: 1920 });
+  it('is put where it was pressed by a click on its tab, as a click anywhere on the ruler does', () => {
+    const g = RulerGesture.begin(withPlayhead, at(203, BAND))!;
+    expect(g.end(at(203, BAND))).toEqual({ type: 'seek', tick: 1920 });
   });
 });
 

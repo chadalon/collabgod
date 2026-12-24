@@ -39,4 +39,9 @@ namespace collabgod
         browser.focusGainedWithDirection (juce::Component::focusChangedDirectly,
                                           juce::Component::FocusChangeDirection::unknown);
     }
+
+    void letTabReachEveryControl (juce::WebBrowserComponent&)
+    {
+        // WebView2 (Chromium) and WebKitGTK move Tab to every control already.
+    }
 }

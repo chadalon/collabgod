@@ -33,7 +33,7 @@ import {
   trackPositionAt,
 } from '@collabgod/session';
 import { type Camera, rowToY, tickToX } from './timeline/camera';
-import { metrics } from './timeline/palette';
+import { type ClipGeometry, clipHeight, defaultPalette, hasStrip } from './timeline/palette';
 
 /** Which part of a clip the pointer is on, and so what dragging it does. */
 export type ClipPart = 'body' | 'left' | 'right' | 'fadeIn' | 'fadeOut' | 'fadeInCurve' | 'fadeOutCurve' | 'gain';
@@ -72,25 +72,40 @@ export interface ClipBox {
   readonly fadeOutX: number;
   /** Where the waveform, and each fade's curve, begins below the clip's top: under its name strip. */
   readonly bodyTop: number;
+  /** Where they end, below the clip's top: a pad above its bottom. */
+  readonly bodyBottom: number;
   /** Each fade's exponent, as the shader draws its curve (`fadeExponent`, #198). */
   readonly fadeInExponent: number;
   readonly fadeOutExponent: number;
 }
 
-export function clipBox(clip: Clip, row: number, camera: Camera): ClipBox {
+/**
+ * A clip's box from where it is in time and in its lane as the palette places it (`palette.ts`,
+ * Signal Ink unless given): from its start to its end, and from the clip's inset below the
+ * lane's top to its inset above the lane's seam.
+ */
+export function clipBox(
+  clip: Clip,
+  row: number,
+  camera: Camera,
+  geometry: ClipGeometry = defaultPalette.clip,
+): ClipBox {
   const x = tickToX(camera, clip.start);
   const width = Math.max(clip.length / camera.ticksPerPx, 1);
   const fades = effectiveFades(clip);
-  const height = Math.max(camera.trackHeight - 2, 1);
+  const height = clipHeight(geometry, camera.trackHeight);
+  // As the clip shader finds its waveform's area, under the name strip if it has one.
+  const strip = hasStrip(geometry, camera.trackHeight) && width - 2 * geometry.line >= geometry.stripW;
+  const bodyBottom = Math.max(height - geometry.wavePad, 1);
   return {
     x,
-    y: rowToY(camera, row) + 1,
+    y: rowToY(camera, row) + geometry.inset,
     width,
     height,
     fadeInX: fades.fadeIn / camera.ticksPerPx,
     fadeOutX: width - fades.fadeOut / camera.ticksPerPx,
-    // As the renderer gives the shader its `u_header`.
-    bodyTop: camera.trackHeight >= metrics.minTrackForNames ? Math.min(metrics.clipHeader, height - 1) : 0,
+    bodyTop: Math.min(strip ? geometry.strip + geometry.stripGap : geometry.wavePad, bodyBottom - 1),
+    bodyBottom,
     fadeInExponent: fadeExponent(clip.fadeInCurve),
     fadeOutExponent: fadeExponent(clip.fadeOutCurve),
   };
@@ -104,7 +119,7 @@ export function clipBox(clip: Clip, row: number, camera: Camera): ClipBox {
  */
 function distanceToCurve(box: ClipBox, from: number, to: number, exponent: number, x: number, y: number): number {
   const top = box.y + box.bodyTop;
-  const height = Math.max(box.height - box.bodyTop, 1);
+  const height = Math.max(box.bodyBottom - box.bodyTop, 1);
   const width = Math.abs(to - from);
   const pointAt = (t: number): [number, number] => [box.x + from + (to - from) * t, top + (1 - t ** exponent) * height];
   // The curve is monotonic both ways, so each piece of it between two points on it lies inside

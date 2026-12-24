@@ -25,8 +25,8 @@
 
 import type { Change, Clip, ClipId, SessionView, TrackId } from '@collabgod/session';
 import { type Camera, rowToY, tickToX, xToTick, yToRow } from './timeline/camera';
+import type { FrameMark } from './timeline/layout';
 import {
-  type ClipBox,
   clipBox,
   clipsEditedBy,
   cursorFor,
@@ -78,23 +78,14 @@ export interface Modifiers {
   readonly alt: boolean;
 }
 
-/** A rectangle drawn over the clips, in CSS pixels inside the arrangement, with straight RGBA. */
-export interface Mark {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  readonly colour: readonly [number, number, number, number];
-}
+/**
+ * Something drawn over the clips, by what it is, in CSS pixels inside the arrangement: where,
+ * from here, and how it looks, from the timeline's palette (`layoutFrame`).
+ */
+export type Mark = FrameMark;
 
 /** How far the pointer moves before a press on a clip becomes a drag, in CSS pixels. */
 export const DRAG_THRESHOLD = 3;
-
-const SELECTED: Mark['colour'] = [1, 1, 1, 0.95];
-const HANDLE: Mark['colour'] = [1, 1, 1, 0.9];
-const HANDLE_EDGE: Mark['colour'] = [0.05, 0.06, 0.08, 0.9];
-const DROP_LANE: Mark['colour'] = [0.4, 0.6, 1, 0.25];
-const DROP_LINE: Mark['colour'] = [0.5, 0.7, 1, 0.9];
 
 interface Drag {
   gesture: Gesture;
@@ -397,8 +388,8 @@ export class ClipEditor {
     const top = rowToY(camera, Math.min(row, this.host.view.trackOrder.length));
     const x = tickToX(camera, this.host.snap(xToTick(camera, at.x), false));
     return [
-      { x: -1, y: top, width: 1e6, height: camera.trackHeight, colour: DROP_LANE },
-      { x: x - 1, y: top, width: 2, height: camera.trackHeight, colour: DROP_LINE },
+      { kind: 'dropLane', x: -1, y: top, width: 1e6, height: camera.trackHeight },
+      { kind: 'dropLine', x: x - 1, y: top, width: 2, height: camera.trackHeight },
     ];
   }
 
@@ -409,11 +400,23 @@ export class ClipEditor {
     const row = view.trackOrder.indexOf(clip.trackId);
     if (row < 0) return [];
     const box = clipBox(clip, row, this.host.camera());
-    const marks: Mark[] = outline(box);
-    if (box.width >= handles.minWidthForEdges) {
-      marks.push(...handle(box.x + box.fadeInX, box.y), ...handle(box.x + box.fadeOutX, box.y));
+    // Handles are drawn exactly where a press takes them (`partAt`).
+    const edges = box.width >= handles.minWidthForEdges;
+    const marks: Mark[] = [
+      { kind: 'selected', x: box.x, y: box.y, width: box.width, height: box.height, handles: edges, clipId: clip.id },
+    ];
+    if (box.width >= handles.minWidthForGain) {
+      // At the gain the waveform is drawn at: full scale reaches the top of its area at 0 dB.
+      const level = Math.min(1, 10 ** (clip.gain / 20));
+      const middle = box.y + (box.bodyTop + box.bodyBottom) / 2;
+      const y = middle - ((box.bodyBottom - box.bodyTop) / 2) * level;
+      const from = Math.max(box.fadeInX, 0);
+      const to = Math.min(box.fadeOutX, box.width);
+      if (to > from) marks.push({ kind: 'gainLine', x: box.x + from, y, width: to - from, height: 0 });
     }
-    if (box.width >= handles.minWidthForGain) marks.push(...handle(box.x + box.width / 2, box.y));
+    if (edges)
+      marks.push(handle('fadeHandle', box.x + box.fadeInX, box.y), handle('fadeHandle', box.x + box.fadeOutX, box.y));
+    if (box.width >= handles.minWidthForGain) marks.push(handle('gainHandle', box.x + box.width / 2, box.y));
     return marks;
   }
 
@@ -482,21 +485,8 @@ export class ClipEditor {
   }
 }
 
-function outline(box: ClipBox): Mark[] {
-  const w = 1.5;
-  return [
-    { x: box.x, y: box.y, width: box.width, height: w, colour: SELECTED },
-    { x: box.x, y: box.y + box.height - w, width: box.width, height: w, colour: SELECTED },
-    { x: box.x, y: box.y, width: w, height: box.height, colour: SELECTED },
-    { x: box.x + box.width - w, y: box.y, width: w, height: box.height, colour: SELECTED },
-  ];
-}
-
-/** A handle: a light square with a dark edge, centred on `x` at the top of the clip. */
-function handle(x: number, top: number): Mark[] {
+/** A handle, `handles.size` square, centred on `x` at the top of the clip, where `partAt` finds it. */
+function handle(kind: 'fadeHandle' | 'gainHandle', x: number, top: number): Mark {
   const s = handles.size;
-  return [
-    { x: x - s / 2 - 1, y: top, width: s + 2, height: s + 2, colour: HANDLE_EDGE },
-    { x: x - s / 2, y: top + 1, width: s, height: s, colour: HANDLE },
-  ];
+  return { kind, x: x - s / 2, y: top, width: s, height: s };
 }

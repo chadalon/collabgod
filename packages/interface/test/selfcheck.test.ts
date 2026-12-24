@@ -41,6 +41,9 @@ const slowBenchmark: BenchmarkReport = {
   missing: 20,
   peaksOffThread: true,
   gpu: 'ANGLE (Microsoft Basic Render Driver)',
+  glRoundTripMicros: 60,
+  firstVertex: false,
+  canvas: undefined,
   holds60: false,
   phases: [
     {
@@ -55,6 +58,23 @@ const slowBenchmark: BenchmarkReport = {
       drawP95Ms: 40,
       clipsOnScreenMin: 1000,
       clipsOnScreenMax: 1000,
+      glCallsMedian: 25,
+      glCallsMax: 30,
+      uploadBytesMedian: 0,
+      uploadBytesTotal: 0,
+      relayouts: 0,
+      labelClears: 0,
+      fontClears: 0,
+      readbacks: 0,
+      parts: [],
+      afterPageMeanMs: 0,
+      afterPageSlowFrames: 0,
+      afterPageFrames: 0,
+      afterPageCutShort: 0,
+      restOfCallbackMeanMs: 0,
+      restOfCallbackSlowFrames: 0,
+      lateStartMeanMs: 0,
+      slowShares: { frames: 0, page: 0, restOfCallback: 0, afterPage: 0, cutShort: 0, neither: 0 },
       holds60: false,
     },
   ],
@@ -157,6 +177,8 @@ function checkSamples(host: () => FakeHost): FakeHandlers {
 function setup(
   options: {
     background?: string;
+    /** Bundled font families that do not load. */
+    missingFonts?: readonly string[];
     dropCommands?: boolean;
     skipEvents?: boolean;
     /** The page's WebGL2; none at all when null. */
@@ -341,6 +363,7 @@ function setup(
       eventsSeen,
       pushedFrames: () => pushed,
       backgrounds: () => [options.background ?? cssRgb(backgroundColour)],
+      fontLoaded: (family) => Promise.resolve(!(options.missingFonts ?? []).includes(family)),
       diagnostics: () => functions.reportDiagnostics.example.params,
       audioEvents: () => audioEvents,
       setDelivery: async (d) => {
@@ -442,6 +465,24 @@ describe('runSelfCheck', () => {
     const { run } = setup({ skipEvents: true });
     const report = await run();
     expect(report.failures).toContain('the page never received frame');
+  });
+
+  it('loads every bundled font family, and fails if one does not load', async () => {
+    const passed = await setup().run();
+    expect(passed.failures).toEqual([]);
+    const { run } = setup({ missingFonts: ['JetBrains Mono'] });
+    const report = await run();
+    expect(report.failures).toContain(
+      "font JetBrains Mono: not loaded from the app's files, so the page draws a fallback",
+    );
+    expect(report.failures.join('\n')).not.toContain('font Manrope');
+  });
+
+  it('checks the presence colours against the golden values, and passes where they agree', async () => {
+    const { run } = setup();
+    const report = await run();
+    expect(report.failures.filter((f) => f.startsWith('presence colours'))).toEqual([]);
+    expect(report.checks).toBeGreaterThan(0);
   });
 
   it('fails when the page background differs from the contract', async () => {
